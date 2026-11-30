@@ -1,29 +1,29 @@
 import type { ReactNode } from 'react'
 import { useRef, useState } from 'react'
+import { AccordionList, AccordionRoot } from '@rokartur/ui/accordion'
+import { AnimatedCounter } from '@rokartur/ui/animated-counter'
+import { Badge } from '@rokartur/ui/badge'
+import { CopyButton } from '@rokartur/ui/copy-button'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import { IconArrowRight } from '@tabler/icons-react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { ArrowRight } from 'lucide-react'
+import { cn } from 'cn'
 import type { Variants } from 'motion/react'
 import { motion, MotionConfig, useScroll, useTransform } from 'motion/react'
 import { createTranslator, useLocale, useTranslations } from 'use-intl'
-import { Accordion } from '@/components/arc/accordion/accordion'
-import { AnimatedCounter } from '@/components/arc/animated-counter/animated-counter'
-import { Badge } from '@/components/arc/badge/badge'
-import { buttonClassName } from '@/components/arc/button/button'
-import { CopyButton } from '@/components/arc/copy-button/copy-button'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { GroupDot, Meter, SliceBar } from '@/components/LiveDashboard'
 import { SiteFooter } from '@/components/site-footer'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
 import { formatTokens, formatUsd } from '@/lib/format'
 import { detectLocale, LOCALE_CURRENCY } from '@/lib/i18n'
 import type { Locale } from '@/lib/i18n'
+import { buttonClassName } from '@/lib/link-button'
 import { formatPlanPrice, FREE_DEVICES, PLANS, planPriceCents } from '@/lib/plans'
 import type { PaidPlan, PlanPrices } from '@/lib/plans'
 import { getSession } from '@/lib/session'
 import { PACKAGE_URL, REPO_URL, SITE_NAME, siteUrl } from '@/lib/site'
 import { planPrices } from '@/lib/stripe-prices'
-import { cn } from '@/lib/utils'
 import { MESSAGES } from '@/messages'
 
 // The marketing page stays public for everyone; a signed-in visitor just gets
@@ -302,12 +302,12 @@ function Landing() {
 					<div className='mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-6'>
 						<a
 							href='#top'
-							className='flex items-center gap-2 font-semibold tracking-tight transition-opacity hover:opacity-70'
+							className='flex items-center gap-2 font-medium tracking-tight transition-opacity hover:opacity-70'
 						>
 							<UsageFleetMark className='size-5' />
 							UsageFleet
 						</a>
-						<nav className='hidden gap-7 text-sm text-muted-foreground sm:flex'>
+						<nav className='hidden gap-7 text-sm text-secondary sm:flex'>
 							<a href='#how' className='transition-colors hover:text-foreground'>
 								{t('nav.how')}
 							</a>
@@ -332,21 +332,21 @@ function Landing() {
 							style={{ y: heroY, opacity: heroOpacity }}
 							className='flex flex-col items-center text-center'
 						>
-							<h1 className='text-[clamp(2.1rem,7vw,4.75rem)] leading-[1.02] font-semibold tracking-[-0.045em]'>
+							<h1 className='text-[clamp(2.1rem,7vw,4.75rem)] leading-[1.02] font-medium tracking-[-0.045em]'>
 								{/* Word by word out of a blur: the one piece of choreography on
 								    the page, and it only plays once, on load. */}
 								<Word delay={0.06}>{t('hero.headline.one')}</Word>{' '}
 								<Word delay={0.16}>{t('hero.headline.subscription')}</Word>
 								<br />
-								<Word delay={0.26} className='text-muted-foreground'>
+								<Word delay={0.26} className='text-secondary'>
 									{t('hero.headline.many')}
 								</Word>{' '}
-								<Word delay={0.34} className='text-muted-foreground'>
+								<Word delay={0.34} className='text-secondary'>
 									{t('hero.headline.machines')}
 								</Word>
 							</h1>
 							<motion.p
-								className='mt-6 max-w-[52ch] text-lg text-muted-foreground'
+								className='mt-6 max-w-[52ch] text-lg text-secondary'
 								initial={{ opacity: 0, y: 8 }}
 								animate={{ opacity: 1, y: 0 }}
 								transition={{ delay: 0.44, duration: 0.45, ease: EASE_OUT }}
@@ -363,7 +363,7 @@ function Landing() {
 								<InstallPicker />
 							</motion.div>
 							<motion.ul
-								className='mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-muted-foreground'
+								className='mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-secondary'
 								initial={{ opacity: 0 }}
 								animate={{ opacity: 1 }}
 								transition={{ delay: 0.72, duration: 0.5, ease: EASE_OUT }}
@@ -395,7 +395,7 @@ function Landing() {
 								<>
 									{t('how.title')}
 									<br />
-									<span className='text-muted-foreground'>{t('how.titleSecond')}</span>
+									<span className='text-secondary'>{t('how.titleSecond')}</span>
 								</>
 							}
 							lead={t('how.lead')}
@@ -408,16 +408,16 @@ function Landing() {
 									variants={RISE_ITEM}
 									className='flex flex-col gap-3 rounded-(--radius-surface) border bg-surface p-6'
 								>
-									<span className='grid size-8 place-items-center rounded-full bg-muted text-sm text-muted-foreground tabular-nums'>
+									<span className='grid size-8 place-items-center rounded-full bg-surface-muted text-sm text-secondary tabular-nums'>
 										{step.n}
 									</span>
 									<h3 className='mt-1 text-lg font-medium tracking-tight'>
 										{t(`how.steps.${step.key}.title`)}
 									</h3>
-									<p className='text-sm leading-relaxed text-muted-foreground'>
+									<p className='text-sm leading-relaxed text-secondary'>
 										{t(`how.steps.${step.key}.body`)}
 									</p>
-									<code className='mt-auto block overflow-x-auto pt-1 font-mono text-xs whitespace-nowrap text-muted-foreground'>
+									<code className='mt-auto block overflow-x-auto pt-1 font-mono text-xs whitespace-nowrap text-secondary'>
 										{step.command}
 									</code>
 								</motion.div>
@@ -434,7 +434,7 @@ function Landing() {
 									className='flex flex-col gap-1.5'
 								>
 									<h3 className='font-medium'>{t(`how.specs.${spec}.title`)}</h3>
-									<p className='text-sm leading-relaxed text-muted-foreground'>
+									<p className='text-sm leading-relaxed text-secondary'>
 										{t(`how.specs.${spec}.body`)}
 									</p>
 								</motion.div>
@@ -448,7 +448,7 @@ function Landing() {
 								<>
 									{t('pricing.title')}
 									<br />
-									<span className='text-muted-foreground'>{t('pricing.titleSecond')}</span>
+									<span className='text-secondary'>{t('pricing.titleSecond')}</span>
 								</>
 							}
 							lead={t('pricing.lead')}
@@ -463,7 +463,7 @@ function Landing() {
 									variants={RISE_ITEM}
 									className={cn(
 										'flex flex-col gap-4 rounded-(--radius-surface) border bg-surface p-6',
-										tier.highlight && 'border-(--border-strong) bg-muted',
+										tier.highlight && 'border-(--border-strong) bg-surface-muted',
 									)}
 								>
 									<div className='flex items-center justify-between gap-2'>
@@ -471,18 +471,18 @@ function Landing() {
 										{tier.highlight ? (
 											<Badge size='sm'>{tier.note}</Badge>
 										) : (
-											<span className='truncate text-xs text-muted-foreground'>{tier.note}</span>
+											<span className='truncate text-xs text-secondary'>{tier.note}</span>
 										)}
 									</div>
-									<div className='flex items-baseline text-4xl leading-none font-semibold tracking-[-0.03em] tabular-nums'>
+									<div className='flex items-baseline text-4xl leading-none font-medium tracking-[-0.03em] tabular-nums'>
 										<RollIn text={tier.price} />
 										{tier.period && (
-											<span className='ml-1.5 text-sm font-normal tracking-normal text-muted-foreground'>
+											<span className='ml-1.5 text-sm font-normal tracking-normal text-secondary'>
 												{tier.period}
 											</span>
 										)}
 									</div>
-									<ul className='flex flex-col gap-1.5 text-sm text-muted-foreground'>
+									<ul className='flex flex-col gap-1.5 text-sm text-secondary'>
 										<li>
 											<b className='font-medium text-foreground tabular-nums'>{tier.devices}</b>
 											{tier.id === 'custom' ? (
@@ -531,7 +531,7 @@ function Landing() {
 						</Stagger>
 						{/* The plans differ in device and group count and nothing else, so
 						    the shared half is stated once under all of them. */}
-						<Reveal className='mt-6 text-center text-sm text-muted-foreground'>
+						<Reveal className='mt-6 text-center text-sm text-secondary'>
 							<span className='font-medium text-foreground'>{t('pricing.everyPlan')}:</span>{' '}
 							{t('pricing.everyPlanBody')}
 						</Reveal>
@@ -540,20 +540,20 @@ function Landing() {
 					<section id='faq' className='scroll-mt-20 pt-28 sm:pt-36'>
 						<SectionHead title={t('faq.title')} />
 						<Reveal className='mx-auto max-w-3xl'>
-							<Accordion
-								size='lg'
-								items={FAQ.map(key => ({
-									value: key,
-									title: t(`faq.${key}Q`),
-									content: t(`faq.${key}A`),
-								}))}
-							/>
+							<AccordionRoot size='lg'>
+								<AccordionList
+									items={FAQ.map(key => ({
+										title: t(`faq.${key}Q`),
+										content: t(`faq.${key}A`),
+									}))}
+								/>
+							</AccordionRoot>
 						</Reveal>
 					</section>
 
 					<section className='py-28 sm:py-36'>
 						<Reveal className='flex flex-col items-center gap-6 rounded-(--radius-panel) border bg-surface px-6 py-16 text-center sm:py-20'>
-							<h2 className='max-w-[22ch] text-3xl leading-[1.05] font-semibold tracking-[-0.03em] sm:text-4xl'>
+							<h2 className='max-w-[22ch] text-3xl leading-[1.05] font-medium tracking-[-0.03em] sm:text-4xl'>
 								{t('cta.title')}
 							</h2>
 							<PrimaryCta to={appHref} label={appLabel} />
@@ -678,7 +678,7 @@ function PrimaryCta({ to, label }: { to: '/dashboard' | '/login'; label: string 
 				transition={swap}
 			>
 				{label}
-				<ArrowRight className='size-4' />
+				<IconArrowRight className='size-4' />
 			</motion.span>
 		</MotionLink>
 	)
@@ -688,23 +688,24 @@ function PrimaryCta({ to, label }: { to: '/dashboard' | '/login'; label: string 
  *  which is also the answer for anyone who never touches the tabs. */
 function InstallPicker() {
 	const t = useTranslations('landing.hero')
-	const tCommon = useTranslations('common')
 	const [manager, setManager] = useState<PackageManager>('npm')
 	const command = INSTALL_COMMANDS[manager]
 
 	return (
 		<div className='flex w-full flex-col items-center gap-2 sm:w-auto sm:flex-row'>
-			<SegmentedControl
+			<SegmentedControlRoot
 				label={t('manager')}
 				options={MANAGERS.map(name => ({ value: name, label: name }))}
 				value={manager}
-				onValueChange={setManager}
-			/>
+				onValueChange={next => setManager(next as PackageManager)}
+			>
+				<SegmentedControlList />
+			</SegmentedControlRoot>
 			<div className='flex h-11 min-w-0 items-center gap-2 self-stretch rounded-(--radius-control) border bg-surface pr-1.5 pl-4 font-mono text-[13px] sm:self-auto'>
 				{/* Widest command reserves the width, so switching manager never
 				    reflows the row the CTA sits in. Phones get a scroll instead. */}
 				<span className='min-w-0 flex-1 overflow-x-auto whitespace-nowrap sm:w-[29ch] sm:flex-none'>
-					<span className='mr-1.5 text-muted-foreground' aria-hidden>
+					<span className='mr-1.5 text-secondary' aria-hidden>
 						$
 					</span>
 					{/* key remounts the line on every switch, so the new command rolls in
@@ -714,12 +715,7 @@ function InstallPicker() {
 						<RollIn key={manager} text={command} stagger={0.012} />
 					</code>
 				</span>
-				<CopyButton
-					variant='plain'
-					value={command}
-					label={t('copy', { command })}
-					messages={{ copied: tCommon('copied'), failed: tCommon('copyFailed') }}
-				/>
+				<CopyButton variant='plain' value={command} label={t('copy', { command })} />
 			</div>
 		</div>
 	)
@@ -732,7 +728,7 @@ function SectionHead({ title, lead }: { title: ReactNode; lead?: string }) {
 			<motion.h2
 				data-reveal
 				variants={RISE_ITEM}
-				className='text-4xl leading-[1.02] font-semibold tracking-[-0.04em] sm:text-5xl'
+				className='text-4xl leading-[1.02] font-medium tracking-[-0.04em] sm:text-5xl'
 			>
 				{title}
 			</motion.h2>
@@ -740,7 +736,7 @@ function SectionHead({ title, lead }: { title: ReactNode; lead?: string }) {
 				<motion.p
 					data-reveal
 					variants={RISE_ITEM}
-					className='max-w-[52ch] text-base leading-relaxed text-muted-foreground'
+					className='max-w-[52ch] text-base leading-relaxed text-secondary'
 				>
 					{lead}
 				</motion.p>
@@ -771,18 +767,18 @@ function DashboardMockup() {
 
 	return (
 		<div className='overflow-hidden rounded-(--radius-panel) border bg-surface'>
-			<div className='flex items-center gap-3 border-b px-5 py-3 text-xs text-muted-foreground'>
+			<div className='flex items-center gap-3 border-b px-5 py-3 text-xs text-secondary'>
 				<span className='flex gap-1.5' aria-hidden>
-					<span className='size-2.5 rounded-full bg-muted' />
-					<span className='size-2.5 rounded-full bg-muted' />
-					<span className='size-2.5 rounded-full bg-muted' />
+					<span className='size-2.5 rounded-full bg-surface-muted' />
+					<span className='size-2.5 rounded-full bg-surface-muted' />
+					<span className='size-2.5 rounded-full bg-surface-muted' />
 				</span>
 				<span className='ml-auto'>{t('account')}</span>
 			</div>
 			<div className='flex flex-col gap-8 p-5 sm:p-6'>
 				<div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
 					<h3 className='text-base font-medium'>{tDash('currentUsage')}</h3>
-					<p className='flex flex-wrap items-center gap-2 text-xs text-muted-foreground'>
+					<p className='flex flex-wrap items-center gap-2 text-xs text-secondary'>
 						<Badge tone='success' size='sm'>
 							{t('live')}
 						</Badge>
@@ -808,9 +804,10 @@ function DashboardMockup() {
 							value={total(EXAMPLE_GROUPS.map(g => g.costUsd))}
 							prefix='$'
 							decimals={2}
+							locale='en-US'
 							animateOnView
 						/>
-						<p className='text-xs text-muted-foreground'>
+						<p className='text-xs text-secondary'>
 							{formatTokens(total(EXAMPLE_GROUPS.map(g => g.tokens)))} · {formatUsd(EXAMPLE_MONTH_USD)}{' '}
 							{tDash('month')}
 						</p>
@@ -822,7 +819,7 @@ function DashboardMockup() {
 							<div className='flex min-w-0 items-center gap-2 text-sm'>
 								<GroupDot color={g.color} />
 								<span className='truncate font-medium'>{t(`groupNames.${g.name}`)}</span>
-								<span className='ml-auto shrink-0 text-xs text-muted-foreground'>
+								<span className='ml-auto shrink-0 text-xs text-secondary'>
 									{t('devices', { count: g.devices })}
 								</span>
 							</div>

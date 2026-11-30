@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
-import { buttonClassName } from '@/components/arc/button/button'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
+import { buttonClassName } from '@/lib/link-button'
 
 /** Header for the public pages that aren't the landing page: wordmark and one
  *  way back. The landing page keeps its own, because only it has section
@@ -14,7 +14,7 @@ export function SiteHeader() {
 			<div className='mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-6'>
 				<Link
 					to='/'
-					className='flex items-center gap-2 font-semibold tracking-tight transition-opacity hover:opacity-70'
+					className='flex items-center gap-2 font-medium tracking-tight transition-opacity hover:opacity-70'
 				>
 					<UsageFleetMark className='size-5' />
 					UsageFleet

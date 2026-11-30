@@ -1,12 +1,18 @@
 import type { FormEvent } from 'react'
 import { useState } from 'react'
+import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
+import { Badge } from '@rokartur/ui/badge'
+import { Button } from '@rokartur/ui/button'
+import { Input } from '@rokartur/ui/input'
+import {
+	PasswordFieldControl,
+	PasswordFieldInput,
+	PasswordFieldLabel,
+	PasswordFieldRoot,
+	PasswordFieldToggle,
+} from '@rokartur/ui/password-field'
 import { Link, useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
-import { Alert } from '@/components/arc/alert/alert'
-import { Badge } from '@/components/arc/badge/badge'
-import { Button } from '@/components/arc/button/button'
-import { Input } from '@/components/arc/input/input'
-import { PasswordField } from '@/components/arc/password-field/password-field'
 import { signIn, signUp } from '@/lib/auth-client'
 import { signInRedirects } from '@/lib/oauth-redirects'
 import type { PaidPlan } from '@/lib/plans'
@@ -95,7 +101,7 @@ export function AuthForm({
 	}
 
 	if (sent) {
-		return <output className='text-sm text-muted-foreground'>{t('verifySent')}</output>
+		return <output className='text-sm text-secondary'>{t('verifySent')}</output>
 	}
 
 	return (
@@ -135,25 +141,38 @@ export function AuthForm({
 				/>
 			)}
 			<div className='grid gap-2'>
-				<PasswordField
-					label={t('password')}
-					name='password'
-					required
-					minLength={8}
-					autoComplete={isSignup ? 'new-password' : 'current-password'}
-					placeholder={t('passwordPlaceholder')}
-					messages={{ hidePassword: t('hidePassword'), showPassword: t('showPassword') }}
-				/>
+				<PasswordFieldRoot>
+					<PasswordFieldLabel>{t('password')}</PasswordFieldLabel>
+					<PasswordFieldControl>
+						<PasswordFieldInput
+							name='password'
+							required
+							minLength={8}
+							autoComplete={isSignup ? 'new-password' : 'current-password'}
+							placeholder={t('passwordPlaceholder')}
+						/>
+						<PasswordFieldToggle
+							messages={{ hidePassword: t('hidePassword'), showPassword: t('showPassword') }}
+						/>
+					</PasswordFieldControl>
+				</PasswordFieldRoot>
 				{!isSignup && (
 					<Link
 						to='/reset-password'
-						className='justify-self-end text-sm text-muted-foreground underline underline-offset-4'
+						className='justify-self-end text-sm text-secondary underline underline-offset-4'
 					>
 						{t('forgot')}
 					</Link>
 				)}
 			</div>
-			{error && <Alert tone='danger' title={error} />}
+			{error && (
+				<AlertRoot tone='danger'>
+					<AlertIcon />
+					<AlertContent>
+						<AlertTitle>{error}</AlertTitle>
+					</AlertContent>
+				</AlertRoot>
+			)}
 			{/* The badge sits outside the button: Arc's label slot would anchor it instead. */}
 			<div className='relative'>
 				<Button type='submit' size='lg' loading={pending} className='w-full'>

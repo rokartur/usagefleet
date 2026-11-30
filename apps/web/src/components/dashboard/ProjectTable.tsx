@@ -1,22 +1,35 @@
 import { useEffect, useState } from 'react'
-import { IconArrowsSplit2, IconEye, IconEyeOff } from '@tabler/icons-react'
+import { Button } from '@rokartur/ui/button'
+import { Checkbox } from '@rokartur/ui/checkbox'
+import {
+	DropdownMenuItem,
+	DropdownMenuItemIcon,
+	DropdownMenuItemLabel,
+	DropdownMenuPanel,
+	DropdownMenuRoot,
+	DropdownMenuTrigger,
+} from '@rokartur/ui/dropdown-menu'
+import { Input } from '@rokartur/ui/input'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import {
+	SortableDataTableBody,
+	SortableDataTableEmpty,
+	SortableDataTableHeader,
+	SortableDataTableRoot,
+	SortableDataTableTable,
+} from '@rokartur/ui/sortable-data-table'
+import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
+import { IconArrowsSplit2, IconCheck, IconEye, IconEyeOff } from '@tabler/icons-react'
 import { type } from 'arktype'
+import { cn } from 'cn'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { Button } from '@/components/arc/button/button'
-import { Checkbox } from '@/components/arc/checkbox/checkbox'
-import { DropdownMenu } from '@/components/arc/dropdown-menu/dropdown-menu'
-import { Input } from '@/components/arc/input/input'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { SortableDataTable } from '@/components/arc/sortable-data-table/sortable-data-table'
-import { Sparkline } from '@/components/arc/sparkline/sparkline'
 import { RelativeTime } from '@/components/RelativeTime'
 import { Num, Section } from '@/components/usage-ui'
 import { mergeProjects, unmergeProject } from '@/lib/actions'
 import type { ProjectUsage } from '@/lib/data'
 import { formatPct, formatTokens, formatUsd } from '@/lib/format'
 import { PROJECT_DAYS } from '@/lib/usage'
-import { cn } from '@/lib/utils'
 
 /** Which projects are hidden and whether names are folded. Per browser, not per
  *  account: it is a way to mute noise in front of you, not a fleet setting. */
@@ -217,49 +230,54 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 							placeholder={t('filterPlaceholder')}
 						/>
 					</div>
-					<SegmentedControl
+					<SegmentedControlRoot
 						label={t('sortLabel')}
 						value={sort}
-						onValueChange={setSort}
+						onValueChange={next => setSort(next as 'cost' | 'change' | 'recent')}
 						options={(['cost', 'change', 'recent'] as const).map(s => ({
 							label: t(`sortBy.${s}`),
 							value: s,
 						}))}
-					/>
+					>
+						<SegmentedControlList />
+					</SegmentedControlRoot>
 					{/* Rarely touched, so they sit behind one button instead of three. */}
-					<DropdownMenu
-						label={t('options')}
-						items={[
-							{ checked: merge, label: t('mergeByName'), onSelect: () => persist({ merge: !merge }) },
-							...(readOnly
-								? []
-								: [
-										{
-											checked: picking,
-											label: t('mergeByHand'),
-											onSelect: () => {
-												setPicking(!picking)
-												setSelected([])
-											},
-										},
-									]),
-							...(hidden.length > 0
-								? [
-										{
-											checked: hiddenView,
-											label: t('hidden', { count: hidden.length }),
-											onSelect: () => setShowHidden(!hiddenView),
-										},
-									]
-								: []),
-						]}
-					/>
+					<DropdownMenuRoot>
+						<DropdownMenuTrigger label={t('options')} />
+						<DropdownMenuPanel>
+							<CheckItem
+								checked={merge}
+								label={t('mergeByName')}
+								onSelect={() => persist({ merge: !merge })}
+								index={0}
+							/>
+							{!readOnly && (
+								<CheckItem
+									checked={picking}
+									label={t('mergeByHand')}
+									onSelect={() => {
+										setPicking(!picking)
+										setSelected([])
+									}}
+									index={1}
+								/>
+							)}
+							{hidden.length > 0 && (
+								<CheckItem
+									checked={hiddenView}
+									label={t('hidden', { count: hidden.length })}
+									onSelect={() => setShowHidden(!hiddenView)}
+									index={2}
+								/>
+							)}
+						</DropdownMenuPanel>
+					</DropdownMenuRoot>
 				</div>
 			}
 		>
 			<div className='flex flex-wrap items-baseline gap-x-3'>
 				<Num value={costUsd} format={formatUsd} className='text-2xl font-medium tracking-tight' />
-				<span className='text-sm text-muted-foreground'>
+				<span className='text-sm text-secondary'>
 					{[
 						hiddenView && t('hiddenTotal'),
 						t('summary', { count: matched.length, tokens: formatTokens(billable) }),
@@ -275,7 +293,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 						{striped.map((r, i) => (
 							<span
 								key={rowKey(r)}
-								className='rounded-xs bg-foreground transition-opacity duration-150'
+								className='rounded-[2px] bg-foreground transition-opacity duration-170'
 								style={{
 									flexGrow: r.costUsd,
 									opacity: hovered === null || hovered === rowKey(r) ? stripShade(i) : 0.12,
@@ -284,7 +302,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 						))}
 						{restCost > 0 && (
 							<span
-								className='rounded-xs bg-foreground transition-opacity duration-150'
+								className='rounded-[2px] bg-foreground transition-opacity duration-170'
 								style={{
 									flexGrow: restCost,
 									opacity: hovered === null || hoveredRest ? stripShade(STRIP) : 0.06,
@@ -297,18 +315,18 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 							<li key={rowKey(r)} className='flex items-center gap-1.5'>
 								<span
 									aria-hidden
-									className='size-2 rounded-xs bg-foreground'
+									className='size-2 rounded-[2px] bg-foreground'
 									style={{ opacity: stripShade(i) }}
 								/>
 								{rowLabel(r)}
-								<span className='text-muted-foreground'>{share(r.costUsd)}</span>
+								<span className='text-secondary'>{share(r.costUsd)}</span>
 							</li>
 						))}
 						{restCost > 0 && (
-							<li className='flex items-center gap-1.5 text-muted-foreground'>
+							<li className='flex items-center gap-1.5 text-secondary'>
 								<span
 									aria-hidden
-									className='size-2 rounded-xs bg-foreground'
+									className='size-2 rounded-[2px] bg-foreground'
 									style={{ opacity: stripShade(STRIP) }}
 								/>
 								{t('more', { count: matched.length - striped.length })} {share(restCost)}
@@ -319,7 +337,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 			)}
 			{/* Doubles as the legend for the split bars, which carry no names. */}
 			{groupOptions.length > 1 && (
-				<SegmentedControl
+				<SegmentedControlRoot
 					className='mt-4'
 					label={t('group')}
 					// Group names are never empty, so '' is free to mean every group.
@@ -339,7 +357,9 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 							value: name,
 						})),
 					]}
-				/>
+				>
+					<SegmentedControlList />
+				</SegmentedControlRoot>
 			)}
 			{!readOnly && selectedRows.length > 0 && (
 				<ActionForm
@@ -349,9 +369,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 					onSuccess={() => setSelected([])}
 					className='mt-3 flex flex-wrap items-center gap-2'
 				>
-					<span className='text-sm text-muted-foreground'>
-						{t('selected', { count: selectedRows.length })}
-					</span>
+					<span className='text-sm text-secondary'>{t('selected', { count: selectedRows.length })}</span>
 					{selectedRows.flatMap(keysOf).map(k => (
 						<input key={k} type='hidden' name='path' value={k} />
 					))}
@@ -382,9 +400,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 				}}
 				onPointerLeave={() => setHovered(null)}
 			>
-				<SortableDataTable
-					caption={t('title', { days: PROJECT_DAYS })}
-					emptyMessage={q ? t('noMatchQuery', { query: query.trim() }) : t('noMatch')}
+				<SortableDataTableRoot
 					rows={shown.map(p => ({ key: rowKey(p), project: p }))}
 					rowKey='key'
 					columns={[
@@ -417,7 +433,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 								<span className='block max-w-80 truncate' title={p.paths.join(', ')}>
 									<span className='font-medium'>{rowLabel(p)}</span>
 									{/* Merged rows span several paths, so the count replaces the parent. */}
-									<span className='ml-2 text-muted-foreground'>
+									<span className='ml-2 text-secondary'>
 										{p.paths.length > 1
 											? t('pathCount', { count: p.paths.length })
 											: p.path
@@ -431,7 +447,18 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 						{
 							key: 'daily',
 							label: t('daily'),
-							render: (_, { project: p }) => <Sparkline data={p.daily} />,
+							render: (_, { project: p }) => (
+								<SparklineRoot
+									data={p.daily}
+									label={t('daily')}
+									width={90}
+									height={20}
+									interactive={false}
+									className='w-22.5'
+								>
+									<SparklinePlot />
+								</SparklineRoot>
+							),
 							sortable: false,
 						},
 						{
@@ -472,7 +499,7 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 							label: t('lastUsed'),
 							numeric: true,
 							render: (_, { project: p }) => (
-								<span className='whitespace-nowrap text-muted-foreground'>
+								<span className='whitespace-nowrap text-secondary'>
 									<RelativeTime date={p.lastActive} />
 								</span>
 							),
@@ -523,7 +550,18 @@ export function ProjectTable({ projects, readOnly = false }: { projects: Project
 							sortable: false,
 						},
 					]}
-				/>
+				>
+					<SortableDataTableTable caption={t('title', { days: PROJECT_DAYS })}>
+						<SortableDataTableHeader />
+						<SortableDataTableBody
+							empty={
+								<SortableDataTableEmpty>
+									{q ? t('noMatchQuery', { query: query.trim() }) : t('noMatch')}
+								</SortableDataTableEmpty>
+							}
+						/>
+					</SortableDataTableTable>
+				</SortableDataTableRoot>
 			</div>
 		</Section>
 	)
@@ -535,11 +573,32 @@ function stripShade(rank: number): number {
 	return [0.9, 0.68, 0.5, 0.36, 0.26][rank] ?? 0.14
 }
 
+function CheckItem({
+	checked,
+	label,
+	onSelect,
+	index,
+}: {
+	checked: boolean
+	label: string
+	onSelect: () => void
+	index: number
+}) {
+	return (
+		<DropdownMenuItem item={{ label, onSelect }} index={index} role='menuitemcheckbox' aria-checked={checked}>
+			<DropdownMenuItemIcon>
+				<IconCheck size={15} className={checked ? undefined : 'invisible'} />
+			</DropdownMenuItemIcon>
+			<DropdownMenuItemLabel />
+		</DropdownMenuItem>
+	)
+}
+
 function GroupSplit({ groups }: { groups: ProjectUsage['groups'] }) {
 	const sum = groups.reduce((acc, g) => acc + g.costUsd, 0)
 	const label = groups.map(g => `${g.name} ${formatPct(sum > 0 ? (g.costUsd / sum) * 100 : 0)}`).join(', ')
 	return (
-		<div title={label} className='flex h-1.5 w-20 gap-px overflow-hidden rounded-xs'>
+		<div title={label} className='flex h-1.5 w-20 gap-px overflow-hidden rounded-[2px]'>
 			<span className='sr-only'>{label}</span>
 			{groups.map(g => (
 				<span key={g.name} style={{ backgroundColor: g.color, flexGrow: g.costUsd }} />
@@ -555,7 +614,7 @@ function Change({ now, prev }: { now: number; prev: number }) {
 	}
 	const pct = ((now - prev) / prev) * 100
 	return (
-		<span className={cn('tabular-nums', pct < 0 && 'text-muted-foreground')}>
+		<span className={cn('tabular-nums', pct < 0 && 'text-secondary')}>
 			{pct > 0 ? '+' : ''}
 			{formatPct(pct)}
 		</span>

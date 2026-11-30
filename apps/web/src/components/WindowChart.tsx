@@ -104,7 +104,7 @@ export function WindowChart({
 					<Dot x={nextX} y={yOf(next.pct)} className='size-2 border-[1.5px] border-foreground bg-surface' />
 				)}
 			</div>
-			<div className='flex justify-between text-xs text-muted-foreground tabular-nums'>
+			<div className='flex justify-between text-xs text-secondary tabular-nums'>
 				<span>{axis(start)}</span>
 				{fullAt ? <span className='text-(--danger)'>{axis(fullAt)}</span> : <span>{axis(end)}</span>}
 			</div>

@@ -39,12 +39,12 @@ export function Dashboard() {
 				{/* Same header as _dash.tsx; the sidebar is a sheet on phones, so none here. */}
 				<header className='flex h-14 items-center border-b px-4'>
 					<div className='flex items-center gap-2 text-sm'>
-						<span className='inline-flex items-center gap-1.5 text-muted-foreground'>
+						<span className='inline-flex items-center gap-1.5 text-secondary'>
 							<UsageFleetMark className='size-3.5' />
 							UsageFleet
 						</span>
-						<span className='text-muted-foreground/50'>/</span>
-						<h1 className='font-heading font-medium'>Dashboard</h1>
+						<span className='text-secondary/50'>/</span>
+						<h1 className='font-medium'>Dashboard</h1>
 					</div>
 				</header>
 				<div className='flex flex-col gap-6 p-4'>

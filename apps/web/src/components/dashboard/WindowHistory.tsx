@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
+import { EmptyStateBody, EmptyStateDescription, EmptyStateRoot, EmptyStateTitle } from '@rokartur/ui/empty-state'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
+import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { Tooltip } from '@/components/arc/tooltip/tooltip'
 import { overrun, Section, SLICE_TRACK_MAX } from '@/components/usage-ui'
 import type { PastWindow, WindowHistoryDTO } from '@/lib/data'
 import { formatPct, formatTokens } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 const KINDS = ['sessions', 'weeks'] as const
 type Kind = (typeof KINDS)[number]
@@ -109,41 +109,49 @@ export function WindowHistory({
 			actions={
 				<div className='flex flex-wrap items-center gap-3'>
 					{hasFiveHour && (
-						<SegmentedControl
+						<SegmentedControlRoot
 							label={t('window')}
 							value={kind}
-							onValueChange={setKind}
+							onValueChange={next => setKind(next as (typeof KINDS)[number])}
 							options={KINDS.map(k => ({ label: kindLabel[k], value: k }))}
-						/>
+						>
+							<SegmentedControlList />
+						</SegmentedControlRoot>
 					)}
-					<SegmentedControl
+					<SegmentedControlRoot
 						label={t('windowCount')}
 						value={count}
-						onValueChange={setCount}
+						onValueChange={next => setCount(next as (typeof WINDOW_COUNTS)[number])}
 						options={WINDOW_COUNTS.map(n => ({ label: n, value: n }))}
-					/>
+					>
+						<SegmentedControlList />
+					</SegmentedControlRoot>
 				</div>
 			}
 		>
 			{windows.length === 0 ? (
-				<EmptyState
-					title={t('historyEmptyTitle')}
-					description={t('historyEmptyDescription', {
-						window: kind === 'sessions' ? t('fiveHour') : t('weekly'),
-					})}
-				/>
+				<EmptyStateRoot>
+					<EmptyStateBody>
+						<EmptyStateTitle>{t('historyEmptyTitle')}</EmptyStateTitle>
+						<EmptyStateDescription>
+							{t('historyEmptyDescription', {
+								window: kind === 'sessions' ? t('fiveHour') : t('weekly'),
+							})}
+						</EmptyStateDescription>
+					</EmptyStateBody>
+				</EmptyStateRoot>
 			) : (
 				<>
 					{measured.length > 0 && <SliceSummary groups={groupsOf(windows)} windowCount={measured.length} />}
 					{average !== null && (
-						<p className='mb-2 flex items-center gap-1.5 text-xs text-muted-foreground'>
-							<span className='h-3 border-l border-dashed border-muted-foreground' aria-hidden />
+						<p className='mb-2 flex items-center gap-1.5 text-xs text-secondary'>
+							<span className='h-3 border-l border-dashed border-secondary' aria-hidden />
 							{t('averagePeak', { pct: formatPct(average) })}
 						</p>
 					)}
 					<table className='w-full table-fixed border-collapse text-sm tabular-nums'>
 						<caption className='sr-only'>{t('pastWindows')}</caption>
-						<thead className='text-xs text-muted-foreground'>
+						<thead className='text-xs text-secondary'>
 							<tr>
 								<th scope='col' className='w-28 pb-1 text-left font-normal sm:w-40'>
 									{t('windowUtc')}
@@ -167,7 +175,7 @@ export function WindowHistory({
 									</td>
 									<td className='py-1'>
 										{w.accountPct === null ? (
-											<span className='text-xs text-muted-foreground'>{t('noLimitSample')}</span>
+											<span className='text-xs text-secondary'>{t('noLimitSample')}</span>
 										) : (
 											<WindowBar window={w} average={average} />
 										)}
@@ -180,7 +188,7 @@ export function WindowHistory({
 									>
 										{w.accountPct === null ? '' : formatPct(w.accountPct)}
 									</td>
-									<td className='py-1 text-right text-xs text-muted-foreground max-sm:hidden'>
+									<td className='py-1 text-right text-xs text-secondary max-sm:hidden'>
 										{formatTokens(w.tokens)}
 									</td>
 								</tr>
@@ -198,8 +206,28 @@ function WindowBar({ window: w, average }: { window: PastWindow; average: number
 	const split = w.groups.flatMap(g => (g.accountPct === null ? [] : [{ ...g, accountPct: g.accountPct }]))
 	const readout = split.map(g => `${g.name} ${formatPct(g.accountPct)}`).join(', ')
 	return (
-		<Tooltip
-			content={
+		<TooltipRoot>
+			<TooltipTrigger>
+				<span className='relative flex h-3.5 overflow-hidden rounded-[3px] bg-(--surface-muted)'>
+					<span className='sr-only'>{readout}</span>
+					{split.map(g => (
+						<span
+							key={groupKey(g.groupId)}
+							className='h-full shrink-0'
+							style={{ backgroundColor: g.color, width: `${g.accountPct}%` }}
+							aria-hidden
+						/>
+					))}
+					{average !== null && (
+						<span
+							className='absolute inset-y-0 border-l border-dashed border-foreground/60'
+							style={{ left: `${Math.min(100, average)}%` }}
+							aria-hidden
+						/>
+					)}
+				</span>
+			</TooltipTrigger>
+			<TooltipContent>
 				<ul className='grid gap-1'>
 					{split.map(g => (
 						<li key={groupKey(g.groupId)} className='flex items-center gap-2 tabular-nums'>
@@ -209,27 +237,8 @@ function WindowBar({ window: w, average }: { window: PastWindow; average: number
 						</li>
 					))}
 				</ul>
-			}
-		>
-			<span className='relative flex h-3.5 overflow-hidden rounded-[3px] bg-(--surface-muted)'>
-				<span className='sr-only'>{readout}</span>
-				{split.map(g => (
-					<span
-						key={groupKey(g.groupId)}
-						className='h-full shrink-0'
-						style={{ backgroundColor: g.color, width: `${g.accountPct}%` }}
-						aria-hidden
-					/>
-				))}
-				{average !== null && (
-					<span
-						className='absolute inset-y-0 border-l border-dashed border-foreground/60'
-						style={{ left: `${Math.min(100, average)}%` }}
-						aria-hidden
-					/>
-				)}
-			</span>
-		</Tooltip>
+			</TooltipContent>
+		</TooltipRoot>
 	)
 }
 
@@ -241,7 +250,7 @@ function SliceSummary({ groups, windowCount }: { groups: ReturnType<typeof group
 	return (
 		<table className='mb-5 w-full table-fixed border-collapse text-sm tabular-nums'>
 			<caption className='sr-only'>{t('sliceSummary')}</caption>
-			<thead className='text-xs text-muted-foreground'>
+			<thead className='text-xs text-secondary'>
 				<tr>
 					<th scope='col' className='w-28 pb-1 text-left font-normal sm:w-40'>
 						{t('groups')}
@@ -281,7 +290,7 @@ function SliceSummary({ groups, windowCount }: { groups: ReturnType<typeof group
 										style={{ backgroundColor: g.color, width: at(average) }}
 									/>
 									<span
-										className='absolute inset-y-0.5 border-l-2 border-muted-foreground'
+										className='absolute inset-y-0.5 border-l-2 border-secondary'
 										style={{ left: at(g.budgetPeak) }}
 									/>
 									<span className='absolute -inset-y-0.5 left-1/2 border-l-2 border-foreground' />
@@ -292,7 +301,7 @@ function SliceSummary({ groups, windowCount }: { groups: ReturnType<typeof group
 							</td>
 							<td
 								className={cn(
-									'py-1 text-right text-xs text-muted-foreground max-sm:hidden',
+									'py-1 text-right text-xs text-secondary max-sm:hidden',
 									overrun(g.budgetPeak),
 								)}
 							>

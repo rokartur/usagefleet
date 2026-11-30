@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { EyeIcon } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { ProgressRoot, ProgressTrack } from '@rokartur/ui/progress'
+import { IconEye } from '@tabler/icons-react'
+import { cn } from 'cn'
 import { animate, useReducedMotion } from 'motion/react'
 import { useTranslations } from 'use-intl'
-import { Progress } from '@/components/arc/progress/progress'
 import { formatPctNumber, roundTenth } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 /**
  * A number that counts to its new value instead of jumping, so a background
@@ -92,7 +93,7 @@ export function Section({
 /** Percentages are shown uncapped while the bar stops at full, so the number is
  *  what carries an overrun: paint it destructive once it reads 100%. Rounded
  *  like the printed value, so "100.0%" is never white. */
-export const overrun = (pct: number) => (roundTenth(pct) >= 100 ? 'text-destructive' : undefined)
+export const overrun = (pct: number) => (roundTenth(pct) >= 100 ? 'text-danger' : undefined)
 
 /** Track end for a group against its slice: twice the slice, so the slice line sits mid-track and an overrun has room to show. */
 export const SLICE_TRACK_MAX = 200
@@ -104,12 +105,13 @@ export function UsageBar({ pct, color, className }: { pct: number; color?: strin
 	const t = useTranslations('dash.usage')
 	const value = Math.min(100, Math.max(0, pct))
 	return (
-		<Progress
-			value={value}
-			color={color ?? 'var(--accent)'}
-			aria-label={t('barLabel', { pct: formatPctNumber(value) })}
-			className={className}
-		/>
+		<ProgressRoot value={value} aria-label={t('barLabel', { pct: formatPctNumber(value) })} className={className}>
+			{/* The fill takes the group's colour and keeps it at 100%, where the library would turn it to success. */}
+			<ProgressTrack
+				className='[&>span]:bg-(--bar)!'
+				style={{ '--bar': color ?? 'var(--accent)' } as CSSProperties}
+			/>
+		</ProgressRoot>
 	)
 }
 
@@ -117,8 +119,8 @@ export function UsageBar({ pct, color, className }: { pct: number; color?: strin
 export function WatchOnlyMark() {
 	const t = useTranslations('dash.groups')
 	return (
-		<span className='inline-flex shrink-0 text-muted-foreground'>
-			<EyeIcon className='size-3' aria-hidden />
+		<span className='inline-flex shrink-0 text-secondary'>
+			<IconEye className='size-3' aria-hidden />
 			<span className='sr-only'>{t('watchOnly')}</span>
 		</span>
 	)

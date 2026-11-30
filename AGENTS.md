@@ -96,10 +96,13 @@ Break one of these and the product silently reports wrong numbers or leaks acces
 - Data loading: `createServerFn` in the route file (dashboard-style) or
   `lib/actions.ts` for mutations; both go through `requireUser()`/`requireAdmin()`.
   Query bodies live in `lib/data.ts`.
-- Every UI control lives under `apps/web/src/components/arc/**`: Arc's designs (uiarc.dev)
-  rebuilt on Base UI and Tailwind, with tokens in `arc/foundation.css` and shared keyframes in
-  `styles/globals.css`. They are our code now, linted and formatted like the rest. Don't
-  `shadcn add @uiarc/...`: the registry ships Radix and CSS modules. Port a new one by hand.
+- UI controls come from `@rokartur/ui` (private, GitHub Packages): import `@rokartur/ui/<id>`
+  and add `@import '@rokartur/ui/sources/<id>.css'` to `styles/globals.css`, or it renders
+  unstyled. Docs per item: `node_modules/@rokartur/ui/components/ui/<id>.md`. Two controls the
+  library lacks stay as app code: `components/usage-meter.tsx` (forecast, mark, chart) and
+  `components/activity-heatmap.tsx` (fractional values, localized). Installing needs a
+  `read:packages` token for `npm.pkg.github.com` in `~/.npmrc`; Docker takes it as the
+  `NPM_TOKEN` BuildKit secret, CI from the `NPM_TOKEN` repo secret.
 - Style is enforced, not debated: tabs, single quotes, no semicolons, 120 cols,
   layered import groups. Run `bun run format` and `bun run lint`.
 - Schema change: edit `apps/web/src/db/schema.ts` → `bun run db:generate` → commit

@@ -47,8 +47,9 @@ one logical change.
 
 Usage math lives in `apps/web/src/lib/usage/` as pure functions with vitest
 cover; routes and components read it, never reimplement it. New math needs a
-test. UI controls live in `apps/web/src/components/arc/`: Arc's designs (uiarc.dev) rebuilt
-on Base UI and Tailwind. Edit them in place; the uiarc.dev registry ships Radix versions.
+test. UI controls come from `@rokartur/ui`, a private package on GitHub Packages:
+`bun install` needs a token with `read:packages` and access to the package in `~/.npmrc`
+(`//npm.pkg.github.com/:_authToken=<token>`).
 
 Schema change: edit `apps/web/src/db/schema.ts`, run `bun run db:generate`,
 commit the generated SQL under `apps/web/drizzle/`. Migrations run at container

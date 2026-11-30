@@ -1,13 +1,13 @@
 import { useState } from 'react'
+import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
+import { Button } from '@rokartur/ui/button'
+import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
+import { useToastStack } from '@rokartur/ui/toast-stack'
+import { IconKey } from '@tabler/icons-react'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { eq } from 'drizzle-orm'
-import { KeyRound } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { Alert } from '@/components/arc/alert/alert'
-import { Button } from '@/components/arc/button/button'
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/arc/dialog/dialog'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
 import { DevPlanPanel, PlanSection } from '@/components/billing/PlanSection'
 import { PROVIDERS, ProviderMark } from '@/components/OAuthSignIn'
 import type { ProviderId } from '@/components/OAuthSignIn'
@@ -132,7 +132,7 @@ function Section({
 		>
 			<div>
 				<h2 className='text-sm font-medium'>{title}</h2>
-				{description && <p className='mt-1 text-sm text-muted-foreground'>{description}</p>}
+				{description && <p className='mt-1 text-sm text-secondary'>{description}</p>}
 			</div>
 			<div className='min-w-0'>{children}</div>
 		</section>
@@ -175,7 +175,7 @@ function SignInMethods({
 }) {
 	const t = useTranslations('dash.settings')
 	const tActions = useTranslations('dash.actions')
-	const toast = useToast()
+	const { toast } = useToastStack()
 	const router = useRouter()
 	const [busy, setBusy] = useState<ProviderId | 'password' | null>(null)
 	const linkedCount = connected.filter(row => PROVIDER_IDS.some(id => id === row.providerId)).length
@@ -190,7 +190,7 @@ function SignInMethods({
 		// the failure path and unlink ever get here.
 		setBusy(null)
 		if (error) {
-			toast.add({
+			toast({
 				title: t('updateFailed'),
 				description: error.message ?? tActions('retry'),
 				type: 'error',
@@ -207,7 +207,7 @@ function SignInMethods({
 		setBusy('password')
 		const { error } = await authClient.requestPasswordReset({ email, redirectTo: '/reset-password' })
 		setBusy(null)
-		toast.add(
+		toast(
 			error
 				? {
 						title: t('mailFailed'),
@@ -224,7 +224,14 @@ function SignInMethods({
 
 	return (
 		<div>
-			{linkError && <Alert tone='danger' title={t(linkErrorKey(linkError), { email })} className='mb-3' />}
+			{linkError && (
+				<AlertRoot tone='danger' className='mb-3'>
+					<AlertIcon />
+					<AlertContent>
+						<AlertTitle>{t(linkErrorKey(linkError), { email })}</AlertTitle>
+					</AlertContent>
+				</AlertRoot>
+			)}
 			<div className='flex flex-col divide-y border-y'>
 				{PROVIDER_IDS.map(id => {
 					const linked = connected.find(row => row.providerId === id)
@@ -237,7 +244,7 @@ function SignInMethods({
 								<span>{PROVIDERS[id].name}</span>
 							</div>
 							<div className='flex items-center gap-3'>
-								<span className='text-sm text-muted-foreground'>
+								<span className='text-sm text-secondary'>
 									{isConnected ? t('connected') : t('notConnected')}
 								</span>
 								<Button
@@ -270,11 +277,11 @@ function SignInMethods({
 				})}
 				<div className='flex items-center justify-between gap-4 py-3'>
 					<div className='flex items-center gap-2'>
-						<KeyRound aria-hidden='true' className='size-4' />
+						<IconKey aria-hidden='true' className='size-4' />
 						<span>{t('password')}</span>
 					</div>
 					<div className='flex items-center gap-3'>
-						<span className='text-sm text-muted-foreground'>{hasPassword ? t('set') : t('notSet')}</span>
+						<span className='text-sm text-secondary'>{hasPassword ? t('set') : t('notSet')}</span>
 						{/* No "remove password": it is the fallback that keeps unlinking
 						    the last provider from locking the account out. */}
 						<Button
@@ -301,17 +308,17 @@ function SignInMethods({
 function DeleteAccount({ subscribed, planName, isAdmin }: { subscribed: boolean; planName: string; isAdmin: boolean }) {
 	const t = useTranslations('dash.settings.delete')
 	const tActions = useTranslations('dash.actions')
-	const toast = useToast()
+	const { toast } = useToastStack()
 	const [pending, setPending] = useState(false)
 
 	return (
 		<div>
 			{isAdmin ? (
-				<p className='text-sm text-muted-foreground'>
+				<p className='text-sm text-secondary'>
 					{t.rich('adminBlocked', { env: chunks => <span className='text-foreground'>{chunks}</span> })}
 				</p>
 			) : subscribed ? (
-				<p className='text-sm text-muted-foreground'>
+				<p className='text-sm text-secondary'>
 					{t.rich('subscribed', {
 						cancel: chunks => (
 							<a href='#plan' className='text-foreground underline underline-offset-4'>
@@ -325,8 +332,9 @@ function DeleteAccount({ subscribed, planName, isAdmin }: { subscribed: boolean;
 			) : (
 				<Dialog>
 					<DialogTrigger render={<Button variant='danger' disabled={pending} />}>{t('title')}</DialogTrigger>
-					<DialogContent title={t('confirmTitle')} description={t('confirmDescription')}>
-						<div className='flex justify-end gap-2'>
+					<DialogPopup>
+						<DialogHeader title={t('confirmTitle')} description={t('confirmDescription')} />
+						<DialogBody className='flex justify-end gap-2'>
 							<DialogClose render={<Button variant='secondary' disabled={pending} />}>
 								{tActions('cancel')}
 							</DialogClose>
@@ -340,7 +348,7 @@ function DeleteAccount({ subscribed, planName, isAdmin }: { subscribed: boolean;
 									const { error } = await authClient.deleteUser()
 									if (error) {
 										setPending(false)
-										toast.add({
+										toast({
 											title: t('failed'),
 											// better-auth rejects a stale session on sensitive
 											// routes, and its message says so.
@@ -356,8 +364,8 @@ function DeleteAccount({ subscribed, planName, isAdmin }: { subscribed: boolean;
 							>
 								{t('title')}
 							</Button>
-						</div>
-					</DialogContent>
+						</DialogBody>
+					</DialogPopup>
 				</Dialog>
 			)}
 		</div>

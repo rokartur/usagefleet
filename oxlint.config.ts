@@ -22,9 +22,9 @@ const houseOverrides = defineConfig({
 			},
 		},
 		{
-			// Arc components (uiarc.dev, rebuilt on Base UI): chart and meter geometry indexes arrays it
-			// just built, and roles like `img` on the meter track or `slider` on the chart plot are deliberate.
-			files: ['apps/web/src/components/arc/**'],
+			// The meter and heatmap kept from Arc: geometry indexes arrays it just built, and
+			// roles like `img` on the meter track or `gridcell` on the heatmap are deliberate.
+			files: ['apps/web/src/components/usage-meter.tsx', 'apps/web/src/components/activity-heatmap.tsx'],
 			plugins: ['typescript', 'jsx-a11y', 'react'],
 			rules: {
 				'typescript/no-non-null-assertion': 'off',

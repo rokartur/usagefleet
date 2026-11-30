@@ -1,11 +1,17 @@
+import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
+import { Button } from '@rokartur/ui/button'
+import {
+	PasswordFieldControl,
+	PasswordFieldInput,
+	PasswordFieldLabel,
+	PasswordFieldRoot,
+	PasswordFieldToggle,
+} from '@rokartur/ui/password-field'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { eq } from 'drizzle-orm'
 import { useLocale, useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { Alert } from '@/components/arc/alert/alert'
-import { Button } from '@/components/arc/button/button'
-import { PasswordField } from '@/components/arc/password-field/password-field'
 import { db } from '@/db'
 import { anthropicAdminKeys, consoleSpend } from '@/db/schema'
 import { removeAdminKey, saveAdminKey } from '@/lib/actions'
@@ -57,9 +63,9 @@ function ApiKeysPage() {
 			<section className={`${card} grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10`}>
 				<div>
 					<h2 className='text-sm font-medium'>{t('keyLabel')}</h2>
-					<p className='mt-1 text-sm text-muted-foreground'>{t('keyLead')}</p>
+					<p className='mt-1 text-sm text-secondary'>{t('keyLead')}</p>
 					{!hint && (
-						<p className='mt-2 text-sm text-muted-foreground'>
+						<p className='mt-2 text-sm text-secondary'>
 							{t.rich('extensionLead', {
 								link: chunks => (
 									<a className='underline' href={EXTENSION_URL} target='_blank' rel='noreferrer'>
@@ -73,7 +79,14 @@ function ApiKeysPage() {
 				<div className='min-w-0'>{hint ? <ConnectedKey hint={hint} /> : <ConnectKey />}</div>
 			</section>
 
-			{error && <Alert tone='danger' title={`${t('loadFailed')}: ${error}`} />}
+			{error && (
+				<AlertRoot tone='danger'>
+					<AlertIcon />
+					<AlertContent>
+						<AlertTitle>{`${t('loadFailed')}: ${error}`}</AlertTitle>
+					</AlertContent>
+				</AlertRoot>
+			)}
 			{spend && <SpendTable spend={spend} syncedAt={syncedAt} />}
 		</div>
 	)
@@ -89,15 +102,19 @@ function ConnectKey() {
 			errorMessage={t('connectFailed')}
 			className='flex flex-col items-start gap-3'
 		>
-			<PasswordField
-				label={t('keyLabel')}
-				name='adminKey'
-				required
-				maxLength={256}
-				autoComplete='off'
-				placeholder={`${ADMIN_KEY_PREFIX}01-...`}
-				className='w-full'
-			/>
+			<PasswordFieldRoot className='w-full'>
+				<PasswordFieldLabel>{t('keyLabel')}</PasswordFieldLabel>
+				<PasswordFieldControl>
+					<PasswordFieldInput
+						name='adminKey'
+						required
+						maxLength={256}
+						autoComplete='off'
+						placeholder={`${ADMIN_KEY_PREFIX}01-...`}
+					/>
+					<PasswordFieldToggle />
+				</PasswordFieldControl>
+			</PasswordFieldRoot>
 			<Button type='submit'>{t('connect')}</Button>
 		</ActionForm>
 	)
@@ -126,12 +143,12 @@ function SpendTable({ spend, syncedAt }: { spend: ApiKeySpend; syncedAt: Date | 
 	return (
 		<section className={card}>
 			<h2 className='text-sm font-medium'>{t('spend')}</h2>
-			<p className='mt-1 mb-4 text-sm text-muted-foreground'>{t('spendLead')}</p>
+			<p className='mt-1 mb-4 text-sm text-secondary'>{t('spendLead')}</p>
 			{spend.rows.length === 0 ? (
-				<p className='text-sm text-muted-foreground'>{t('empty')}</p>
+				<p className='text-sm text-secondary'>{t('empty')}</p>
 			) : (
 				<table className='w-full border-collapse text-sm tabular-nums'>
-					<thead className='text-xs text-muted-foreground'>
+					<thead className='text-xs text-secondary'>
 						<tr>
 							<th scope='col' className='pb-1 text-left font-normal'>
 								{t('key')}
@@ -150,7 +167,7 @@ function SpendTable({ spend, syncedAt }: { spend: ApiKeySpend; syncedAt: Date | 
 								<td className='py-2 pr-3'>
 									<div>{row.id ? (row.name ?? t('unknownKey')) : t('noKey')}</div>
 									{row.id && (
-										<div className='text-xs [overflow-wrap:anywhere] text-muted-foreground'>
+										<div className='text-xs [overflow-wrap:anywhere] text-secondary'>
 											{[row.hint ?? row.id, row.status !== 'active' && row.status]
 												.filter(Boolean)
 												.join(' · ')}
@@ -178,14 +195,14 @@ function SpendTable({ spend, syncedAt }: { spend: ApiKeySpend; syncedAt: Date | 
 				</table>
 			)}
 			{spend.refreshedAt && (
-				<p className='mt-4 text-xs text-muted-foreground'>
+				<p className='mt-4 text-xs text-secondary'>
 					{t('refreshed', {
 						at: `${new Date(spend.refreshedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC`,
 					})}
 				</p>
 			)}
 			{syncedAt && (
-				<p className='mt-1 text-xs text-muted-foreground'>
+				<p className='mt-1 text-xs text-secondary'>
 					{t('synced', {
 						at: `${syncedAt.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC`,
 					})}

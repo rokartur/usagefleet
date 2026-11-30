@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
+import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
+import { Button } from '@rokartur/ui/button'
+import { CardBody, CardDescription, CardRoot, CardSurface, CardTitle } from '@rokartur/ui/card'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useTranslations } from 'use-intl'
-import { Alert } from '@/components/arc/alert/alert'
-import { Button } from '@/components/arc/button/button'
-import { Card } from '@/components/arc/card/card'
 import { AuthForm } from '@/components/AuthForm'
 import { OAuthSignIn } from '@/components/OAuthSignIn'
 import { authClient } from '@/lib/auth-client'
@@ -86,41 +86,59 @@ function LoginPage() {
 	const errorMessage = t(ERROR_KEYS[error ?? ''] ?? 'failed')
 	return (
 		<div className='flex flex-1 items-center justify-center p-6'>
-			<Card
-				className='w-full max-w-sm'
-				title={isSignup ? t('titleSignup') : t('title')}
-				description={t('description')}
-			>
-				<div className='mt-6 flex flex-col gap-6'>
-					<div className='flex flex-col gap-2'>
-						<OAuthSignIn provider='github' size='lg' plan={plan} lastUsed={lastMethod === 'github'} />
-						<OAuthSignIn
-							provider='google'
-							size='lg'
-							variant='secondary'
-							plan={plan}
-							lastUsed={lastMethod === 'google'}
-						/>
-					</div>
-					<div className='flex items-center gap-3 text-xs text-muted-foreground'>
-						<hr className='flex-1' />
-						{t('or')}
-						<hr className='flex-1' />
-					</div>
-					<AuthForm mode={mode} plan={plan} lastUsed={lastMethod === 'email'} />
-					{error && <Alert tone='danger' title={errorMessage} />}
-					{signupEnabled ? (
-						<Button type='button' variant='ghost' onClick={() => setMode(isSignup ? 'login' : 'signup')}>
-							{isSignup ? t('haveAccount') : t('noAccount')}
-							<span className='text-foreground underline underline-offset-4'>
-								{isSignup ? t('title') : t('createOne')}
-							</span>
-						</Button>
-					) : (
-						!error && <p className='text-center text-sm text-muted-foreground'>{t('signupsOff')}</p>
-					)}
-				</div>
-			</Card>
+			<CardRoot title={isSignup ? t('titleSignup') : t('title')} description={t('description')}>
+				<CardSurface className='w-full max-w-sm'>
+					<CardBody>
+						<CardTitle />
+						<CardDescription />
+						<div className='mt-6 flex flex-col gap-6'>
+							<div className='flex flex-col gap-2'>
+								<OAuthSignIn
+									provider='github'
+									size='lg'
+									plan={plan}
+									lastUsed={lastMethod === 'github'}
+								/>
+								<OAuthSignIn
+									provider='google'
+									size='lg'
+									variant='secondary'
+									plan={plan}
+									lastUsed={lastMethod === 'google'}
+								/>
+							</div>
+							<div className='flex items-center gap-3 text-xs text-secondary'>
+								<hr className='flex-1' />
+								{t('or')}
+								<hr className='flex-1' />
+							</div>
+							<AuthForm mode={mode} plan={plan} lastUsed={lastMethod === 'email'} />
+							{error && (
+								<AlertRoot tone='danger'>
+									<AlertIcon />
+									<AlertContent>
+										<AlertTitle>{errorMessage}</AlertTitle>
+									</AlertContent>
+								</AlertRoot>
+							)}
+							{signupEnabled ? (
+								<Button
+									type='button'
+									variant='ghost'
+									onClick={() => setMode(isSignup ? 'login' : 'signup')}
+								>
+									{isSignup ? t('haveAccount') : t('noAccount')}
+									<span className='text-foreground underline underline-offset-4'>
+										{isSignup ? t('title') : t('createOne')}
+									</span>
+								</Button>
+							) : (
+								!error && <p className='text-center text-sm text-secondary'>{t('signupsOff')}</p>
+							)}
+						</div>
+					</CardBody>
+				</CardSurface>
+			</CardRoot>
 		</div>
 	)
 }

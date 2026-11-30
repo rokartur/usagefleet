@@ -1,29 +1,48 @@
 import type { ReactNode } from 'react'
 import { useState } from 'react'
+import { BreadcrumbList, BreadcrumbRoot } from '@rokartur/ui/breadcrumb'
+import { Drawer, DrawerBody, DrawerHeader, DrawerPopup, DrawerTrigger } from '@rokartur/ui/drawer'
+import { useToastStack } from '@rokartur/ui/toast-stack'
+import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
+import {
+	UserMenuHeader,
+	UserMenuItemIcon,
+	UserMenuItemLabel,
+	UserMenuPanel,
+	UserMenuPreferences,
+	UserMenuRoot,
+	UserMenuSeparator,
+	UserMenuSignOut,
+	UserMenuTrigger,
+	useUserMenu,
+} from '@rokartur/ui/user-menu'
+import {
+	IconDevices,
+	IconKey,
+	IconLayoutDashboard,
+	IconLayoutSidebar,
+	IconShieldCheck,
+	IconUser,
+} from '@tabler/icons-react'
+import type { Icon as TablerIcon } from '@tabler/icons-react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
-import { KeyRound, LayoutDashboard, MonitorSmartphone, PanelLeft, ShieldCheck, UserRound } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useTranslations } from 'use-intl'
-import { Breadcrumb } from '@/components/arc/breadcrumb/breadcrumb'
-import { Drawer, DrawerContent, DrawerTrigger } from '@/components/arc/drawer/drawer'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
-import { Tooltip } from '@/components/arc/tooltip/tooltip'
-import { UserMenu } from '@/components/arc/user-menu/user-menu'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
 import { signOut } from '@/lib/auth-client'
+import { toastPromise } from '@/lib/toast'
 
 // `key` indexes common.nav, so a label never gets written twice. Kept literal
 // (no widening annotation) so a typo fails the `t()` call at compile time.
 const NAV = [
-	{ href: '/dashboard', key: 'dashboard', Icon: LayoutDashboard },
-	{ href: '/fleet', key: 'fleet', Icon: MonitorSmartphone },
-	{ href: '/api-keys', key: 'apiKeys', Icon: KeyRound },
-	{ href: '/account', key: 'account', Icon: UserRound },
+	{ href: '/dashboard', key: 'dashboard', Icon: IconLayoutDashboard },
+	{ href: '/fleet', key: 'fleet', Icon: IconDevices },
+	{ href: '/api-keys', key: 'apiKeys', Icon: IconKey },
+	{ href: '/account', key: 'account', Icon: IconUser },
 	// Rendered only for ADMIN_EMAILS accounts, but listed here unconditionally so
 	// the breadcrumb can name the page it is on.
-	{ href: '/admin', key: 'admin', Icon: ShieldCheck },
-] as const satisfies { href: string; key: string; Icon: LucideIcon }[]
+	{ href: '/admin', key: 'admin', Icon: IconShieldCheck },
+] as const satisfies { href: string; key: string; Icon: TablerIcon }[]
 
 const railLink =
 	'grid size-[32px] place-items-center rounded-[8px] text-(--text-muted) transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-(--surface-muted) hover:text-foreground data-[status=active]:bg-(--surface-muted) data-[status=active]:text-foreground motion-reduce:transition-none'
@@ -52,11 +71,14 @@ export function AppShell({ email, isAdmin, children }: { email: string; isAdmin:
 				<span className='h-px w-[24px] bg-(--border)' aria-hidden />
 				<nav aria-label={t('nav.label')} className='flex flex-col gap-[4px]'>
 					{links.map(({ href, key, Icon }) => (
-						<Tooltip key={href} content={t(`nav.${key}`)} side='right'>
-							<Link to={href} aria-label={t(`nav.${key}`)} className={railLink}>
-								<Icon size={16} strokeWidth={1.75} aria-hidden />
-							</Link>
-						</Tooltip>
+						<TooltipRoot key={href}>
+							<TooltipTrigger>
+								<Link to={href} aria-label={t(`nav.${key}`)} className={railLink}>
+									<Icon size={16} stroke={1.75} aria-hidden />
+								</Link>
+							</TooltipTrigger>
+							<TooltipContent side='right'>{t(`nav.${key}`)}</TooltipContent>
+						</TooltipRoot>
 					))}
 				</nav>
 				<div className='mt-auto border-t pt-[12px]'>
@@ -65,34 +87,36 @@ export function AppShell({ email, isAdmin, children }: { email: string; isAdmin:
 			</aside>
 			<div className='min-w-0 flex-1'>
 				<header className='sticky top-0 z-20 flex h-13 items-center gap-[10px] border-b bg-background/85 px-4 backdrop-blur md:px-6'>
-					<Drawer open={sheetOpen} onOpenChange={setSheetOpen} swipeDirection='left'>
+					<Drawer open={sheetOpen} onOpenChange={setSheetOpen}>
 						<DrawerTrigger
 							aria-label={t('nav.open')}
 							className='-ml-[6px] grid size-[32px] place-items-center rounded-[8px] text-(--text-muted) hover:bg-(--surface-muted) hover:text-foreground md:hidden'
 						>
-							<PanelLeft size={16} strokeWidth={1.75} aria-hidden />
+							<IconLayoutSidebar size={16} stroke={1.75} aria-hidden />
 						</DrawerTrigger>
-						<DrawerContent title='UsageFleet' className='w-[min(18rem,calc(100vw-var(--space-4)))]'>
-							<nav aria-label={t('nav.label')} className='flex flex-col gap-[2px]'>
-								{links.map(({ href, key, Icon }) => (
-									<Link
-										key={href}
-										to={href}
-										className={sheetLink}
-										onClick={() => setSheetOpen(false)}
-									>
-										<Icon size={18} strokeWidth={1.75} aria-hidden />
-										{t(`nav.${key}`)}
-									</Link>
-								))}
-							</nav>
-						</DrawerContent>
+						<DrawerPopup side='left' className='w-[min(18rem,calc(100vw-1rem))]'>
+							<DrawerHeader title='UsageFleet' />
+							<DrawerBody>
+								<nav aria-label={t('nav.label')} className='flex flex-col gap-[2px]'>
+									{links.map(({ href, key, Icon }) => (
+										<Link
+											key={href}
+											to={href}
+											className={sheetLink}
+											onClick={() => setSheetOpen(false)}
+										>
+											<Icon size={18} stroke={1.75} aria-hidden />
+											{t(`nav.${key}`)}
+										</Link>
+									))}
+								</nav>
+							</DrawerBody>
+						</DrawerPopup>
 					</Drawer>
 					<h1 className='sr-only'>{page}</h1>
-					<Breadcrumb
-						ariaLabel={t('nav.breadcrumb')}
-						items={[{ label: 'UsageFleet', href: '/dashboard' }, { label: page }]}
-					/>
+					<BreadcrumbRoot aria-label={t('nav.breadcrumb')}>
+						<BreadcrumbList items={[{ label: 'UsageFleet', href: '/dashboard' }, { label: page }]} />
+					</BreadcrumbRoot>
 					<div className='ml-auto md:hidden'>
 						<AccountMenu email={email} />
 					</div>
@@ -106,7 +130,7 @@ export function AppShell({ email, isAdmin, children }: { email: string; isAdmin:
 function AccountMenu({ email }: { email: string }) {
 	const t = useTranslations('common')
 	const router = useRouter()
-	const toast = useToast()
+	const toast = useToastStack()
 	const { theme, setTheme } = useTheme()
 
 	async function signOutAndLeave() {
@@ -117,7 +141,7 @@ function AccountMenu({ email }: { email: string }) {
 			}
 		})()
 		try {
-			await toast.promise(request, {
+			await toastPromise(toast, request, {
 				error: { description: t('user.signOutFailedHint'), title: t('user.signOutFailed') },
 				loading: { title: t('user.signingOut') },
 				success: { title: t('user.signedOut') },
@@ -131,18 +155,28 @@ function AccountMenu({ email }: { email: string }) {
 	}
 
 	return (
-		<UserMenu
+		<UserMenuRoot
 			user={{ name: email, email }}
 			theme={theme === 'light' || theme === 'dark' ? theme : 'system'}
 			onThemeChange={setTheme}
 			onSignOut={signOutAndLeave}
-			messages={{
-				menu: name => t('user.menu', { name }),
-				signOut: t('user.signOut'),
-				signingOut: t('user.signingOut'),
-				theme: t('theme.label'),
-				themes: { dark: t('theme.dark'), light: t('theme.light'), system: t('theme.system') },
-			}}
-		/>
+		>
+			<UserMenuTrigger />
+			<UserMenuPanel>
+				<UserMenuHeader />
+				<UserMenuPreferences />
+				<UserMenuSeparator />
+				<UserMenuSignOut>
+					<UserMenuItemIcon />
+					<SignOutLabel />
+				</UserMenuSignOut>
+			</UserMenuPanel>
+		</UserMenuRoot>
 	)
+}
+
+function SignOutLabel() {
+	const t = useTranslations('common.user')
+	const { signingOut } = useUserMenu().state
+	return <UserMenuItemLabel>{signingOut ? t('signingOut') : t('signOut')}</UserMenuItemLabel>
 }

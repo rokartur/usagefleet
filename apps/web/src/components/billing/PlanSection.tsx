@@ -1,18 +1,31 @@
 import { useState } from 'react'
+import { Badge } from '@rokartur/ui/badge'
+import { Button } from '@rokartur/ui/button'
+import { Input } from '@rokartur/ui/input'
+import {
+	NumberFieldControl,
+	NumberFieldDescription,
+	NumberFieldHeader,
+	NumberFieldRoot,
+	NumberFieldStatus,
+} from '@rokartur/ui/number-field'
+import { ProgressHeader, ProgressLabel, ProgressRoot, ProgressTrack, ProgressValue } from '@rokartur/ui/progress'
+import {
+	SelectControl,
+	SelectDescription,
+	SelectLabel,
+	SelectPopup,
+	SelectRoot,
+	SelectTrigger,
+} from '@rokartur/ui/select'
+import { cn } from 'cn'
 import { useFormatter, useLocale, useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { Badge } from '@/components/arc/badge/badge'
-import { Button } from '@/components/arc/button/button'
-import { Input } from '@/components/arc/input/input'
-import { NumberField } from '@/components/arc/number-field/number-field'
-import { Progress } from '@/components/arc/progress/progress'
-import { Select } from '@/components/arc/select/select'
 import { BillingPortalButton, SubscribeButton } from '@/components/billing/BillingButtons'
 import type { AccountPlan } from '@/lib/billing'
 import { devSetPlan } from '@/lib/dev-actions'
 import { formatPlanPrice, FREE_DEVICES, PAID_PLANS, PLANS, planLabel, planPriceCents } from '@/lib/plans'
 import type { PaidPlan, PlanPrices } from '@/lib/plans'
-import { cn } from '@/lib/utils'
 
 /** The tiers that sell a fixed device count, free included so the list does not
  *  special-case it. Custom is priced per device and gets its own row below. */
@@ -45,13 +58,13 @@ export function PlanSection({
 		<div className='flex flex-col gap-6'>
 			<div className='flex flex-wrap items-center justify-between gap-3'>
 				<div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
-					<span className='font-heading text-xl font-medium'>{planLabel(plan.plan)}</span>
+					<span className='font-display text-xl font-medium'>{planLabel(plan.plan)}</span>
 					<span className='text-sm tabular-nums'>
 						{formatPlanPrice(planPriceCents(plan.plan, plan.seats, prices), prices, locale)}
-						<span className='text-muted-foreground'>{t('current.perMonth')}</span>
+						<span className='text-secondary'>{t('current.perMonth')}</span>
 					</span>
 					{plan.periodEnd && (
-						<span className='text-sm text-muted-foreground'>
+						<span className='text-sm text-secondary'>
 							{plan.cancelAtPeriodEnd ? t('current.ends') : t('current.renews')}{' '}
 							{format.dateTime(plan.periodEnd, { dateStyle: 'medium' })}
 						</span>
@@ -65,23 +78,23 @@ export function PlanSection({
 			<DeviceMeter used={activeDevices} limit={plan.deviceLimit} />
 
 			<div>
-				<p className='mb-3 text-sm text-muted-foreground'>{t('change.lead')}</p>
+				<p className='mb-3 text-sm text-secondary'>{t('change.lead')}</p>
 				<ul className='[&>li:last-child]:border-b'>
 					{TIERS.map(tier => {
 						const current = plan.plan === tier.id
 						return (
 							<li
 								key={tier.id}
-								className={cn(ROW, preselected === tier.id && !current && 'bg-muted/40')}
+								className={cn(ROW, preselected === tier.id && !current && 'bg-surface-muted/40')}
 								aria-current={current || undefined}
 							>
 								<span className='w-20 font-medium'>{tier.label}</span>
-								<span className='flex-1 text-sm text-muted-foreground'>
+								<span className='flex-1 text-sm text-secondary'>
 									{t('change.devices', { count: tier.devices })}
 								</span>
 								<span className='text-sm tabular-nums'>
 									{formatPlanPrice(planPriceCents(tier.id, null, prices), prices, locale)}
-									<span className='text-muted-foreground'>{t('current.perMonth')}</span>
+									<span className='text-secondary'>{t('current.perMonth')}</span>
 								</span>
 								<div className='flex w-28 justify-end'>
 									<TierAction tier={tier} current={current} subscribed={subscribed} />
@@ -117,12 +130,18 @@ export function DevPlanPanel({ plan }: { plan: AccountPlan }) {
 				successMessage={t('planApplied')}
 				className='flex flex-wrap items-end gap-3'
 			>
-				<Select
+				<SelectRoot
 					label={t('plan')}
-					name='plan'
 					defaultValue={plan.plan}
 					options={['free', ...PAID_PLANS].map(id => ({ label: id, value: id }))}
-				/>
+				>
+					<SelectLabel />
+					<SelectControl name='plan'>
+						<SelectTrigger />
+						<SelectPopup />
+					</SelectControl>
+					<SelectDescription />
+				</SelectRoot>
 				<Input
 					label={t('devices')}
 					type='number'
@@ -184,7 +203,7 @@ function CustomTier({
 	}
 
 	return (
-		<li className={cn(ROW, preselected && !current && 'bg-muted/40')} aria-current={current || undefined}>
+		<li className={cn(ROW, preselected && !current && 'bg-surface-muted/40')} aria-current={current || undefined}>
 			<span className='w-20 font-medium'>
 				{label}
 				{current && <span className='sr-only'> ({t('change.current')})</span>}
@@ -192,7 +211,7 @@ function CustomTier({
 			<div className='flex flex-1 flex-wrap items-center gap-x-4 gap-y-2'>
 				{/* The row already names the plan; the label stays for screen readers. */}
 				<div className='[&_label]:sr-only'>
-					<NumberField
+					<NumberFieldRoot
 						label={t('custom.deviceCountLabel')}
 						value={devices}
 						onValueChange={setDevices}
@@ -200,9 +219,14 @@ function CustomTier({
 						max={maxDevices}
 						size='sm'
 						locale={locale}
-					/>
+					>
+						<NumberFieldHeader />
+						<NumberFieldControl />
+						<NumberFieldDescription />
+						<NumberFieldStatus />
+					</NumberFieldRoot>
 				</div>
-				<span className='text-xs text-muted-foreground'>
+				<span className='text-xs text-secondary'>
 					{t('custom.lead', {
 						price: formatPlanPrice(prices.amounts.custom, prices, locale),
 						min: minDevices,
@@ -212,7 +236,7 @@ function CustomTier({
 			</div>
 			<span className='text-sm tabular-nums'>
 				{formatPlanPrice(planPriceCents('custom', devices, prices), prices, locale)}
-				<span className='text-muted-foreground'>{t('current.perMonth')}</span>
+				<span className='text-secondary'>{t('current.perMonth')}</span>
 			</span>
 			<div className='flex w-28 justify-end'>
 				<SubscribeButton
@@ -239,12 +263,12 @@ function TierAction({
 }) {
 	const t = useTranslations('billing.change')
 	if (current) {
-		return <span className='text-sm text-muted-foreground'>{t('current')}</span>
+		return <span className='text-sm text-secondary'>{t('current')}</span>
 	}
 	// There is no "downgrade to free" endpoint: cancelling is Stripe's job, and
 	// the portal button above opens it.
 	if (tier.id === 'free') {
-		return <span className='text-right text-xs text-muted-foreground'>{t('cancelToReturn')}</span>
+		return <span className='text-right text-xs text-secondary'>{t('cancelToReturn')}</span>
 	}
 	return (
 		<SubscribeButton
@@ -272,9 +296,15 @@ function DeviceMeter({ used, limit }: { used: number; limit: number }) {
 
 	return (
 		<div className='max-w-md'>
-			<Progress label={t('active')} value={used} max={limit} />
+			<ProgressRoot label={t('active')} value={used} max={limit}>
+				<ProgressHeader>
+					<ProgressLabel />
+					<ProgressValue />
+				</ProgressHeader>
+				<ProgressTrack />
+			</ProgressRoot>
 			<p className='mt-2 flex justify-between gap-3 text-xs'>
-				<span className={overCap ? 'text-destructive' : 'text-muted-foreground'}>{note}</span>
+				<span className={overCap ? 'text-danger' : 'text-secondary'}>{note}</span>
 				<span className='tabular-nums'>{t('usedOf', { used, limit })}</span>
 			</p>
 		</div>

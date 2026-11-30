@@ -13,7 +13,7 @@ export function SiteFooter() {
 	const t = useTranslations('common.footer')
 
 	return (
-		<footer className='flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border py-6 pb-10 text-sm text-muted-foreground'>
+		<footer className='flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border py-6 pb-10 text-sm text-secondary'>
 			<Link
 				to='/'
 				className='flex items-center gap-2 font-medium text-foreground transition-opacity hover:opacity-70'

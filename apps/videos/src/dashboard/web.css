@@ -1,5 +1,4 @@
-/* The web app's stylesheet, with its component tree declared as the class source
-   because Tailwind only auto-scans the directory the CSS is built from. */
+/* The web app's stylesheet scans only web/src (source(none)), so this app's own tree
+   has to be declared as a class source. */
 @import '../../../web/src/styles/globals.css';
-@source '../../../web/src/components';
-@source '../../../web/src/lib';
+@source '../';

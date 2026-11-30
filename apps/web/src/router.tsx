@@ -1,13 +1,21 @@
 import { useEffect } from 'react'
+import { Button } from '@rokartur/ui/button'
+import {
+	EmptyStateActions,
+	EmptyStateBody,
+	EmptyStateDescription,
+	EmptyStateIcon,
+	EmptyStateRoot,
+	EmptyStateTitle,
+} from '@rokartur/ui/empty-state'
+import { SkeletonPlaceholder } from '@rokartur/ui/skeleton'
+import { IconAlertTriangle } from '@tabler/icons-react'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { createRouter, Link, useRouterState } from '@tanstack/react-router'
-import { TriangleAlertIcon } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { Button, buttonClassName } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
-import { Skeleton } from '@/components/arc/skeleton/skeleton'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
+import { buttonClassName } from '@/lib/link-button'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
@@ -52,12 +60,18 @@ function RouteError({ error, reset }: ErrorComponentProps) {
 	}, [transient, reset])
 
 	return (
-		<EmptyState
-			icon={<TriangleAlertIcon />}
-			title={t('title')}
-			description={t('description')}
-			action={<Button onClick={reset}>{t('retry')}</Button>}
-		/>
+		<EmptyStateRoot>
+			<EmptyStateIcon>
+				<IconAlertTriangle />
+			</EmptyStateIcon>
+			<EmptyStateBody>
+				<EmptyStateTitle>{t('title')}</EmptyStateTitle>
+				<EmptyStateDescription>{t('description')}</EmptyStateDescription>
+			</EmptyStateBody>
+			<EmptyStateActions>
+				<Button onClick={reset}>{t('retry')}</Button>
+			</EmptyStateActions>
+		</EmptyStateRoot>
 	)
 }
 
@@ -73,20 +87,20 @@ function RouteNotFound() {
 			<div className='mx-auto flex w-full max-w-7xl flex-1 flex-col px-6'>
 				<main className='flex flex-1 items-center justify-center py-20'>
 					<div className='w-full max-w-xl'>
-						<div className='overflow-hidden rounded-lg border border-border font-mono text-xs'>
-							<div className='flex items-center justify-between border-b border-border px-3.5 py-2 text-[11px] tracking-[0.06em] text-muted-foreground/70'>
+						<div className='overflow-hidden rounded-[8px] border border-border font-mono text-xs'>
+							<div className='flex items-center justify-between border-b border-border px-3.5 py-2 text-[11px] tracking-[0.06em] text-secondary/70'>
 								<span>USAGEFLEET</span>
 								<span>404</span>
 							</div>
 							<div className='px-3.5 py-3.5 leading-relaxed'>
 								<p className='break-all'>
-									<span className='text-muted-foreground/60'>$</span> usagefleet open {pathname}
+									<span className='text-secondary/60'>$</span> usagefleet open {pathname}
 								</p>
-								<dl className='mt-2 grid grid-cols-[8rem_1fr] text-muted-foreground'>
+								<dl className='mt-2 grid grid-cols-[8rem_1fr] text-secondary'>
 									<dt>{t('resolving')}</dt>
-									<dd className='text-destructive'>{t('notFound')}</dd>
+									<dd className='text-danger'>{t('notFound')}</dd>
 									<dt>{t('status')}</dt>
-									<dd className='text-destructive'>404</dd>
+									<dd className='text-danger'>404</dd>
 									<dt>{t('devicesLabel')}</dt>
 									<dd>{t('devices')}</dd>
 									<dt>{t('usageLabel')}</dt>
@@ -94,8 +108,8 @@ function RouteNotFound() {
 								</dl>
 							</div>
 						</div>
-						<h1 className='mt-7 text-2xl font-semibold tracking-[-0.035em]'>{t('title')}</h1>
-						<p className='mt-2.5 text-sm leading-relaxed text-muted-foreground'>{t('lead')}</p>
+						<h1 className='mt-7 text-2xl font-medium tracking-[-0.035em]'>{t('title')}</h1>
+						<p className='mt-2.5 text-sm leading-relaxed text-secondary'>{t('lead')}</p>
 						<div className='mt-6 flex flex-wrap gap-3'>
 							<Link to='/dashboard' className={buttonClassName()}>
 								{t('goToDashboard')}
@@ -116,5 +130,5 @@ function RouteNotFound() {
 function RoutePending() {
 	const t = useTranslations('common')
 
-	return <Skeleton label={t('loading')} lines={6} />
+	return <SkeletonPlaceholder label={t('loading')} lines={6} />
 }

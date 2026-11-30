@@ -1,12 +1,18 @@
 import type { FormEvent } from 'react'
 import { useState } from 'react'
+import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
+import { Button } from '@rokartur/ui/button'
+import { CardBody, CardDescription, CardRoot, CardSurface, CardTitle } from '@rokartur/ui/card'
+import { Input } from '@rokartur/ui/input'
+import {
+	PasswordFieldControl,
+	PasswordFieldInput,
+	PasswordFieldLabel,
+	PasswordFieldRoot,
+	PasswordFieldToggle,
+} from '@rokartur/ui/password-field'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
-import { Alert } from '@/components/arc/alert/alert'
-import { Button } from '@/components/arc/button/button'
-import { Card } from '@/components/arc/card/card'
-import { Input } from '@/components/arc/input/input'
-import { PasswordField } from '@/components/arc/password-field/password-field'
 import { authClient } from '@/lib/auth-client'
 import { detectLocale } from '@/lib/i18n'
 import { SITE_NAME } from '@/lib/site'
@@ -44,22 +50,34 @@ function ResetPasswordPage() {
 	const { token, error: linkError } = Route.useSearch()
 	return (
 		<div className='flex flex-1 items-center justify-center p-6'>
-			<Card
-				className='w-full max-w-sm'
+			<CardRoot
 				title={token ? t('titleToken') : t('title')}
 				description={token ? t('descriptionToken') : t('description')}
 			>
-				<div className='mt-6 flex flex-col gap-6'>
-					{linkError && <Alert tone='danger' title={t('linkExpired')} />}
-					{token && !linkError ? <NewPasswordForm token={token} /> : <RequestLinkForm />}
-					<Link to='/login' className='text-center text-sm text-muted-foreground'>
-						{t('backTo')}
-						<span className='font-medium text-foreground underline underline-offset-4'>
-							{t('backToSignIn')}
-						</span>
-					</Link>
-				</div>
-			</Card>
+				<CardSurface className='w-full max-w-sm'>
+					<CardBody>
+						<CardTitle />
+						<CardDescription />
+						<div className='mt-6 flex flex-col gap-6'>
+							{linkError && (
+								<AlertRoot tone='danger'>
+									<AlertIcon />
+									<AlertContent>
+										<AlertTitle>{t('linkExpired')}</AlertTitle>
+									</AlertContent>
+								</AlertRoot>
+							)}
+							{token && !linkError ? <NewPasswordForm token={token} /> : <RequestLinkForm />}
+							<Link to='/login' className='text-center text-sm text-secondary'>
+								{t('backTo')}
+								<span className='font-medium text-foreground underline underline-offset-4'>
+									{t('backToSignIn')}
+								</span>
+							</Link>
+						</div>
+					</CardBody>
+				</CardSurface>
+			</CardRoot>
 		</div>
 	)
 }
@@ -84,7 +102,7 @@ function RequestLinkForm() {
 	}
 
 	if (sent) {
-		return <output className='text-sm text-muted-foreground'>{t('sent')}</output>
+		return <output className='text-sm text-secondary'>{t('sent')}</output>
 	}
 
 	return (
@@ -133,16 +151,29 @@ function NewPasswordForm({ token }: { token: string }) {
 
 	return (
 		<form onSubmit={onSubmit} className='grid gap-5'>
-			<PasswordField
-				label={t('newPassword')}
-				name='password'
-				required
-				minLength={8}
-				autoComplete='new-password'
-				placeholder={t('passwordPlaceholder')}
-				messages={{ hidePassword: tForm('hidePassword'), showPassword: tForm('showPassword') }}
-			/>
-			{error && <Alert tone='danger' title={error} />}
+			<PasswordFieldRoot>
+				<PasswordFieldLabel>{t('newPassword')}</PasswordFieldLabel>
+				<PasswordFieldControl>
+					<PasswordFieldInput
+						name='password'
+						required
+						minLength={8}
+						autoComplete='new-password'
+						placeholder={t('passwordPlaceholder')}
+					/>
+					<PasswordFieldToggle
+						messages={{ hidePassword: tForm('hidePassword'), showPassword: tForm('showPassword') }}
+					/>
+				</PasswordFieldControl>
+			</PasswordFieldRoot>
+			{error && (
+				<AlertRoot tone='danger'>
+					<AlertIcon />
+					<AlertContent>
+						<AlertTitle>{error}</AlertTitle>
+					</AlertContent>
+				</AlertRoot>
+			)}
 			<Button type='submit' size='lg' loading={pending}>
 				{t('setPassword')}
 			</Button>

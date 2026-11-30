@@ -1,18 +1,32 @@
 import { useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { EmptyStateBody, EmptyStateDescription, EmptyStateRoot, EmptyStateTitle } from '@rokartur/ui/empty-state'
+import { Input } from '@rokartur/ui/input'
+import {
+	MultiSelectClear,
+	MultiSelectControl,
+	MultiSelectLabel,
+	MultiSelectList,
+	MultiSelectRoot,
+	MultiSelectTrigger,
+} from '@rokartur/ui/multi-select'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import {
+	SelectControl,
+	SelectDescription,
+	SelectLabel,
+	SelectPopup,
+	SelectRoot,
+	SelectTrigger,
+} from '@rokartur/ui/select'
+import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
+import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
-import { ActivityHeatmap } from '@/components/arc/activity-heatmap/activity-heatmap'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
-import { Input } from '@/components/arc/input/input'
-import { MultiSelect } from '@/components/arc/multi-select/multi-select'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { Select } from '@/components/arc/select/select'
-import { Sparkline } from '@/components/arc/sparkline/sparkline'
+import { ActivityHeatmap } from '@/components/activity-heatmap'
 import { Section } from '@/components/usage-ui'
 import type { HistoryDTO, HistoryRow } from '@/lib/data'
 import { formatPct, formatTokens, formatUsd } from '@/lib/format'
 import { billableTokens, bucketKeys, bucketLabel, daySpan, modelLabel, recordTotal, utcDay } from '@/lib/usage'
-import { cn } from '@/lib/utils'
 
 const DAY_MS = 864e5
 /** Above this many days the trend switches from daily to monthly points. */
@@ -302,32 +316,48 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 			title={t('title')}
 			actions={
 				<div className='flex max-w-full flex-wrap items-center gap-2 [&_label]:sr-only'>
-					<SegmentedControl
+					<SegmentedControlRoot
 						label={t('period')}
 						value={period}
-						onValueChange={setPeriod}
+						onValueChange={next => setPeriod(next as (typeof PERIODS)[number])}
 						options={PERIODS.map(p => ({
 							ariaLabel: t(PERIOD_KEY[p]),
 							// The rolling windows read fine as "30d"; the rest keep their words.
 							label: p === '7d' || p === '30d' || p === '90d' ? p : t(PERIOD_KEY[p]),
 							value: p,
 						}))}
-					/>
-					<Select
+					>
+						<SegmentedControlList />
+					</SegmentedControlRoot>
+					<SelectRoot
 						label={t('metric')}
 						value={metric}
-						onValueChange={setMetric}
+						onValueChange={next => setMetric(next as Metric)}
 						options={METRICS.map(m => ({ label: t(METRIC_KEY[m]), value: m }))}
-					/>
-					<Select
+					>
+						<SelectLabel />
+						<SelectControl>
+							<SelectTrigger />
+							<SelectPopup />
+						</SelectControl>
+						<SelectDescription />
+					</SelectRoot>
+					<SelectRoot
 						label={t('splitBy')}
 						value={dim}
-						onValueChange={setDim}
+						onValueChange={next => setDim(next as Dim)}
 						options={DIMENSIONS.map(d => ({
 							label: t('splitByDim', { dim: t(DIM_KEY[d]).toLowerCase() }),
 							value: d,
 						}))}
-					/>
+					>
+						<SelectLabel />
+						<SelectControl>
+							<SelectTrigger />
+							<SelectPopup />
+						</SelectControl>
+						<SelectDescription />
+					</SelectRoot>
 				</div>
 			}
 		>
@@ -335,7 +365,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 				{(pickable.length > 0 || period === 'custom') && (
 					<div className='flex flex-wrap items-end gap-3'>
 						{pickable.map(d => (
-							<MultiSelect
+							<MultiSelectRoot
 								key={d}
 								className='w-52'
 								label={t(DIM_KEY[d])}
@@ -343,7 +373,14 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 								value={filters[d]}
 								onValueChange={next => setFilter(d, next)}
 								options={dimValues[d].map(key => ({ label: label(d, key), value: key }))}
-							/>
+							>
+								<MultiSelectLabel />
+								<MultiSelectControl>
+									<MultiSelectTrigger />
+									<MultiSelectClear />
+									<MultiSelectList />
+								</MultiSelectControl>
+							</MultiSelectRoot>
 						))}
 						{period === 'custom' && (
 							<>
@@ -416,7 +453,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 				{view ? (
 					<table className='w-full border-collapse text-sm tabular-nums'>
 						<caption className='sr-only'>{t('splitByDim', { dim: t(DIM_KEY[dim]).toLowerCase() })}</caption>
-						<thead className='text-xs text-muted-foreground'>
+						<thead className='text-xs text-secondary'>
 							<tr className='border-b'>
 								<th scope='col' className='py-1.5 pr-3 text-left font-normal'>
 									{t(DIM_KEY[dim])}
@@ -454,14 +491,23 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 									</th>
 									<td
 										className='py-2 pr-3 max-sm:hidden'
-										style={{ '--accent': s.color } as CSSProperties}
+										style={{ '--accent': s.color, '--accent-strong': s.color } as CSSProperties}
 									>
-										<Sparkline data={s.trend} width={180} height={22} />
+										<SparklineRoot
+											data={s.trend}
+											label={s.label}
+											width={180}
+											height={22}
+											interactive={false}
+											className='w-45'
+										>
+											<SparklinePlot />
+										</SparklineRoot>
 									</td>
 									<td className='py-2 pl-3 text-right font-medium'>
 										{formatMetric(s.metric, metric)}
 									</td>
-									<td className='py-2 pl-3 text-right text-muted-foreground'>
+									<td className='py-2 pl-3 text-right text-secondary'>
 										{formatPct(view.sum.metric > 0 ? (s.metric / view.sum.metric) * 100 : 0)}
 									</td>
 									{view.comparable && (
@@ -470,7 +516,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 										</td>
 									)}
 									{metric !== 'cost' && (
-										<td className='py-2 pl-3 text-right text-muted-foreground max-md:hidden'>
+										<td className='py-2 pl-3 text-right text-secondary max-md:hidden'>
 											{formatUsd(s.cost)}
 										</td>
 									)}
@@ -479,7 +525,12 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 						</tbody>
 					</table>
 				) : (
-					<EmptyState title={t('emptyTitle')} description={t('emptyDescription')} />
+					<EmptyStateRoot>
+						<EmptyStateBody>
+							<EmptyStateTitle>{t('emptyTitle')}</EmptyStateTitle>
+							<EmptyStateDescription>{t('emptyDescription')}</EmptyStateDescription>
+						</EmptyStateBody>
+					</EmptyStateRoot>
 				)}
 			</div>
 		</Section>
@@ -499,7 +550,7 @@ function Kpi({
 }) {
 	return (
 		<div className={cn('min-w-0 px-4 py-3', className)}>
-			<dt className='truncate text-xs text-muted-foreground'>{label}</dt>
+			<dt className='truncate text-xs text-secondary'>{label}</dt>
 			<dd className='mt-0.5 text-xl font-medium tabular-nums'>{value}</dd>
 			<dd className='truncate text-xs text-(--text-muted)'>{context}</dd>
 		</div>

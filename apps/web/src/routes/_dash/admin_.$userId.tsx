@@ -40,7 +40,7 @@ function AdminUserPage() {
 	const views = Route.useLoaderData()
 	return (
 		<>
-			<Link to='/admin' className='text-sm text-muted-foreground underline underline-offset-2'>
+			<Link to='/admin' className='text-sm text-secondary underline underline-offset-2'>
 				{t('back')}
 			</Link>
 			{/* The loader is this page's only feed: a frozen snapshot would read "collector offline" 15 min in. */}
@@ -48,7 +48,7 @@ function AdminUserPage() {
 			<div className={views.length > 1 ? 'grid items-start gap-6 lg:grid-cols-2' : undefined}>
 				{views.map(({ id, email, accounts, history }) => (
 					<section key={id} className='flex min-w-0 flex-col gap-4'>
-						<p className='text-sm text-muted-foreground'>
+						<p className='text-sm text-secondary'>
 							{t.rich('viewing', {
 								email,
 								mark: chunks => <span className='text-foreground'>{chunks}</span>,
@@ -60,7 +60,7 @@ function AdminUserPage() {
 							history={history}
 							setup={null}
 							poll={false}
-							notConnected={<p className='text-sm text-muted-foreground'>{t('noUsage')}</p>}
+							notConnected={<p className='text-sm text-secondary'>{t('noUsage')}</p>}
 						/>
 					</section>
 				))}

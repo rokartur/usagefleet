@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Switch } from '@rokartur/ui/switch'
+import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useTranslations } from 'use-intl'
-import { Switch } from '@/components/arc/switch/switch'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
 import { deletePushSubscription, savePushSubscription } from '@/lib/actions'
 
 type PushState = 'loading' | 'unsupported' | 'blocked' | 'off' | 'on'
@@ -12,7 +12,7 @@ const WORKER = '/sw.js'
  *  so the switch reads it rather than asking the server. */
 export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 	const t = useTranslations('dash.resetPush')
-	const toast = useToast()
+	const { toast } = useToastStack()
 	const [state, setState] = useState<PushState>('loading')
 	const [busy, setBusy] = useState(false)
 
@@ -33,14 +33,14 @@ export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 		try {
 			setState(on ? await subscribe(publicKey) : await unsubscribe())
 		} catch (error) {
-			toast.add({ description: (error as Error).message, title: t('failed'), type: 'error' })
+			toast({ description: (error as Error).message, title: t('failed'), type: 'error' })
 		} finally {
 			setBusy(false)
 		}
 	}
 
 	if (state === 'unsupported' || state === 'blocked') {
-		return <p className='text-sm text-muted-foreground'>{t(state)}</p>
+		return <p className='text-sm text-secondary'>{t(state)}</p>
 	}
 	return (
 		<Switch
