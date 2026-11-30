@@ -41,6 +41,12 @@ jobs:
         with:
           node-version: 24
 
+      # @rokartur/ui is private on GitHub Packages; NPM_TOKEN is a read:packages classic PAT.
+      - name: Authenticate GitHub Packages
+        run: echo "//npm.pkg.github.com/:_authToken=$PACKAGES_TOKEN" > ~/.npmrc
+        env:
+          PACKAGES_TOKEN: ${{ secrets.NPM_TOKEN }}
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 

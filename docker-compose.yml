@@ -26,6 +26,9 @@ services:
       # Explicit so a dev-target image built from docker-compose.dev.yml can
       # never be reused here (the dev stage has no source baked in).
       target: runner
+      # A read:packages token for @rokartur/ui, from the host's NPM_TOKEN.
+      secrets:
+        - NPM_TOKEN
     restart: unless-stopped
     depends_on:
       db:
@@ -96,3 +99,7 @@ services:
 
 volumes:
   pgdata:
+
+secrets:
+  NPM_TOKEN:
+    environment: NPM_TOKEN
