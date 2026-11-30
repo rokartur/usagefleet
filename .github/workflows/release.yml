@@ -49,7 +49,8 @@ jobs:
       # @rokartur/ui is private on GitHub Packages; NPM_TOKEN is a read:packages classic PAT.
       # setup-node's registry-url points NPM_CONFIG_USERCONFIG at its own .npmrc, which bun reads instead of ~/.npmrc.
       - name: Authenticate GitHub Packages
-        run: echo "//npm.pkg.github.com/:_authToken=$PACKAGES_TOKEN" >> "$NPM_CONFIG_USERCONFIG"
+        # Leading newline: setup-node writes that file without a trailing one.
+        run: printf '\n//npm.pkg.github.com/:_authToken=%s\n' "$PACKAGES_TOKEN" >> "$NPM_CONFIG_USERCONFIG"
         env:
           PACKAGES_TOKEN: ${{ secrets.NPM_TOKEN }}
 
