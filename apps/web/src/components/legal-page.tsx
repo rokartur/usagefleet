@@ -11,8 +11,8 @@ export function LegalPage({ title, updated, children }: { title: string; updated
 
 			<div className='mx-auto w-full max-w-7xl px-6'>
 				<article className='max-w-[74ch] py-16'>
-					<h1 className='text-4xl font-semibold tracking-[-0.04em]'>{title}</h1>
-					<p className='mt-3 text-sm text-muted-foreground'>Last updated {updated}</p>
+					<h1 className='text-4xl font-medium tracking-[-0.04em]'>{title}</h1>
+					<p className='mt-3 text-sm text-secondary'>Last updated {updated}</p>
 					<div className='mt-12 flex flex-col gap-9'>{children}</div>
 				</article>
 				<SiteFooter />
@@ -26,7 +26,7 @@ export function Clause({ title, children }: { title: string; children: ReactNode
 	return (
 		<section>
 			<h2 className='text-lg font-medium tracking-tight'>{title}</h2>
-			<div className='mt-3 flex flex-col gap-3 text-sm leading-relaxed text-muted-foreground'>{children}</div>
+			<div className='mt-3 flex flex-col gap-3 text-sm leading-relaxed text-secondary'>{children}</div>
 		</section>
 	)
 }
@@ -39,7 +39,7 @@ export function Bullets({ items }: { items: ReactNode[] }) {
 			{items.map((item, i) => (
 				// Static copy: the list never reorders, so the index is a stable key.
 				<li key={i} className='grid grid-cols-[2rem_1fr] py-2.5'>
-					<span className='text-muted-foreground tabular-nums'>{i + 1}</span>
+					<span className='text-secondary tabular-nums'>{i + 1}</span>
 					<span>{item}</span>
 				</li>
 			))}

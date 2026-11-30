@@ -1,16 +1,16 @@
 import type { ComponentProps } from 'react'
 import { useState } from 'react'
+import { Badge } from '@rokartur/ui/badge'
+import { Button } from '@rokartur/ui/button'
+import { cn } from 'cn'
 import { useTranslations } from 'use-intl'
-import { Badge } from '@/components/arc/badge/badge'
-import { Button } from '@/components/arc/button/button'
 import { signIn } from '@/lib/auth-client'
 import { signInRedirects } from '@/lib/oauth-redirects'
 import type { PaidPlan } from '@/lib/plans'
-import { cn } from '@/lib/utils'
 
 /** The two providers that can sign in, next to the email + password form.
- *  lucide-react dropped brand icons, so the marks are inlined. Shared with the
- *  settings page, which lists these same providers as linkable sign-in methods. */
+ *  Shared with the settings page, which lists these same providers as linkable
+ *  sign-in methods. */
 export const PROVIDERS = {
 	github: {
 		name: 'GitHub',

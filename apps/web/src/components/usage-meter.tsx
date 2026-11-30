@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
-import { CircleAlert, TriangleAlert } from 'lucide-react'
+import { motionTokens } from '@rokartur/ui/motion'
+import { IconAlertCircle, IconAlertTriangle } from '@tabler/icons-react'
+import { cn } from 'cn'
 import {
 	AnimatePresence,
 	animate,
@@ -16,8 +18,6 @@ import {
 	useTransform,
 } from 'motion/react'
 import type { AnimationPlaybackControls, MotionValue, Variants } from 'motion/react'
-import { cn } from '@/lib/utils'
-import { motionTokens } from '../lib/motion-tokens'
 
 const swatch =
 	"data-[index='0']:bg-(--accent) data-[index='1']:bg-[color-mix(in_oklab,var(--accent)_62%,var(--surface))] data-[index='2']:bg-[color-mix(in_oklab,var(--accent)_36%,var(--surface))] data-[index='3']:bg-[color-mix(in_oklab,var(--accent)_22%,var(--surface))]"
@@ -25,14 +25,14 @@ const styles = {
 	meter: 'grid min-w-0 gap-4 text-(--foreground)',
 	top: 'flex min-h-7 min-w-0 items-center justify-between gap-3',
 	// A long label wraps beside the status mark instead of hiding its end.
-	title: 'min-w-0 text-base font-medium leading-(--leading-body) tracking-(--tracking-body) text-balance text-(--foreground)',
+	title: 'min-w-0 text-base font-medium text-balance text-(--foreground)',
 	// The status mark hugs its words: its width springs to each message and grows from the right edge, so the text never slides.
 	badge: 'group/badge inline-flex h-7 flex-none justify-end overflow-hidden rounded-(--radius-pill) bg-(--surface-muted) text-xs leading-none font-medium text-(--text-secondary) transition-colors duration-(--duration-standard) ease-(--ease-standard) data-[status=near]:bg-[color-mix(in_oklab,var(--warning)_14%,var(--surface))] data-[status=near]:text-(--foreground) data-[status=over]:bg-[color-mix(in_oklab,var(--danger)_12%,var(--surface))] data-[status=over]:text-(--foreground) motion-reduce:transition-none',
 	badgeInner: 'inline-flex flex-none items-center gap-1.5 px-3 whitespace-nowrap',
 	badgeIcon:
 		'grid place-items-center group-data-[status=near]/badge:text-(--warning) group-data-[status=over]/badge:text-(--danger)',
 	total: 'm-0 flex min-w-0 items-baseline gap-2',
-	amount: 'flex-none font-(family-name:--font-display) text-3xl leading-(--leading-display) font-medium tracking-(--tracking-display)',
+	amount: 'flex-none font-(family-name:--font-display) text-3xl font-medium',
 	caption: 'min-w-0 flex-1 text-sm text-(--text-secondary)',
 	swap: 'relative block min-w-0',
 	swapText: 'block truncate',
@@ -54,12 +54,12 @@ const styles = {
 		'absolute top-0 rounded-(--radius-pill) border px-2 text-xs leading-[18px] whitespace-nowrap text-(--foreground) tabular-nums transition-[left,opacity] duration-(--duration-standard) ease-(--ease-standard) motion-reduce:transition-none',
 	legend: '-mx-2 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-0.5',
 	item: 'grid min-w-0 justify-items-start gap-0.5 p-2 transition-opacity duration-(--duration-fast) ease-(--ease-standard) data-[highlight=off]:opacity-45 motion-reduce:transition-none',
-	itemHead: 'flex max-w-full min-w-0 items-center gap-2 text-sm leading-(--leading-body) text-(--text-secondary)',
+	itemHead: 'flex max-w-full min-w-0 items-center gap-2 text-sm text-(--text-secondary)',
 	itemLabel: 'min-w-0 flex-1',
 	key: 'grid size-3 flex-none place-items-center',
 	swatch: `size-2.5 rounded-[3px] [grid-area:1/1] data-[index=free]:bg-[color-mix(in_oklab,var(--foreground)_7%,var(--surface))] data-[index=free]:shadow-[inset_0_0_0_1px_var(--border-strong)] ${swatch}`,
 	keyIcon: 'grid place-items-center text-(--danger) [grid-area:1/1]',
-	itemValue: 'flex items-baseline gap-1 pl-5 text-base leading-(--leading-body) font-medium text-(--foreground)',
+	itemValue: 'flex items-baseline gap-1 pl-5 text-base font-medium text-(--foreground)',
 	itemUnit: 'text-sm font-normal text-(--text-secondary)',
 	// A rolling number: each digit is a clipped wheel that feathers at its edges, and new columns open from zero width.
 	ticker: 'relative inline-flex items-start whitespace-nowrap tabular-nums select-none',
@@ -397,7 +397,7 @@ function StatusBadge({ status, text, reduced }: { status: Status; text: string; 
 		observer.observe(node)
 		return () => observer.disconnect()
 	}, [reduced, width])
-	const Icon = status === 'over' ? TriangleAlert : CircleAlert
+	const Icon = status === 'over' ? IconAlertTriangle : IconAlertCircle
 	return (
 		<motion.span className={styles.badge} data-status={status} style={{ width }}>
 			<span ref={inner} className={styles.badgeInner}>
@@ -411,7 +411,7 @@ function StatusBadge({ status, text, reduced }: { status: Status; text: string; 
 							animate='shown'
 							exit='gone'
 						>
-							<Icon size={14} strokeWidth={2} aria-hidden='true' />
+							<Icon size={14} stroke={2} aria-hidden='true' />
 						</motion.span>
 					)}
 				</AnimatePresence>
@@ -809,7 +809,7 @@ export function UsageMeter({
 													animate='shown'
 													exit='gone'
 												>
-													<TriangleAlert size={12} strokeWidth={2} />
+													<IconAlertTriangle size={12} stroke={2} />
 												</motion.span>
 											) : (
 												<motion.span

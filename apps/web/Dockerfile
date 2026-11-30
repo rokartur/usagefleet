@@ -9,10 +9,14 @@
 FROM oven/bun:1-alpine AS deps
 WORKDIR /repo
 # Manifests only, so a source-only change reuses this layer.
-COPY package.json bun.lock ./
+COPY package.json bun.lock .npmrc ./
 COPY apps/web/package.json apps/web/
 COPY apps/cli/package.json apps/cli/
-RUN bun install --frozen-lockfile
+# @rokartur/ui lives on GitHub Packages; the token is a BuildKit secret, written and removed in this one layer.
+RUN --mount=type=secret,id=NPM_TOKEN \
+  echo "//npm.pkg.github.com/:_authToken=$(cat /run/secrets/NPM_TOKEN)" > ~/.npmrc \
+  && bun install --frozen-lockfile \
+  && rm ~/.npmrc
 
 # ---- dev: bind-mounted source with Vite HMR ----
 FROM deps AS dev

@@ -1,15 +1,18 @@
 // The one subset any page here actually renders. Imported for its URL so the
 // preload below points at the same hashed asset the @font-face rule requests.
 import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
+import { en, UiLocaleProvider } from '@rokartur/ui/locale'
+import {
+	ToastStackClose,
+	ToastStackIcon,
+	ToastStackProvider,
+	ToastStackText,
+	ToastStackViewport,
+} from '@rokartur/ui/toast-stack'
 /// <reference types="vite/client" />
 import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import { IntlProvider } from 'use-intl'
-import { ToastStack, ToastStackProvider } from '@/components/arc/toast-stack/toast-stack'
-import { TooltipProvider } from '@/components/arc/tooltip/tooltip'
-// Self-hosted replacement for next/font/google; sets the --font-inter var that
-// styles/globals.css feeds into --font-sans.
-import '@fontsource-variable/inter'
 import { detectLocale } from '@/lib/i18n'
 import { SITE_NAME, siteUrl } from '@/lib/site'
 import { MESSAGES } from '@/messages'
@@ -36,7 +39,7 @@ export const Route = createRootRoute({
 			},
 			{
 				name: 'theme-color',
-				content: '#000000',
+				content: '#0b0b0b',
 				media: '(prefers-color-scheme: dark)',
 			},
 			// Defaults for every page; the landing route overrides the ones that
@@ -85,10 +88,27 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 			<body className='flex min-h-full flex-col bg-background font-sans text-foreground'>
 				<IntlProvider locale={locale} messages={MESSAGES[locale]} timeZone='UTC'>
 					<ThemeProvider attribute='data-theme' defaultTheme='dark' enableSystem>
-						<ToastStackProvider>
-							<TooltipProvider>{children}</TooltipProvider>
-							<ToastStack />
-						</ToastStackProvider>
+						<UiLocaleProvider
+							locale={locale}
+							timeZone='UTC'
+							messages={{
+								...en,
+								copyButton: {
+									...en.copyButton,
+									copied: MESSAGES[locale].common.copied,
+									failed: MESSAGES[locale].common.copyFailed,
+								},
+							}}
+						>
+							<ToastStackProvider>
+								{children}
+								<ToastStackViewport>
+									<ToastStackIcon />
+									<ToastStackText />
+									<ToastStackClose />
+								</ToastStackViewport>
+							</ToastStackProvider>
+						</UiLocaleProvider>
 					</ThemeProvider>
 				</IntlProvider>
 				<Scripts />

@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Ban } from 'lucide-react'
+import {
+	SelectControl,
+	SelectDescription,
+	SelectLabel,
+	SelectPopup,
+	SelectRoot,
+	SelectTrigger,
+} from '@rokartur/ui/select'
+import { Switch } from '@rokartur/ui/switch'
+import { IconBan } from '@tabler/icons-react'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { Select } from '@/components/arc/select/select'
-import { Switch } from '@/components/arc/switch/switch'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { assignDeviceGroup, revokeDevice, setDeviceBlocking, setDeviceNotifyMode } from '@/lib/actions'
 import { NOTIFY_MODES } from '@/lib/notify-modes'
@@ -44,13 +51,19 @@ export function DeviceGroupSelect({
 			<input type='hidden' name='deviceId' value={deviceId} />
 			{/* The row already names the device; the label stays for screen readers. */}
 			<div className='[&_label]:sr-only'>
-				<Select
+				<SelectRoot
 					label={t('groupLabel', { name: deviceName })}
-					name='groupId'
 					value={selected}
 					onValueChange={setSelected}
 					options={groups.map(g => ({ label: g.name, value: g.id }))}
-				/>
+				>
+					<SelectLabel />
+					<SelectControl name='groupId'>
+						<SelectTrigger />
+						<SelectPopup />
+					</SelectControl>
+					<SelectDescription />
+				</SelectRoot>
 			</div>
 		</ActionForm>
 	)
@@ -91,7 +104,7 @@ export function DeviceBlockingToggle({
 			<input type='hidden' name='deviceId' value={deviceId} />
 			{checked && <input type='hidden' name='enabled' value='on' />}
 			{/* The switch carries its own accessible name; the text is a visual cue. */}
-			<span className='flex items-center gap-1.5 text-xs text-muted-foreground'>
+			<span className='flex items-center gap-1.5 text-xs text-secondary'>
 				{t('blocking')}
 				<Switch
 					checked={checked}
@@ -136,13 +149,19 @@ export function DeviceNotifySelect({
 		>
 			<input type='hidden' name='deviceId' value={deviceId} />
 			<div className='[&_label]:sr-only'>
-				<Select
+				<SelectRoot
 					label={t('notifyLabel', { name: deviceName })}
-					name='notifyMode'
 					value={selected}
-					onValueChange={setSelected}
+					onValueChange={next => setSelected(next as NotifyMode)}
 					options={NOTIFY_MODES.map(m => ({ label: t(`notify.${m}`), value: m }))}
-				/>
+				>
+					<SelectLabel />
+					<SelectControl name='notifyMode'>
+						<SelectTrigger />
+						<SelectPopup />
+					</SelectControl>
+					<SelectDescription />
+				</SelectRoot>
 			</div>
 		</ActionForm>
 	)
@@ -160,7 +179,7 @@ export function RevokeDeviceButton({ id, name }: { id: string; name: string }) {
 			confirmLabel={t('revoke')}
 			successMessage={t('revokedDevice', { name })}
 		>
-			<Ban />
+			<IconBan />
 			{t('revoke')}
 		</ConfirmAction>
 	)

@@ -1,12 +1,19 @@
 import { useState } from 'react'
+import { Badge } from '@rokartur/ui/badge'
+import { Button } from '@rokartur/ui/button'
+import {
+	EmptyStateActions,
+	EmptyStateBody,
+	EmptyStateDescription,
+	EmptyStateIcon,
+	EmptyStateRoot,
+	EmptyStateTitle,
+} from '@rokartur/ui/empty-state'
+import { IconDevices, IconTrash } from '@tabler/icons-react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { MonitorSmartphoneIcon, Trash2 } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import { AddDeviceForm } from '@/components/AddDeviceForm'
-import { Badge } from '@/components/arc/badge/badge'
-import { Button } from '@/components/arc/button/button'
-import { EmptyState } from '@/components/arc/empty-state/empty-state'
 import { AutoRefresh } from '@/components/AutoRefresh'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import {
@@ -108,17 +115,19 @@ function FleetPage() {
 
 	if (devices.length === 0 && groups.length === 0) {
 		return (
-			<EmptyState
-				icon={<MonitorSmartphoneIcon />}
-				title={t('emptyTitle')}
-				description={t('emptyDescription')}
-				action={
-					<div className='flex flex-col items-center gap-3'>
-						<AddDeviceForm groups={groupOptions} atCap={atCap} />
-						<p className='text-xs text-muted-foreground'>{t('emptyHint')}</p>
-					</div>
-				}
-			/>
+			<EmptyStateRoot>
+				<EmptyStateIcon>
+					<IconDevices />
+				</EmptyStateIcon>
+				<EmptyStateBody>
+					<EmptyStateTitle>{t('emptyTitle')}</EmptyStateTitle>
+					<EmptyStateDescription>{t('emptyDescription')}</EmptyStateDescription>
+				</EmptyStateBody>
+				<EmptyStateActions className='flex-col items-center'>
+					<AddDeviceForm groups={groupOptions} atCap={atCap} />
+					<p className='text-xs text-secondary'>{t('emptyHint')}</p>
+				</EmptyStateActions>
+			</EmptyStateRoot>
 		)
 	}
 
@@ -126,7 +135,7 @@ function FleetPage() {
 		<>
 			<AutoRefresh />
 			<div className='flex flex-wrap items-center justify-between gap-3'>
-				<p className='text-sm text-muted-foreground'>
+				<p className='text-sm text-secondary'>
 					<span className='text-foreground tabular-nums'>
 						{t('count', { active, limit: plan.deviceLimit })}
 					</span>{' '}
@@ -169,7 +178,7 @@ function FleetPage() {
 							/>
 							{g?.name ?? t('ungrouped')}
 						</h2>
-						<span className='text-xs text-muted-foreground'>
+						<span className='text-xs text-secondary'>
 							{/* Counts active devices only, like the page header — revoked
                   ones don't hold a slot, and are hidden unless asked for. */}
 							{[
@@ -214,14 +223,14 @@ function FleetPage() {
 									confirmLabel={tGroups('delete')}
 									successMessage={tGroups('deleted', { name: g.name })}
 								>
-									<Trash2 />
+									<IconTrash />
 									{tGroups('delete')}
 								</ConfirmAction>
 							</div>
 						)}
 					</div>
 					{items.length === 0 ? (
-						<p className='mt-3 text-sm text-muted-foreground'>{t('noneInGroup')}</p>
+						<p className='mt-3 text-sm text-secondary'>{t('noneInGroup')}</p>
 					) : (
 						<ul className='mt-3'>
 							{items.map(d => (
@@ -244,7 +253,7 @@ function FleetPage() {
 												</Badge>
 											)}
 										</div>
-										<p className='mt-0.5 text-xs text-muted-foreground'>
+										<p className='mt-0.5 text-xs text-secondary'>
 											{d.hostname ? `${d.hostname} · ` : ''}
 											{t('token', { prefix: d.tokenPrefix })}
 											{d.collectorVersion ? ` · v${d.collectorVersion}` : ''}
@@ -257,11 +266,7 @@ function FleetPage() {
 									</div>
 									{/* Never seen means the installer hasn't run yet on that
                       machine — worth spotting from across the list. */}
-									<span
-										className={
-											d.lastSeenAt ? 'text-sm text-muted-foreground' : 'text-sm text-warning'
-										}
-									>
+									<span className={d.lastSeenAt ? 'text-sm text-secondary' : 'text-sm text-warning'}>
 										<RelativeTime date={d.lastSeenAt} />
 									</span>
 									{!d.revoked && (

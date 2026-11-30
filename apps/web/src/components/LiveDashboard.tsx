@@ -1,20 +1,20 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { AccordionList, AccordionRoot } from '@rokartur/ui/accordion'
+import { AnimatedCounter } from '@rokartur/ui/animated-counter'
+import { Badge } from '@rokartur/ui/badge'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
+import { IconCheck, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, EyeOff } from 'lucide-react'
+import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
-import { Accordion } from '@/components/arc/accordion/accordion'
-import { AnimatedCounter } from '@/components/arc/animated-counter/animated-counter'
-import { Badge } from '@/components/arc/badge/badge'
-import { buttonClassName } from '@/components/arc/button/button'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
-import { Tooltip } from '@/components/arc/tooltip/tooltip'
-import type { UsageMeterSegment } from '@/components/arc/usage-meter/usage-meter'
-import { UsageMeter } from '@/components/arc/usage-meter/usage-meter'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { InstallCommand } from '@/components/InstallCommand'
 import { RelativeTime } from '@/components/RelativeTime'
 import { clockLabel, ResetCountdown } from '@/components/ResetCountdown'
+import type { UsageMeterSegment } from '@/components/usage-meter'
+import { UsageMeter } from '@/components/usage-meter'
 import { overrun, Section, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
 import { WindowChart } from '@/components/WindowChart'
 import { useMounted } from '@/hooks/use-mounted'
@@ -22,9 +22,9 @@ import { hideClaudeAccount } from '@/lib/actions'
 import type { DashboardDTO, LiveGroupUsage } from '@/lib/data'
 import { formatPct, formatPctNumber, formatRelative, formatTokens, formatUsd, roundTenth } from '@/lib/format'
 import { TOKEN_PLACEHOLDER } from '@/lib/install-command'
+import { buttonClassName } from '@/lib/link-button'
 import type { ModelUsage, TokenTotals } from '@/lib/usage'
 import { billableTokens, LIMITS_STALE_MS } from '@/lib/usage'
-import { cn } from '@/lib/utils'
 
 const POLL_MS = 5000
 const FIVE_H_MS = 5 * 60 * 60 * 1000
@@ -86,7 +86,7 @@ function StatusLine({ dash, now, pollDown }: { dash: DashboardDTO; now: number; 
 	const label = pollDown ? t('reconnecting') : stale ? t('collectorOffline') : t('live')
 	const source = dash.source === 'sub' ? t('sourceSub') : dash.source === 'api' ? t('sourceApi') : t('sourceNone')
 	return (
-		<p className='flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground'>
+		<p className='flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary'>
 			<Badge tone={stale ? 'warning' : 'success'} size='sm'>
 				{label}
 			</Badge>
@@ -125,17 +125,17 @@ function Step({
 			<span
 				className={cn(
 					'mt-0.5 w-4 shrink-0 text-sm tabular-nums',
-					state === 'now' ? 'text-foreground' : 'text-muted-foreground',
+					state === 'now' ? 'text-foreground' : 'text-secondary',
 				)}
 				aria-hidden
 			>
-				{state === 'done' ? <CheckIcon className='size-4 text-success' /> : n}
+				{state === 'done' ? <IconCheck className='size-4 text-success' /> : n}
 			</span>
 			<div className='flex min-w-0 flex-1 flex-col gap-3'>
-				<p className={cn('text-sm', state === 'waiting' && 'text-muted-foreground')}>{title}</p>
+				<p className={cn('text-sm', state === 'waiting' && 'text-secondary')}>{title}</p>
 				{children}
 			</div>
-			<span className='shrink-0 text-sm text-muted-foreground'>{stateLabel}</span>
+			<span className='shrink-0 text-sm text-secondary'>{stateLabel}</span>
 		</li>
 	)
 }
@@ -152,7 +152,7 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 	return (
 		<section>
 			<h2 className='text-sm font-medium'>{t('setupTitle')}</h2>
-			<p className='mt-1 text-sm text-muted-foreground'>{t('setupDescription')}</p>
+			<p className='mt-1 text-sm text-secondary'>{t('setupDescription')}</p>
 			<ol className='mt-5 [&>li:last-child]:border-b'>
 				<Step
 					n={1}
@@ -165,7 +165,7 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 							<Link to='/devices' className={buttonClassName({ className: 'w-fit' })}>
 								{t('addDevice')}
 							</Link>
-							<p className='text-xs text-muted-foreground'>{t('setupDeviceHint')}</p>
+							<p className='text-xs text-secondary'>{t('setupDeviceHint')}</p>
 						</div>
 					)}
 				</Step>
@@ -174,7 +174,7 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 					{device && !reported && (
 						<div className='flex flex-col gap-2'>
 							<InstallCommand token={TOKEN_PLACEHOLDER} />
-							<p className='text-xs text-muted-foreground'>
+							<p className='text-xs text-secondary'>
 								{t.rich('installerHint', {
 									devices: chunks => (
 										<Link to='/devices' className='underline underline-offset-2'>
@@ -194,7 +194,7 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 					state={reported ? 'now' : 'waiting'}
 					stateLabel={t(reported ? 'now' : 'waiting')}
 				>
-					<p className='text-xs text-muted-foreground'>
+					<p className='text-xs text-secondary'>
 						{reported
 							? t.rich('reportPending', {
 									cmd: chunks => <code className='font-mono'>{chunks}</code>,
@@ -355,15 +355,17 @@ export function LiveDashboard({
 			actions={
 				<div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
 					<StatusLine dash={dash} now={now} pollDown={pollDown} />
-					<SegmentedControl
+					<SegmentedControlRoot
 						label={t('meterView')}
 						value={view}
-						onValueChange={pickView}
+						onValueChange={next => pickView(next as MeterView)}
 						options={[
 							{ label: t('meterViewBar'), value: 'bar' },
 							{ label: t('meterViewChart'), value: 'chart' },
 						]}
-					/>
+					>
+						<SegmentedControlList />
+					</SegmentedControlRoot>
 				</div>
 			}
 		>
@@ -442,7 +444,7 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 		.toSorted((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))
 	const points = (n: number) => formatPctNumber(Math.max(0, n))
 	return (
-		<section className='grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2.5 rounded-2xl border px-5 py-4 text-xs sm:grid-cols-[10rem_minmax(0,1fr)]'>
+		<section className='grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2.5 rounded-[16px] border px-5 py-4 text-xs sm:grid-cols-[10rem_minmax(0,1fr)]'>
 			<h3 className='col-span-full flex items-center gap-2 text-sm font-normal' title={t('outsideHint')}>
 				<span aria-hidden className='size-2 rounded-[2px] bg-(--text-muted)' />
 				{dash.hasFiveHour
@@ -451,7 +453,7 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 			</h3>
 			{dash.weeklySurfaces.length > 0 && (
 				<>
-					<span className='text-muted-foreground'>{t('outsideSurfaces')}</span>
+					<span className='text-secondary'>{t('outsideSurfaces')}</span>
 					<ul className='flex flex-wrap gap-1.5'>
 						{dash.weeklySurfaces.map(s => (
 							<li key={s.key}>
@@ -465,7 +467,7 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 			)}
 			{quiet.length > 0 && (
 				<>
-					<span className='text-muted-foreground'>{t('outsideQuiet')}</span>
+					<span className='text-secondary'>{t('outsideQuiet')}</span>
 					<ul className='flex flex-wrap gap-1.5'>
 						{quiet.map(d => (
 							<li key={d.id}>
@@ -515,7 +517,7 @@ function AccountSwitcher({
 		<div className='overflow-x-auto'>
 			<table className='w-full min-w-[36rem] text-sm tabular-nums'>
 				<thead>
-					<tr className='border-b border-border text-left text-xs text-muted-foreground'>
+					<tr className='border-b border-border text-left text-xs text-secondary'>
 						<th className='px-3 pb-2 font-medium'>{t('accountSwitcher')}</th>
 						{anyFiveHour && <th className='px-3 pb-2 font-medium'>{t('fiveHourSession')}</th>}
 						<th className='px-3 pb-2 font-medium'>{tUsage('weekly')}</th>
@@ -534,8 +536,8 @@ function AccountSwitcher({
 							<tr
 								key={key}
 								className={cn(
-									'relative border-b border-(--border-subtle) align-top last:border-0 hover:bg-muted/60',
-									on && 'bg-muted shadow-[inset_3px_0_0_var(--accent)]',
+									'relative border-b border-(--border-subtle) align-top last:border-0 hover:bg-surface-muted/60',
+									on && 'bg-surface-muted shadow-[inset_3px_0_0_var(--accent)]',
 								)}
 							>
 								<td className='px-3 py-3'>
@@ -544,11 +546,11 @@ function AccountSwitcher({
 										type='button'
 										aria-pressed={on}
 										onClick={() => onSelect(key)}
-										className='text-left font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring'
+										className='text-left font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
 									>
 										{accountName(d)}
 									</button>
-									<span className='ml-2 inline-flex items-center gap-2 text-xs text-muted-foreground'>
+									<span className='ml-2 inline-flex items-center gap-2 text-xs text-secondary'>
 										{moved > 0 && <span>{t('movedBadge', { count: moved })}</span>}
 										{stale && <span className='size-1.5 rounded-full bg-warning' aria-hidden />}
 									</span>
@@ -563,7 +565,7 @@ function AccountSwitcher({
 								<td className='px-3 py-3'>
 									<AccountWindow pct={d.sevenDayPct} resetsAt={d.sevenDayResetsAt} />
 								</td>
-								<td className='px-3 py-3 text-right text-muted-foreground'>
+								<td className='px-3 py-3 text-right text-secondary'>
 									{devices === 0 && d.accountId !== null ? (
 										// Above the stretched row button, so the click opens the dialog, not the switch.
 										<span className='relative z-10 inline-flex items-center gap-2'>
@@ -576,7 +578,7 @@ function AccountSwitcher({
 												confirmLabel={t('hideAccount')}
 												successMessage={t('hiddenAccount', { name: accountName(d) })}
 											>
-												<EyeOff aria-hidden />
+												<IconEyeOff aria-hidden />
 												<span className='sr-only'>{t('hideAccount')}</span>
 											</ConfirmAction>
 										</span>
@@ -596,9 +598,9 @@ function AccountSwitcher({
 function AccountWindow({ pct, resetsAt }: { pct: number; resetsAt: string | null }) {
 	return (
 		<div className='grid max-w-72 grid-cols-[3.5rem_1fr] items-center gap-x-3 gap-y-1'>
-			<span className={cn('text-right text-base font-semibold', overrun(pct))}>{formatPct(pct)}</span>
+			<span className={cn('text-right text-base font-medium', overrun(pct))}>{formatPct(pct)}</span>
 			<UsageBar pct={pct} />
-			<div className='col-start-2 text-xs text-muted-foreground'>
+			<div className='col-start-2 text-xs text-secondary'>
 				<ResetCountdown resetsAt={resetsAt} />
 			</div>
 		</div>
@@ -662,7 +664,7 @@ export function Meter({
 					usedOf: used => tMeter('usedOf', { used }),
 				}}
 			/>
-			<div className='text-xs text-muted-foreground'>{resets}</div>
+			<div className='text-xs text-secondary'>{resets}</div>
 		</div>
 	)
 }
@@ -700,7 +702,7 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 			<div className='overflow-x-auto'>
 				<table className='w-full min-w-[36rem] text-sm tabular-nums'>
 					<thead>
-						<tr className='border-b border-border text-left text-xs text-muted-foreground'>
+						<tr className='border-b border-border text-left text-xs text-secondary'>
 							<th className='px-3 pb-2 font-medium'>
 								<span className='sr-only'>{t('groups')}</span>
 							</th>
@@ -737,22 +739,23 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 									<td className='px-3 py-3 whitespace-nowrap'>
 										<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
 									</td>
-									<td className='px-3 py-3 text-right text-muted-foreground'>{g.devices.length}</td>
+									<td className='px-3 py-3 text-right text-secondary'>{g.devices.length}</td>
 								</tr>
 							)
 						})}
 					</tbody>
 				</table>
 			</div>
-			<Accordion
-				items={[
-					{
-						value: 'details',
-						title: t('devicesAndModels'),
-						content: <ModelMix groups={dash.groups} />,
-					},
-				]}
-			/>
+			<AccordionRoot>
+				<AccordionList
+					items={[
+						{
+							title: t('devicesAndModels'),
+							content: <ModelMix groups={dash.groups} />,
+						},
+					]}
+				/>
+			</AccordionRoot>
 		</section>
 	)
 }
@@ -769,10 +772,8 @@ function GroupWindow({ pct, color, slotted }: { pct: number; color: string; slot
 					className={cn('rounded-l-full', pct >= 100 || 'rounded-r-full', pct > 0 && 'min-w-1')}
 					style={{ backgroundColor: color, width: at(Math.min(100, pct)) }}
 				/>
-				{slotted && pct > 100 && (
-					<span className='rounded-r-full bg-destructive' style={{ width: at(pct - 100) }} />
-				)}
-				{slotted && <span className='absolute -inset-y-1 left-1/2 border-l border-muted-foreground' />}
+				{slotted && pct > 100 && <span className='rounded-r-full bg-danger' style={{ width: at(pct - 100) }} />}
+				{slotted && <span className='absolute -inset-y-1 left-1/2 border-l border-secondary' />}
 			</span>
 			<span className={cn('w-14 shrink-0 text-right font-medium', overrun(pct))}>{formatPct(pct)}</span>
 		</div>
@@ -785,7 +786,7 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 	const t = useTranslations('dash.overview')
 	const tGroups = useTranslations('dash.groups')
 	if (g.slicePct === null) {
-		return <span className='text-xs text-muted-foreground'>{g.watchOnly ? tGroups('watchOnly') : ''}</span>
+		return <span className='text-xs text-secondary'>{g.watchOnly ? tGroups('watchOnly') : ''}</span>
 	}
 	const pct = formatPctNumber(g.slicePct)
 	const windows = [
@@ -802,7 +803,7 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 		<>
 			{pct}%
 			{left.length > 0 && (
-				<span className='block text-xs text-muted-foreground'>{t('sliceReal', { left: left.join(', ') })}</span>
+				<span className='block text-xs text-secondary'>{t('sliceReal', { left: left.join(', ') })}</span>
 			)}
 		</>
 	)
@@ -811,7 +812,7 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 function MovedNote({ group: g, movedTo }: { group: LiveGroupUsage; movedTo: string | null }) {
 	const t = useTranslations('dash.overview')
 	return (
-		<p className='mt-1 text-xs whitespace-normal text-muted-foreground'>
+		<p className='mt-1 text-xs whitespace-normal text-secondary'>
 			{movedTo
 				? t.rich('movedTo', {
 						account: movedTo,
@@ -838,7 +839,7 @@ function ModelMix({ groups }: { groups: LiveGroupUsage[] }) {
 	const maxTokens = Math.max(0, ...groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	return (
 		<div className='flex flex-col'>
-			<ul className='flex flex-wrap gap-x-4 gap-y-1 pb-3 text-xs text-muted-foreground'>
+			<ul className='flex flex-wrap gap-x-4 gap-y-1 pb-3 text-xs text-secondary'>
 				{BUCKETS.map(b => (
 					<li key={b.key} className='flex items-center gap-1.5'>
 						<span className={cn('size-2.5 rounded-[3px]', b.fill)} />
@@ -860,7 +861,7 @@ function ModelMix({ groups }: { groups: LiveGroupUsage[] }) {
 							{g.devices.map(d => (
 								<li key={d.id} className='flex justify-between gap-3 py-0.5'>
 									<span className='truncate'>{d.name}</span>
-									<span className='shrink-0 text-muted-foreground'>
+									<span className='shrink-0 text-secondary'>
 										<RelativeTime date={d.lastSeenAt === null ? null : new Date(d.lastSeenAt)} />
 									</span>
 								</li>
@@ -888,8 +889,24 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 				{m.label}
 			</span>
 			<div className='col-span-2 row-start-2 min-w-0 md:col-span-1 md:row-start-auto'>
-				<Tooltip
-					content={
+				<TooltipRoot>
+					<TooltipTrigger>
+						<button
+							type='button'
+							aria-label={`${m.label}: ${readout}`}
+							className='flex h-2.5 min-w-1 gap-0.5 overflow-hidden rounded-[4px] outline-offset-2'
+							style={{ width: `${maxTokens > 0 ? (m.totals.totalTokens / maxTokens) * 100 : 0}%` }}
+						>
+							{buckets.map(b => (
+								<span
+									key={b.key}
+									className={cn('min-w-0.5 basis-0', b.fill)}
+									style={{ flexGrow: b.value }}
+								/>
+							))}
+						</button>
+					</TooltipTrigger>
+					<TooltipContent>
 						<span className='grid grid-cols-[auto_auto] gap-x-4 tabular-nums'>
 							{buckets.map(b => (
 								<Fragment key={b.key}>
@@ -898,25 +915,10 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 								</Fragment>
 							))}
 						</span>
-					}
-				>
-					<button
-						type='button'
-						aria-label={`${m.label}: ${readout}`}
-						className='flex h-2.5 min-w-1 gap-0.5 overflow-hidden rounded-[4px] outline-offset-2'
-						style={{ width: `${maxTokens > 0 ? (m.totals.totalTokens / maxTokens) * 100 : 0}%` }}
-					>
-						{buckets.map(b => (
-							<span
-								key={b.key}
-								className={cn('min-w-0.5 basis-0', b.fill)}
-								style={{ flexGrow: b.value }}
-							/>
-						))}
-					</button>
-				</Tooltip>
+					</TooltipContent>
+				</TooltipRoot>
 			</div>
-			<span className='hidden text-right whitespace-nowrap text-muted-foreground tabular-nums md:block'>
+			<span className='hidden text-right whitespace-nowrap text-secondary tabular-nums md:block'>
 				{t('modelRequests', { count: m.requests })}
 			</span>
 			<span className='text-right font-medium tabular-nums'>{formatUsd(m.costUsd)}</span>
@@ -927,7 +929,7 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 export function SliceBar({ label, pct, color }: { label: string; pct: number; color: string }) {
 	return (
 		<div className='flex items-center gap-2 text-xs'>
-			<span className='w-10 shrink-0 text-muted-foreground'>{label}</span>
+			<span className='w-10 shrink-0 text-secondary'>{label}</span>
 			<UsageBar pct={pct} color={color} />
 			<span className={cn('w-14 shrink-0 text-right text-sm font-medium tabular-nums', overrun(pct))}>
 				{formatPct(pct)}
@@ -942,8 +944,8 @@ function Spend({ dash }: { dash: DashboardDTO }) {
 	return (
 		<div className='flex min-w-0 flex-col gap-4'>
 			<p className='flex min-h-7 items-center text-base font-medium'>{t('spendWeek')}</p>
-			<AnimatedCounter value={dash.spend.week.costUsd} prefix='$' decimals={2} animateOnView />
-			<p className='text-xs text-muted-foreground'>
+			<AnimatedCounter value={dash.spend.week.costUsd} prefix='$' decimals={2} locale='en-US' animateOnView />
+			<p className='text-xs text-secondary'>
 				{formatTokens(billableTokens(dash.spend.week.totals))} · {formatUsd(dash.spend.month.costUsd)}{' '}
 				{t('month')}
 			</p>

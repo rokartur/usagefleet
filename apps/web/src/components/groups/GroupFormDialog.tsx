@@ -1,16 +1,23 @@
 import { useState, useTransition } from 'react'
+import { Button } from '@rokartur/ui/button'
+import { Checkbox } from '@rokartur/ui/checkbox'
+import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
+import { Input } from '@rokartur/ui/input'
+import {
+	NumberFieldControl,
+	NumberFieldDescription,
+	NumberFieldHeader,
+	NumberFieldRoot,
+	NumberFieldStatus,
+} from '@rokartur/ui/number-field'
+import { useToastStack } from '@rokartur/ui/toast-stack'
+import { IconPencil, IconPlus } from '@tabler/icons-react'
 import { useRouter } from '@tanstack/react-router'
-import { PencilIcon, PlusIcon } from 'lucide-react'
+import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
-import { Button } from '@/components/arc/button/button'
-import { Checkbox } from '@/components/arc/checkbox/checkbox'
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/arc/dialog/dialog'
-import { Input } from '@/components/arc/input/input'
-import { NumberField } from '@/components/arc/number-field/number-field'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
 import { createGroup, updateGroup } from '@/lib/actions'
 import { GROUP_COLORS, randomGroupColor } from '@/lib/group-colors'
-import { cn } from '@/lib/utils'
+import { toastPromise } from '@/lib/toast'
 
 /** Swatch picker over the shared palette. Native radios rather than buttons:
  *  arrow-key navigation and form serialisation come for free, so the only state
@@ -45,13 +52,13 @@ function ColorField({ selected }: { selected?: string }) {
 							className={cn(
 								'block size-6 rounded-full ring-offset-2 ring-offset-background',
 								'peer-checked:ring-2 peer-checked:ring-foreground',
-								'peer-focus-visible:ring-2 peer-focus-visible:ring-ring',
+								'peer-focus-visible:ring-2 peer-focus-visible:ring-accent-strong',
 							)}
 						/>
 					</label>
 				))}
 			</div>
-			<p className='text-sm text-muted-foreground'>{t('colorDescription')}</p>
+			<p className='text-sm text-secondary'>{t('colorDescription')}</p>
 		</fieldset>
 	)
 }
@@ -79,7 +86,7 @@ export function GroupFormDialog({
 	const t = useTranslations('dash.groups')
 	const tActions = useTranslations('dash.actions')
 	const locale = useLocale()
-	const toast = useToast()
+	const toast = useToastStack()
 	const [open, setOpen] = useState(false)
 	const router = useRouter()
 	const [pending, startTransition] = useTransition()
@@ -97,99 +104,110 @@ export function GroupFormDialog({
 					/>
 				}
 			>
-				{editing ? <PencilIcon size={16} /> : <PlusIcon size={16} />}
+				{editing ? <IconPencil size={16} /> : <IconPlus size={16} />}
 				{t(editing ? 'edit' : 'newTitle')}
 			</DialogTrigger>
-			<DialogContent title={t(editing ? 'editTitle' : 'newTitle')} description={t('dialogDescription')}>
-				<form
-					className='grid gap-5'
-					onSubmit={event => {
-						event.preventDefault()
-						const formData = new FormData(event.currentTarget)
-						startTransition(async () => {
-							try {
-								const submit = editing ? updateGroup : createGroup
-								await toast.promise(
-									submit({ data: formData }).then(() => router.invalidate()),
-									{
-										error: {
-											description: tActions('retry'),
-											title: t(editing ? 'updateFailed' : 'createFailed'),
+			<DialogPopup>
+				<DialogHeader title={t(editing ? 'editTitle' : 'newTitle')} description={t('dialogDescription')} />
+				<DialogBody>
+					<form
+						className='grid gap-5'
+						onSubmit={event => {
+							event.preventDefault()
+							const formData = new FormData(event.currentTarget)
+							startTransition(async () => {
+								try {
+									const submit = editing ? updateGroup : createGroup
+									await toastPromise(
+										toast,
+										submit({ data: formData }).then(() => router.invalidate()),
+										{
+											error: {
+												description: tActions('retry'),
+												title: t(editing ? 'updateFailed' : 'createFailed'),
+											},
+											loading: {
+												title: t(editing ? 'savingGroup' : 'creating'),
+											},
+											success: {
+												title: t(editing ? 'updated' : 'created'),
+											},
 										},
-										loading: {
-											title: t(editing ? 'savingGroup' : 'creating'),
-										},
-										success: {
-											title: t(editing ? 'updated' : 'created'),
-										},
-									},
-								)
-								setOpen(false)
-							} catch {
-								// The toast reports the error; keep the dialog open for retry.
-							}
-						})
-					}}
-				>
-					{editing && <input type='hidden' name='id' value={group.id} />}
-					<Input
-						label={t('name')}
-						name='name'
-						required
-						maxLength={60}
-						defaultValue={group?.name}
-						placeholder={t('namePlaceholder')}
-					/>
-					<ColorField selected={group?.color} />
-					{enforced && <p className='text-sm text-warning'>{t('enforcedHint')}</p>}
-					<div>
-						<NumberField
-							label={t('sliceWeight')}
-							description={t('sliceWeightDescription')}
-							value={sliceWeight}
-							onValueChange={setSliceWeight}
-							min={1}
-							max={100}
-							locale={locale}
-							disabled={enforced}
+									)
+									setOpen(false)
+								} catch {
+									// The toast reports the error; keep the dialog open for retry.
+								}
+							})
+						}}
+					>
+						{editing && <input type='hidden' name='id' value={group.id} />}
+						<Input
+							label={t('name')}
+							name='name'
+							required
+							maxLength={60}
+							defaultValue={group?.name}
+							placeholder={t('namePlaceholder')}
 						/>
-						<input type='hidden' name='sliceWeight' value={sliceWeight} />
-					</div>
-					<Checkbox
-						name='watchOnly'
-						label={t('watchOnly')}
-						description={t('watchOnlyDescription')}
-						defaultChecked={group?.watchOnly}
-						disabled={enforced}
-					/>
-					<fieldset className='grid gap-3'>
-						<legend className='mb-2 text-sm font-medium'>{t('blocking')}</legend>
+						<ColorField selected={group?.color} />
+						{enforced && <p className='text-sm text-warning'>{t('enforcedHint')}</p>}
+						<div>
+							<NumberFieldRoot
+								label={t('sliceWeight')}
+								description={t('sliceWeightDescription')}
+								value={sliceWeight}
+								onValueChange={setSliceWeight}
+								min={1}
+								max={100}
+								locale={locale}
+								disabled={enforced}
+							>
+								<NumberFieldHeader />
+								<NumberFieldControl />
+								<NumberFieldDescription />
+								<NumberFieldStatus />
+							</NumberFieldRoot>
+							<input type='hidden' name='sliceWeight' value={sliceWeight} />
+						</div>
 						<Checkbox
-							name='blockOnSessionLimit'
-							label={t('blockSession')}
-							description={t('blockSessionDescription')}
-							defaultChecked={enforced || group?.blockOnSessionLimit}
+							name='watchOnly'
+							label={t('watchOnly')}
+							description={t('watchOnlyDescription')}
+							defaultChecked={group?.watchOnly}
 							disabled={enforced}
 						/>
-						<Checkbox
-							name='blockOnWeeklyLimit'
-							label={t('blockWeekly')}
-							description={t('blockWeeklyDescription')}
-							defaultChecked={enforced || group?.blockOnWeeklyLimit}
-							disabled={enforced}
-						/>
-						<p className='text-sm text-muted-foreground'>
-							{t.rich('blockingHint', { cmd: chunks => <code>{chunks}</code> })}
-						</p>
-					</fieldset>
-					<div className='flex justify-end gap-2'>
-						<DialogClose render={<Button variant='secondary' type='button' />}>{t('cancel')}</DialogClose>
-						<Button type='submit' loading={pending}>
-							{t(editing ? 'save' : 'create')}
-						</Button>
-					</div>
-				</form>
-			</DialogContent>
+						<fieldset className='grid gap-3'>
+							<legend className='mb-2 text-sm font-medium'>{t('blocking')}</legend>
+							<Checkbox
+								name='blockOnSessionLimit'
+								label={t('blockSession')}
+								description={t('blockSessionDescription')}
+								defaultChecked={enforced || group?.blockOnSessionLimit}
+								disabled={enforced}
+							/>
+							<Checkbox
+								name='blockOnWeeklyLimit'
+								label={t('blockWeekly')}
+								description={t('blockWeeklyDescription')}
+								defaultChecked={enforced || group?.blockOnWeeklyLimit}
+								disabled={enforced}
+							/>
+							<p className='text-sm text-secondary'>
+								{t.rich('blockingHint', { cmd: chunks => <code>{chunks}</code> })}
+							</p>
+						</fieldset>
+						<div className='flex justify-end gap-2'>
+							<DialogClose render={<Button variant='secondary' type='button' />}>
+								{t('cancel')}
+							</DialogClose>
+							<Button type='submit' loading={pending}>
+								{t(editing ? 'save' : 'create')}
+							</Button>
+						</div>
+					</form>
+				</DialogBody>
+			</DialogPopup>
 		</Dialog>
 	)
 }

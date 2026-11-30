@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
+import { Badge } from '@rokartur/ui/badge'
+import { Button } from '@rokartur/ui/button'
+import { Checkbox } from '@rokartur/ui/checkbox'
+import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
+import { Input } from '@rokartur/ui/input'
+import {
+	SortableDataTableBody,
+	SortableDataTableHeader,
+	SortableDataTableRoot,
+	SortableDataTableTable,
+} from '@rokartur/ui/sortable-data-table'
+import { Switch } from '@rokartur/ui/switch'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { desc, eq, inArray, sql } from 'drizzle-orm'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { Badge } from '@/components/arc/badge/badge'
-import { Button, buttonClassName } from '@/components/arc/button/button'
-import { Checkbox } from '@/components/arc/checkbox/checkbox'
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/arc/dialog/dialog'
-import { Input } from '@/components/arc/input/input'
-import { SortableDataTable } from '@/components/arc/sortable-data-table/sortable-data-table'
-import { Switch } from '@/components/arc/switch/switch'
 import { RelativeTime } from '@/components/RelativeTime'
 import { db } from '@/db'
 import { devices, subscription, user, userSettings } from '@/db/schema'
@@ -18,6 +23,7 @@ import { assertDeletable } from '@/lib/auth'
 import { ENTITLING_STATUSES } from '@/lib/billing'
 import { ensureSettings } from '@/lib/data'
 import { isAdminEmail } from '@/lib/flags'
+import { buttonClassName } from '@/lib/link-button'
 import { FREE_DEVICES, isPaidPlan, PLANS, parseFreeDeviceLimit, planDevices, planLabel } from '@/lib/plans'
 import type { PlanId } from '@/lib/plans'
 import { requireAdmin } from '@/lib/session'
@@ -136,12 +142,10 @@ function AdminPage() {
 	const [picked, setPicked] = useState<string[]>([])
 	return (
 		<>
-			<p className='text-sm text-muted-foreground'>
-				{t('lead', { count: accounts.length, fallback: FREE_DEVICES })}
-			</p>
+			<p className='text-sm text-secondary'>{t('lead', { count: accounts.length, fallback: FREE_DEVICES })}</p>
 			{picked.length > 0 && (
 				<div className='flex items-center gap-3 text-sm'>
-					<span className='text-muted-foreground'>{t('selected', { count: picked.length })}</span>
+					<span className='text-secondary'>{t('selected', { count: picked.length })}</span>
 					{picked.length === 2 && (
 						<Link
 							to='/admin/$userId'
@@ -154,7 +158,7 @@ function AdminPage() {
 					)}
 				</div>
 			)}
-			<SortableDataTable
+			<SortableDataTableRoot
 				rows={accounts}
 				rowKey='id'
 				defaultSort={{ direction: 'desc', key: 'createdAt' }}
@@ -180,7 +184,7 @@ function AdminPage() {
 										{t('unverified')}
 									</Badge>
 								)}
-								{a.username && <p className='text-xs text-muted-foreground'>{a.username}</p>}
+								{a.username && <p className='text-xs text-secondary'>{a.username}</p>}
 							</>
 						),
 					},
@@ -189,7 +193,7 @@ function AdminPage() {
 						label: t('joined'),
 						sortable: true,
 						render: (_, a) => (
-							<span className='text-muted-foreground'>
+							<span className='text-secondary'>
 								<RelativeTime date={a.createdAt} />
 							</span>
 						),
@@ -270,34 +274,44 @@ function AdminPage() {
 										<DialogTrigger render={<Button variant='danger' size='sm' />}>
 											{t('delete')}
 										</DialogTrigger>
-										<DialogContent
-											title={t('deleteTitle', { email: a.email })}
-											description={t('deleteDescription')}
-										>
-											<ActionForm
-												action={deleteUser}
-												loadingMessage={t('deleting', { email: a.email })}
-												successMessage={t('deleted', { email: a.email })}
-												errorMessage={t('deleteFailed', { email: a.email })}
-											>
-												<input type='hidden' name='userId' value={a.id} />
-												<div className='flex justify-end gap-2'>
-													<DialogClose render={<Button variant='secondary' type='button' />}>
-														{tActions('cancel')}
-													</DialogClose>
-													<DialogClose render={<Button type='submit' variant='danger' />}>
-														{t('delete')}
-													</DialogClose>
-												</div>
-											</ActionForm>
-										</DialogContent>
+										<DialogPopup>
+											<DialogHeader
+												title={t('deleteTitle', { email: a.email })}
+												description={t('deleteDescription')}
+											/>
+											<DialogBody>
+												<ActionForm
+													action={deleteUser}
+													loadingMessage={t('deleting', { email: a.email })}
+													successMessage={t('deleted', { email: a.email })}
+													errorMessage={t('deleteFailed', { email: a.email })}
+												>
+													<input type='hidden' name='userId' value={a.id} />
+													<div className='flex justify-end gap-2'>
+														<DialogClose
+															render={<Button variant='secondary' type='button' />}
+														>
+															{tActions('cancel')}
+														</DialogClose>
+														<DialogClose render={<Button type='submit' variant='danger' />}>
+															{t('delete')}
+														</DialogClose>
+													</div>
+												</ActionForm>
+											</DialogBody>
+										</DialogPopup>
 									</Dialog>
 								)}
 							</div>
 						),
 					},
 				]}
-			/>
+			>
+				<SortableDataTableTable>
+					<SortableDataTableHeader />
+					<SortableDataTableBody />
+				</SortableDataTableTable>
+			</SortableDataTableRoot>
 		</>
 	)
 }

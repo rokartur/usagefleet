@@ -132,7 +132,7 @@ export function ActivityHeatmap({ days, label, formatValue, lessLabel, moreLabel
 				onScroll={() => setTip(null)}
 			>
 				<div className='grid w-max grid-cols-[1.75rem_auto] gap-x-(--gap) gap-y-1 [direction:ltr]'>
-					<div className='relative col-start-2 h-4 text-xs leading-4 text-muted-foreground' aria-hidden>
+					<div className='relative col-start-2 h-4 text-xs leading-4 text-secondary' aria-hidden>
 						{model.months.map(month => (
 							<span
 								key={month.col}
@@ -144,7 +144,7 @@ export function ActivityHeatmap({ days, label, formatValue, lessLabel, moreLabel
 						))}
 					</div>
 					<div
-						className='col-start-1 row-start-2 grid grid-rows-[repeat(7,var(--cell))] gap-y-(--gap) text-xs leading-none text-muted-foreground'
+						className='col-start-1 row-start-2 grid grid-rows-[repeat(7,var(--cell))] gap-y-(--gap) text-xs leading-none text-secondary'
 						aria-hidden
 					>
 						{Array.from({ length: 7 }, (_, row) => {
@@ -201,7 +201,7 @@ export function ActivityHeatmap({ days, label, formatValue, lessLabel, moreLabel
 				</div>
 			</div>
 
-			<div className='flex items-center justify-end gap-2 text-xs text-muted-foreground' aria-hidden>
+			<div className='flex items-center justify-end gap-2 text-xs text-secondary' aria-hidden>
 				<span>{lessLabel}</span>
 				<span className='flex gap-(--gap)'>
 					{LEVEL_BG.map(bg => (

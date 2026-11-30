@@ -1,6 +1,6 @@
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { useTheme } from 'next-themes'
 import { useTranslations } from 'use-intl'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { useMounted } from '@/hooks/use-mounted'
 
 const THEMES = ['system', 'light', 'dark'] as const
@@ -14,11 +14,13 @@ export function ThemeToggle() {
 	const mounted = useMounted()
 
 	return (
-		<SegmentedControl
+		<SegmentedControlRoot
 			label={t('label')}
 			value={mounted && theme ? theme : ''}
 			onValueChange={setTheme}
 			options={THEMES.map(value => ({ label: t(value), value }))}
-		/>
+		>
+			<SegmentedControlList />
+		</SegmentedControlRoot>
 	)
 }

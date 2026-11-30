@@ -1,7 +1,7 @@
 import { useTransition } from 'react'
+import { Button } from '@rokartur/ui/button'
+import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useTranslations } from 'use-intl'
-import { Button } from '@/components/arc/button/button'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
 import { authClient } from '@/lib/auth-client'
 import type { PaidPlan } from '@/lib/plans'
 
@@ -11,7 +11,7 @@ const BILLING_URL = '/account'
  *  browser there, so a success path never has to render. */
 function useStripeRedirect() {
 	const t = useTranslations('billing.buttons')
-	const toast = useToast()
+	const { toast } = useToastStack()
 	const [pending, startTransition] = useTransition()
 	// Which failure it was decides the whole sentence, not a slot inside it:
 	// Polish inflects "could not open X" differently per X.
@@ -22,7 +22,7 @@ function useStripeRedirect() {
 		startTransition(async () => {
 			const { error } = await call()
 			if (error) {
-				toast.add({ title: error.message ?? t(failure), type: 'error' })
+				toast({ title: error.message ?? t(failure), type: 'error' })
 			}
 		})
 	return [pending, go] as const

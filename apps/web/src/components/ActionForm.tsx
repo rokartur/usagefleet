@@ -1,7 +1,8 @@
 import { useTransition } from 'react'
+import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
+import { toastPromise } from '@/lib/toast'
 
 /** Structural shape of a `createServerFn` fetcher that takes a FormData. Kept
  *  structural (not the generated fetcher type) so the forms don't have to name
@@ -30,7 +31,7 @@ export function ActionForm({
 	const [pending, startTransition] = useTransition()
 	const router = useRouter()
 	const t = useTranslations('dash.actions')
-	const toast = useToast()
+	const toast = useToastStack()
 
 	return (
 		<form
@@ -41,7 +42,8 @@ export function ActionForm({
 				const formData = new FormData(event.currentTarget)
 				startTransition(async () => {
 					try {
-						await toast.promise(
+						await toastPromise(
+							toast,
 							action({ data: formData }).then(() => router.invalidate()),
 							{
 								error: { title: errorMessage ?? t('failed') },

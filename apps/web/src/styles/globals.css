@@ -1,108 +1,34 @@
-@import 'tailwindcss';
-@import '../components/arc/foundation.css';
-
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-
-/* Tailwind utilities read Arc's semantic tokens, so a class and an Arc component
-   on the same screen never disagree about what "muted" or "border" means. */
-@theme inline {
-	/* system-ui before the generic fallback: it is far closer to Inter's metrics,
-     so the frame before the webfont lands doesn't reflow the layout. */
-	--font-sans: 'Inter Variable', system-ui, sans-serif;
-	--font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-	--font-heading: var(--font-display);
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-surface: var(--surface);
-	--color-muted: var(--surface-muted);
-	--color-muted-foreground: var(--text-secondary);
-	--color-border: var(--border);
-	--color-destructive: var(--danger);
-	--color-warning: var(--warning);
-	--color-success: var(--success);
-	--color-primary: var(--accent);
-	--color-ring: var(--accent-strong);
-}
-
-:root {
-	--font-display: 'Inter Variable', system-ui, sans-serif;
-	--font-body: 'Inter Variable', system-ui, sans-serif;
-}
-
-/* Arc's dark palette moved onto true black, which is also what the landing page
-   paints itself, so marketing and app don't step through two different blacks. */
-:root[data-theme='dark'] {
-	--background: #000;
-	--surface: oklch(14% 0 0);
-	--surface-raised: oklch(18% 0 0);
-	--surface-muted: oklch(20% 0 0);
-	--border: oklch(24% 0 0);
-	--border-subtle: oklch(20% 0 0);
-	--border-strong: oklch(34% 0 0);
-	--control-glyph: #000;
-	--control-thumb-on: #000;
-	--shadow-resting: none;
-}
-
-@layer base {
-	* {
-		@apply border-border;
-	}
-	body {
-		@apply bg-background font-sans text-foreground;
-	}
-}
-
-/* Tailwind's preflight leaves buttons on cursor: default. One rule here beats
-   adding cursor-pointer to every call site; the :not() keeps disabled controls
-   on the cursor their own styles set. */
-@layer utilities {
-	button:not(:disabled),
-	[role='button']:not([aria-disabled='true']),
-	[role='option']:not([data-disabled]),
-	[role='menuitem']:not([data-disabled]),
-	[role='menuitemcheckbox']:not([data-disabled]),
-	[role='menuitemradio']:not([data-disabled]) {
-		cursor: pointer;
-	}
-}
-
-/* Keyframes for Arc components; each runs through an animate-[name_...] class. */
-@keyframes empty-state-icon {
-	from {
-		opacity: 0;
-		transform: scale(0.92);
-	}
-}
-@keyframes skeleton-pulse {
-	50% {
-		opacity: 0.52;
-	}
-}
-@keyframes breathe {
-	from {
-		opacity: 0.22;
-	}
-	to {
-		opacity: 0.45;
-	}
-}
-@keyframes resolve-shown {
-	from {
-		opacity: 0.35;
-		filter: blur(2px);
-	}
-}
-@keyframes resolve-hidden {
-	from {
-		opacity: 0.35;
-		filter: blur(2px);
-	}
-}
-@keyframes indicator-in {
-	from {
-		opacity: 0;
-		transform: scale(0.6);
-		filter: blur(2px);
-	}
-}
+@import 'tailwindcss' source(none);
+@import '@rokartur/ui/styles.css';
+@import '@rokartur/ui/sources/accordion.css';
+@import '@rokartur/ui/sources/activity-heatmap.css';
+@import '@rokartur/ui/sources/alert.css';
+@import '@rokartur/ui/sources/animated-counter.css';
+@import '@rokartur/ui/sources/badge.css';
+@import '@rokartur/ui/sources/breadcrumb.css';
+@import '@rokartur/ui/sources/button.css';
+@import '@rokartur/ui/sources/card.css';
+@import '@rokartur/ui/sources/checkbox.css';
+@import '@rokartur/ui/sources/copy-button.css';
+@import '@rokartur/ui/sources/dialog.css';
+@import '@rokartur/ui/sources/drawer.css';
+@import '@rokartur/ui/sources/dropdown-menu.css';
+@import '@rokartur/ui/sources/empty-state.css';
+@import '@rokartur/ui/sources/input.css';
+@import '@rokartur/ui/sources/locale.css';
+@import '@rokartur/ui/sources/multi-select.css';
+@import '@rokartur/ui/sources/number-field.css';
+@import '@rokartur/ui/sources/password-field.css';
+@import '@rokartur/ui/sources/progress.css';
+@import '@rokartur/ui/sources/segmented-control.css';
+@import '@rokartur/ui/sources/select.css';
+@import '@rokartur/ui/sources/skeleton.css';
+@import '@rokartur/ui/sources/sortable-data-table.css';
+@import '@rokartur/ui/sources/sparkline.css';
+@import '@rokartur/ui/sources/switch.css';
+@import '@rokartur/ui/sources/tabs.css';
+@import '@rokartur/ui/sources/toast-stack.css';
+@import '@rokartur/ui/sources/tooltip.css';
+@import '@rokartur/ui/sources/usage-meter.css';
+@import '@rokartur/ui/sources/user-menu.css';
+@source '../';

@@ -1,5 +1,5 @@
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { useLocale, useTranslations } from 'use-intl'
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control'
 import { LOCALE_COOKIE, LOCALES } from '@/lib/i18n'
 
 /** English/Polish segmented control. The choice is a cookie rather than state
@@ -13,7 +13,7 @@ export function LocaleToggle() {
 	const t = useTranslations('common.language')
 
 	return (
-		<SegmentedControl
+		<SegmentedControlRoot
 			label={t('label')}
 			value={locale}
 			onValueChange={next => {
@@ -25,6 +25,8 @@ export function LocaleToggle() {
 				window.location.reload()
 			}}
 			options={LOCALES.map(value => ({ label: t(value), value }))}
-		/>
+		>
+			<SegmentedControlList />
+		</SegmentedControlRoot>
 	)
 }

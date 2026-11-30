@@ -1,10 +1,11 @@
 import { useState, useTransition } from 'react'
+import { Button } from '@rokartur/ui/button'
+import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
+import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
 import type { FormAction } from '@/components/ActionForm'
-import { Button } from '@/components/arc/button/button'
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from '@/components/arc/dialog/dialog'
-import { useToast } from '@/components/arc/toast-stack/toast-stack'
+import { toastPromise } from '@/lib/toast'
 
 /** Confirm-then-run wrapper for the irreversible actions (revoke/delete). The
  *  action is invoked in a transition rather than by submitting a form inside
@@ -32,12 +33,13 @@ export function ConfirmAction({
 	const [open, setOpen] = useState(false)
 	const [pending, startTransition] = useTransition()
 	const router = useRouter()
-	const toast = useToast()
+	const toast = useToastStack()
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger render={<Button variant='ghost' size='sm' />}>{children}</DialogTrigger>
-			<DialogContent title={title} description={description}>
-				<div className='flex justify-end gap-2'>
+			<DialogPopup>
+				<DialogHeader title={title} description={description} />
+				<DialogBody className='flex justify-end gap-2'>
 					<DialogClose render={<Button variant='secondary' disabled={pending} />}>{t('cancel')}</DialogClose>
 					<Button
 						variant='danger'
@@ -47,7 +49,8 @@ export function ConfirmAction({
 								const fd = new FormData()
 								fd.set('id', id)
 								try {
-									await toast.promise(
+									await toastPromise(
+										toast,
 										action({ data: fd }).then(() => router.invalidate()),
 										{
 											error: { description: t('retry'), title: t('failedTitle') },
@@ -64,8 +67,8 @@ export function ConfirmAction({
 					>
 						{confirmLabel}
 					</Button>
-				</div>
-			</DialogContent>
+				</DialogBody>
+			</DialogPopup>
 		</Dialog>
 	)
 }

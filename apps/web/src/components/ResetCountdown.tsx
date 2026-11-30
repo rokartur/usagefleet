@@ -89,7 +89,7 @@ export function ResetCountdown({
 				) : (
 					<>
 						{clock}
-						<span className='ml-1.5 text-neutral-500'>{t('in', { left })}</span>
+						<span className='ml-1.5 text-muted'>{t('in', { left })}</span>
 					</>
 				)}
 			</dd>
