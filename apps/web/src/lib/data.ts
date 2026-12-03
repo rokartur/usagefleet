@@ -1275,22 +1275,42 @@ export interface WindowAggRow {
 }
 
 /** Same logical-message fold as {@link loadDailyAggregates}, but bucketed into
- *  the given window spans (real recorded windows plus grid fillers — see
- *  {@link windowSpans}) and grouped per group+model. Spans don't overlap, so
- *  the join assigns each message to at most one span. */
-async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Promise<WindowAggRow[]> {
-	if (spans.length === 0) {
-		return []
+ *  each set's window spans (real recorded windows plus grid fillers — see
+ *  {@link windowSpans}) and grouped per group+model; one result per set.
+ *  Every set is one user's, so the fold runs once for all of them: it is the
+ *  expensive part, and per set a 6-account user's dashboard folded the same
+ *  weeks of history twelve times. Spans within a set don't overlap, so
+ *  width_bucket over its sorted starts finds the one span a message is in. */
+async function loadWindowAggregates(
+	userId: string,
+	sets: { view: AccountView; spans: WindowSpan[] }[],
+): Promise<WindowAggRow[][]> {
+	const perSet: WindowAggRow[][] = sets.map(() => [])
+	const setValues: SQL[] = []
+	for (const [i, { view, spans }] of sets.entries()) {
+		if (spans.length === 0) {
+			continue
+		}
+		const sorted = spans.toSorted((a, b) => a.start - b.start)
+		const stamps = (key: 'start' | 'end') =>
+			sql`ARRAY[${sql.join(
+				sorted.map(s => sql`${new Date(s[key]).toISOString()}`),
+				sql`, `,
+			)}]::timestamptz[]`
+		// The rows inAccount() lets into this view, as equality keys so the join hashes:
+		// '' stands for unstamped (NULL), which no claude_account id can be.
+		const id = view.account?.id ?? null
+		const keys = id === null ? [''] : view.absorbsUnstamped ? [id, ''] : [id]
+		for (const key of keys) {
+			setValues.push(sql`(${i}::int, ${key}, ${stamps('start')}, ${stamps('end')})`)
+		}
 	}
-	const { userId } = view
-	const since = new Date(Math.min(...spans.map(s => s.start)))
-	const until = new Date(Math.max(...spans.map(s => s.end)))
-	const spanValues = sql.join(
-		spans.map(
-			s => sql`(${new Date(s.start).toISOString()}::timestamptz, ${new Date(s.end).toISOString()}::timestamptz)`,
-		),
-		sql`, `,
-	)
+	if (setValues.length === 0) {
+		return perSet
+	}
+	const allSpans = sets.flatMap(s => s.spans)
+	const since = new Date(Math.min(...allSpans.map(s => s.start)))
+	const until = new Date(Math.max(...allSpans.map(s => s.end)))
 	const result = await db.execute(sql`
     WITH folded AS (
       SELECT DISTINCT ON (${FOLD_KEY})
@@ -1313,7 +1333,8 @@ async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Pro
       ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
     )
     SELECT
-      extract(epoch from win.win_start)::bigint AS bin,
+      win.win_set AS set,
+      extract(epoch from win.starts[k.b])::bigint AS bin,
       folded.group_id AS group_id,
       folded.model AS model,
       sum(folded.input_tokens)::bigint AS input,
@@ -1323,10 +1344,11 @@ async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Pro
       sum(coalesce(folded.cache_creation_1h, 0))::bigint AS cache_creation_1h,
       sum(folded.cache_read_tokens)::bigint AS cache_read
     FROM folded
-    JOIN (VALUES ${spanValues}) AS win(win_start, win_end)
-      ON folded.ts >= win.win_start AND folded.ts < win.win_end
-    WHERE ${accountFilterSql(view, sql`folded.claude_account_id`)}
-    GROUP BY 1, 2, 3
+    JOIN (VALUES ${sql.join(setValues, sql`, `)}) AS win(win_set, account_key, starts, ends)
+      ON win.account_key = coalesce(folded.claude_account_id, '')
+    CROSS JOIN LATERAL (SELECT width_bucket(folded.ts, win.starts) AS b) k
+    WHERE k.b > 0 AND folded.ts < win.ends[k.b]
+    GROUP BY 1, 2, 3, 4
     HAVING (
       sum(folded.input_tokens) + sum(folded.output_tokens) +
       sum(folded.cache_creation_tokens) + sum(folded.cache_read_tokens)
@@ -1334,6 +1356,7 @@ async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Pro
   `)
 
 	const rows = result as unknown as {
+		set: number
 		bin: string
 		group_id: string | null
 		model: string | null
@@ -1344,7 +1367,7 @@ async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Pro
 		cache_creation_1h: string
 		cache_read: string
 	}[]
-	return rows.map(r => {
+	for (const r of rows) {
 		const totals = {
 			cacheCreation1hTokens: Number(r.cache_creation_1h),
 			cacheCreation5mTokens: Number(r.cache_creation_5m),
@@ -1354,13 +1377,14 @@ async function loadWindowAggregates(view: AccountView, spans: WindowSpan[]): Pro
 			outputTokens: Number(r.output),
 			totalTokens: Number(r.input) + Number(r.output) + Number(r.cache_creation) + Number(r.cache_read),
 		}
-		return {
+		perSet[r.set].push({
 			binStart: Number(r.bin) * 1000,
 			groupId: r.group_id,
 			model: r.model,
 			totals,
-		}
-	})
+		})
+	}
+	return perSet
 }
 
 /** One group's slice of a past limit window. */
@@ -1811,64 +1835,77 @@ export function buildPastWindows(
 		.filter(w => w.groups.length > 0)
 }
 
-/** The last {@link PAST_WINDOWS} completed 5h and weekly windows, split per
- *  group — the "how did we do last session/week" counterpart to the live card.
+/** The last {@link PAST_WINDOWS} completed 5h and weekly windows of each of one
+ *  user's account views, split per group — the "how did we do last
+ *  session/week" counterpart to the live card. One result per view, in order.
  *  Window boundaries come from the recorded utilization samples (Anthropic's
  *  windows are not on a fixed grid — see {@link windowSpans}); only time no
  *  sample covers falls back to a grid guess. */
-export async function getWindowHistory(view: AccountView, now: Date): Promise<WindowHistoryDTO> {
-	const { userId } = view
+export async function getWindowHistories(userId: string, views: AccountView[], now: Date): Promise<WindowHistoryDTO[]> {
 	const settings = await ensureSettings(userId)
-	// Grid fillers are anchored on the reported reset instants so they match the
-	// current reset phase; without a report, fall back to "now" / the configured
-	// week start.
-	const fiveOrigin = view.account?.fiveHourResetsAt ? new Date(view.account.fiveHourResetsAt) : now
-	const weekOrigin = view.account?.sevenDayResetsAt
-		? new Date(view.account.sevenDayResetsAt)
-		: weekWindowStart(now, settings.weekResetWeekday, settings.weekResetHourUtc)
 	// Reach a little past the shown count: sampled windows can sit sparser than
 	// the grid stride when the account idled between sessions.
 	const sessionSince = new Date(now.getTime() - (PAST_WINDOWS + 2) * FIVE_H_MS)
 	const weekSince = new Date(now.getTime() - (PAST_WINDOWS + 2) * SEVEN_D_MS)
-
-	const [sessionSamples, weekSamples] = await Promise.all([
-		loadWindowSamples(view.account?.id ?? null, '5h', sessionSince),
-		loadWindowSamples(view.account?.id ?? null, '7d', weekSince),
-	])
-	const sessionSpans = windowSpans(sessionSamples, FIVE_H_MS, fiveOrigin, now, PAST_WINDOWS)
-	const weekSpans = windowSpans(weekSamples, SEVEN_D_MS, weekOrigin, now, PAST_WINDOWS)
+	const spansPerView = await Promise.all(
+		views.map(async view => {
+			// Grid fillers are anchored on the reported reset instants so they match the
+			// current reset phase; without a report, fall back to "now" / the configured
+			// week start.
+			const fiveOrigin = view.account?.fiveHourResetsAt ? new Date(view.account.fiveHourResetsAt) : now
+			const weekOrigin = view.account?.sevenDayResetsAt
+				? new Date(view.account.sevenDayResetsAt)
+				: weekWindowStart(now, settings.weekResetWeekday, settings.weekResetHourUtc)
+			const [sessionSamples, weekSamples] = await Promise.all([
+				loadWindowSamples(view.account?.id ?? null, '5h', sessionSince),
+				loadWindowSamples(view.account?.id ?? null, '7d', weekSince),
+			])
+			return {
+				sessionSpans: windowSpans(sessionSamples, FIVE_H_MS, fiveOrigin, now, PAST_WINDOWS),
+				weekSpans: windowSpans(weekSamples, SEVEN_D_MS, weekOrigin, now, PAST_WINDOWS),
+			}
+		}),
+	)
 
 	await refreshPrices()
-	const [groupRows, deviceRows, sessionRows, weekRows] = await Promise.all([
+	const [groupRows, deviceRows, aggregates] = await Promise.all([
 		loadSplitGroups(userId),
 		db
 			.select({ claudeAccountId: devices.claudeAccountId, groupId: devices.groupId, revoked: devices.revoked })
 			.from(devices)
 			.where(eq(devices.userId, userId)),
-		loadWindowAggregates(view, sessionSpans),
-		loadWindowAggregates(view, weekSpans),
+		loadWindowAggregates(
+			userId,
+			views.flatMap((view, i) => [
+				{ spans: spansPerView[i].sessionSpans, view },
+				{ spans: spansPerView[i].weekSpans, view },
+			]),
+		),
 	])
-	const slotted = slottedGroups(
-		deviceRows.filter(d => inAccount(view, d.claudeAccountId)),
-		groupRows,
-	)
-	const groupOf = (id: string | null) => {
-		const g = id === null ? undefined : groupRows.find(x => x.id === id)
-		return {
-			color: g?.color ?? '#94a3b8',
-			name: id === null ? 'Ungrouped' : (g?.name ?? 'Unknown'),
-			slice: id === null ? undefined : slotted.get(id),
-			watchOnly: g?.watchOnly ?? false,
+	return views.map((view, i) => {
+		const slotted = slottedGroups(
+			deviceRows.filter(d => inAccount(view, d.claudeAccountId)),
+			groupRows,
+		)
+		const groupOf = (id: string | null) => {
+			const g = id === null ? undefined : groupRows.find(x => x.id === id)
+			return {
+				color: g?.color ?? '#94a3b8',
+				name: id === null ? 'Ungrouped' : (g?.name ?? 'Unknown'),
+				slice: id === null ? undefined : slotted.get(id),
+				watchOnly: g?.watchOnly ?? false,
+			}
 		}
-	}
 
-	// The same weights the live card splits by, so one window cannot read two ways
-	// depending on which card shows it.
-	const weights = view.account?.calibration?.weights
-	return {
-		sessions: buildPastWindows(sessionRows, sessionSpans, groupOf, weights),
-		weeks: buildPastWindows(weekRows, weekSpans, groupOf, weights),
-	}
+		// The same weights the live card splits by, so one window cannot read two ways
+		// depending on which card shows it.
+		const weights = view.account?.calibration?.weights
+		const { sessionSpans, weekSpans } = spansPerView[i]
+		return {
+			sessions: buildPastWindows(aggregates[2 * i], sessionSpans, groupOf, weights),
+			weeks: buildPastWindows(aggregates[2 * i + 1], weekSpans, groupOf, weights),
+		}
+	})
 }
 
 /** One (UTC day × group × model × source × device) aggregate with its cost —
@@ -2139,14 +2176,10 @@ export async function getDashboardOverview(userId: string, now = new Date()) {
 		getHistory(userId),
 		// Past windows need only the account views, not the live cards, so they load
 		// alongside them instead of after: they are the slowest scan on this page.
-		listAccountViews(userId).then(views =>
-			Promise.all(
-				views.map(async view => ({
-					accountId: view.account?.id ?? null,
-					windows: await getWindowHistory(view, now),
-				})),
-			),
-		),
+		listAccountViews(userId).then(async views => {
+			const windows = await getWindowHistories(userId, views, now)
+			return views.map((view, i) => ({ accountId: view.account?.id ?? null, windows: windows[i] }))
+		}),
 	])
 	const accounts = dashboards.map(dash => ({
 		dash: toDashboardDTO(dash),

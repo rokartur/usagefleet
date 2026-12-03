@@ -37,6 +37,9 @@ if (process.env.NODE_ENV === 'development' && process.env.ALLOW_REMOTE_DB !== '1
 // can legitimately approach it is the all-time history scan (data.ts), which is
 // unbounded by design and runs at most once a minute per user behind its cache;
 // past that size it needs a retention or rollup policy, not a longer ceiling.
+//
+// jit off: the fold scans cost past jit_above_cost, and compiling them took
+// 130-170 ms per query in loadtest/ while saving less than that.
 const globalForDb = globalThis as unknown as {
 	__pg?: ReturnType<typeof postgres>
 }
@@ -44,7 +47,7 @@ const client =
 	globalForDb.__pg ??
 	postgres(connectionString, {
 		connect_timeout: 10,
-		connection: { statement_timeout: 15_000 },
+		connection: { jit: 'off', statement_timeout: 15_000 },
 		idle_timeout: 20,
 		max: 10,
 		prepare: false,
