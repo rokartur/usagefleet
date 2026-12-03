@@ -32,6 +32,7 @@ import {
 	ensureSettings,
 	listDevices,
 	listGroups,
+	loadDevicesWithAccounts,
 	slottedGroups,
 } from '@/lib/data'
 import { OS_LABEL } from '@/lib/format'
@@ -42,11 +43,12 @@ const fleetData = createServerFn().handler(async () => {
 	const user = await requireUser()
 	// Enforce the "every device is grouped" invariant before listing.
 	await backfillUngroupedDevices(user.id)
-	const [devices, storedGroups, plan, settings] = await Promise.all([
+	const [devices, storedGroups, plan, settings, slotDevices] = await Promise.all([
 		listDevices(user.id),
 		listGroups(user.id),
 		accountPlan(user.id),
 		ensureSettings(user.id),
+		loadDevicesWithAccounts(user.id),
 	])
 	// An admin enforced blocking: show every group and device the way the split and GET /api/v1/limits read them.
 	const enforced = settings.enforcedBlocking
@@ -54,10 +56,10 @@ const fleetData = createServerFn().handler(async () => {
 	// Groups with a live device on an account split that account by weight. Stated
 	// only when every account splits the same way, otherwise the dashboard names the
 	// slice per account and one number here would contradict it.
-	const accounts = new Set(devices.filter(d => !d.revoked).map(d => d.claudeAccountId))
+	const accounts = new Set(slotDevices.filter(d => !d.revoked).flatMap(d => d.accountIds))
 	const shares = new Set<number>()
 	for (const account of accounts) {
-		const onAccount = devices.filter(d => d.claudeAccountId === account)
+		const onAccount = slotDevices.filter(d => d.accountIds.includes(account))
 		const slotted = slottedGroups(onAccount, groups)
 		shares.add(groups.filter(g => slotted.has(g.id)).reduce((parts, g) => parts + g.sliceWeight, 0))
 	}

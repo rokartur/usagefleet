@@ -58,7 +58,8 @@ Break one of these and the product silently reports wrong numbers or leaks acces
 - **Everything limit-shaped is per Anthropic account, not per user.** Anthropic
   meters each subscription separately, so percentages live on `claude_account`
   (keyed by the `accountUuid` the collector reads from `~/.claude.json`) and a
-  device counts against the account it is signed into, while each usage row
+  device counts against every account it reports (Claude Code's, pi's, jcode's:
+  `withAccountIds`), its guard against the one the prompting harness runs on, while each usage row
   keeps the account stamped on it at ingest (`usage_event.claude_account_id`), so
   switching a machine between accounts never moves history. One user can hold several.
   Groups work the same way: `usage_event.group_id` is the device's group at ingest,

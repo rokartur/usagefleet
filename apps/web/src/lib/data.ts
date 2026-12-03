@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm'
 import { db } from '@/db'
 import {
 	claudeAccounts,
+	deviceAccounts,
 	devices,
 	groups,
 	limitChangePoints,
@@ -756,6 +757,70 @@ export function inAccount(
 	return accountId === (view.account?.id ?? null) || (accountId === null && view.absorbsUnstamped)
 }
 
+/** Does a device hold a slot on this account's view, through any account it is on? */
+export function deviceInAccount(
+	view: { account: { id: string } | null; absorbsUnstamped: boolean },
+	device: { accountIds: (string | null)[] },
+): boolean {
+	return device.accountIds.some(id => inAccount(view, id))
+}
+
+/** How far a device's account reports may trail its newest one and still count as
+ *  the same round. Each limits tick posts every login within seconds; a login the
+ *  machine stopped reporting (logged out, token expired) drops after this. */
+const DEVICE_ACCOUNT_ROUND_MS = 15 * 60_000
+
+/**
+ * Each device with the accounts it is on: the one it is bound to plus every account
+ * it reported in its latest round, so a machine running pi on a second subscription
+ * holds its group's slot on both. A collector that stopped keeps its last round.
+ */
+export function withAccountIds<D extends { id: string; claudeAccountId: string | null }>(
+	deviceRows: D[],
+	seen: { claudeAccountId: string; deviceId: string; seenAt: Date }[],
+): (D & { accountIds: (string | null)[] })[] {
+	const newest = new Map<string, number>()
+	for (const s of seen) {
+		newest.set(s.deviceId, Math.max(newest.get(s.deviceId) ?? 0, s.seenAt.getTime()))
+	}
+	return deviceRows.map(d => {
+		const accountIds = new Set([d.claudeAccountId])
+		for (const s of seen) {
+			if (s.deviceId === d.id && s.seenAt.getTime() >= (newest.get(d.id) ?? 0) - DEVICE_ACCOUNT_ROUND_MS) {
+				accountIds.add(s.claudeAccountId)
+			}
+		}
+		return { ...d, accountIds: [...accountIds] }
+	})
+}
+
+/** The user's devices with {@link withAccountIds}, for every split that decides slots. */
+export async function loadDevicesWithAccounts(userId: string) {
+	const [rows, seen] = await Promise.all([
+		db
+			.select({
+				claudeAccountId: devices.claudeAccountId,
+				groupId: devices.groupId,
+				id: devices.id,
+				lastSeenAt: devices.lastSeenAt,
+				name: devices.name,
+				revoked: devices.revoked,
+			})
+			.from(devices)
+			.where(eq(devices.userId, userId)),
+		db
+			.select({
+				claudeAccountId: deviceAccounts.claudeAccountId,
+				deviceId: deviceAccounts.deviceId,
+				seenAt: deviceAccounts.seenAt,
+			})
+			.from(deviceAccounts)
+			.innerJoin(devices, eq(devices.id, deviceAccounts.deviceId))
+			.where(eq(devices.userId, userId)),
+	])
+	return withAccountIds(rows, seen)
+}
+
 /** {@link inAccount} over an event's account column, for the raw aggregate
  *  queries that fold in SQL and so can't filter afterwards. */
 function accountFilterSql(view: { account: { id: string } | null; absorbsUnstamped: boolean }, column: SQL): SQL {
@@ -780,14 +845,11 @@ function accountFilterSql(view: { account: { id: string } | null; absorbsUnstamp
  * while unstamped devices remain, since everything in it moves on identifying.
  */
 export async function listAccountViews(userId: string): Promise<AccountView[]> {
-	const [rows, deviceAccounts] = await Promise.all([
+	const [rows, deviceRows] = await Promise.all([
 		db.select().from(claudeAccounts).where(eq(claudeAccounts.userId, userId)),
-		db
-			.selectDistinct({ accountId: devices.claudeAccountId })
-			.from(devices)
-			.where(and(eq(devices.userId, userId), eq(devices.revoked, false))),
+		loadDevicesWithAccounts(userId),
 	])
-	const liveOn = new Set(deviceAccounts.map(d => d.accountId))
+	const liveOn = new Set(deviceRows.filter(d => !d.revoked).flatMap(d => d.accountIds))
 	return accountViews(
 		// The bucket also answers for devices that never reported a login.
 		rows.filter(
@@ -892,7 +954,7 @@ async function loadLiveDashboard(
 			.map(p => ({ at: p.at, pct: p.pct }))
 
 	// The devices signed into this account now: they decide which groups hold a slice here.
-	const myDevices = deviceRows.filter(d => inAccount(view, d.claudeAccountId))
+	const myDevices = deviceRows.filter(d => deviceInAccount(view, d))
 	// Usage goes by the account stamped on each event, not the device's current
 	// one: a machine that switched Claude accounts leaves its history behind.
 	const events = allEvents.filter(e => inAccount(view, e.claudeAccountId ?? null))
@@ -1116,17 +1178,7 @@ function loadSharedRows(userId: string, earliest: Date, monthStart: Date) {
 		loadRecentEvents(userId, earliest),
 		loadSplitGroups(userId),
 		loadDailyAggregates(userId, monthStart),
-		db
-			.select({
-				claudeAccountId: devices.claudeAccountId,
-				groupId: devices.groupId,
-				id: devices.id,
-				lastSeenAt: devices.lastSeenAt,
-				name: devices.name,
-				revoked: devices.revoked,
-			})
-			.from(devices)
-			.where(eq(devices.userId, userId)),
+		loadDevicesWithAccounts(userId),
 		refreshPrices(),
 	])
 }
@@ -1659,10 +1711,7 @@ export async function freezeClosedWindows(
 	const view = { absorbsUnstamped, account }
 	const [groupRows, deviceRows, points, events] = await Promise.all([
 		loadSplitGroups(account.userId),
-		db
-			.select({ claudeAccountId: devices.claudeAccountId, groupId: devices.groupId, revoked: devices.revoked })
-			.from(devices)
-			.where(eq(devices.userId, account.userId)),
+		loadDevicesWithAccounts(account.userId),
 		db
 			.select({ at: limitChangePoints.at, pct: limitChangePoints.pct, window: limitChangePoints.window })
 			.from(limitChangePoints)
@@ -1678,7 +1727,7 @@ export async function freezeClosedWindows(
 		refreshPrices(),
 	])
 	const slices = slottedGroups(
-		deviceRows.filter(d => inAccount(view, d.claudeAccountId)),
+		deviceRows.filter(d => deviceInAccount(view, d)),
 		groupRows,
 	)
 	const watchOnly = new Set(groupRows.filter(g => g.watchOnly).map(g => g.id))
@@ -1870,10 +1919,7 @@ export async function getWindowHistories(userId: string, views: AccountView[], n
 	await refreshPrices()
 	const [groupRows, deviceRows, aggregates] = await Promise.all([
 		loadSplitGroups(userId),
-		db
-			.select({ claudeAccountId: devices.claudeAccountId, groupId: devices.groupId, revoked: devices.revoked })
-			.from(devices)
-			.where(eq(devices.userId, userId)),
+		loadDevicesWithAccounts(userId),
 		loadWindowAggregates(
 			userId,
 			views.flatMap((view, i) => [
@@ -1884,7 +1930,7 @@ export async function getWindowHistories(userId: string, views: AccountView[], n
 	])
 	return views.map((view, i) => {
 		const slotted = slottedGroups(
-			deviceRows.filter(d => inAccount(view, d.claudeAccountId)),
+			deviceRows.filter(d => deviceInAccount(view, d)),
 			groupRows,
 		)
 		const groupOf = (id: string | null) => {

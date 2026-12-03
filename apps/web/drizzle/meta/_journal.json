@@ -288,6 +288,13 @@
       "when": 1795522468104,
       "tag": "0040_console_spend",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796312854276,
+      "tag": "0041_device_account",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	buildPastWindows,
+	deviceInAccount,
 	enforceGroup,
 	frozenSplit,
 	groupBlock,
@@ -12,6 +13,7 @@ import {
 	splitByShare,
 	windowExpired,
 	windowStartOf,
+	withAccountIds,
 } from './data'
 import type { WindowAggRow } from './data'
 import type { BucketWeights, Calibration, UsageRecord } from './usage'
@@ -649,6 +651,34 @@ describe(slottedGroups, () => {
 				['b', 1 / 4],
 			]),
 		)
+	})
+})
+
+describe(withAccountIds, () => {
+	const at = (min: number) => new Date(START.getTime() + min * 60_000)
+
+	it('puts a device on every account of its latest round, not only the bound one', () => {
+		const [laptop] = withAccountIds(
+			[{ claudeAccountId: 'cc', id: 'laptop' }],
+			[
+				{ claudeAccountId: 'cc', deviceId: 'laptop', seenAt: at(60) },
+				{ claudeAccountId: 'pi', deviceId: 'laptop', seenAt: at(60) },
+				{ claudeAccountId: 'old', deviceId: 'laptop', seenAt: at(30) },
+			],
+		)
+		expect(laptop.accountIds).toStrictEqual(['cc', 'pi'])
+	})
+
+	it('keeps an unreported device on its bound account, including the unidentified bucket', () => {
+		const rows = withAccountIds(
+			[
+				{ claudeAccountId: null, id: 'fresh' },
+				{ claudeAccountId: 'cc', id: 'quiet' },
+			],
+			[{ claudeAccountId: 'pi', deviceId: 'other', seenAt: at(0) }],
+		)
+		expect(rows.map(r => r.accountIds)).toStrictEqual([[null], ['cc']])
+		expect(deviceInAccount({ absorbsUnstamped: true, account: { id: 'cc' } }, rows[0])).toBeTruthy()
 	})
 })
 
