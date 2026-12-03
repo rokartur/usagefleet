@@ -1,19 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
 import { blockMessage, runGuard } from './guard.js'
 
+const { loadConfig } = vi.hoisted(() => ({ loadConfig: vi.fn() }))
+
 vi.mock(import('./config.js'), () => ({
-	ENDPOINT: 'http://127.0.0.1:9',
-	loadConfig: () => {
-		throw new Error('USAGEFLEET_TOKEN is not set')
-	},
-	tokenFor: () => '',
+	limitsUrl: (extId: string | null | undefined) => `http://127.0.0.1:9/api/v1/limits?account=${extId}`,
+	loadConfig,
+	tokenFor: (_cfg: unknown, extId: string | null | undefined) => `token-${extId}`,
 }))
 
 describe(runGuard, () => {
 	it('blocks when the hook runs without a device token', async () => {
+		loadConfig.mockImplementation(() => {
+			throw new Error('USAGEFLEET_TOKEN is not set')
+		})
 		const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
 		await expect(runGuard()).resolves.toBe(2)
 		expect(stderr).toHaveBeenCalledWith(expect.stringContaining('usagefleet login'))
+		stderr.mockRestore()
+	})
+
+	it("asks about the account pi is signed into, with that account's token", async () => {
+		loadConfig.mockReturnValue({ logins: { pi: 'pi-account' } })
+		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ blocked: true }))
+		const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+		await expect(runGuard('pi')).resolves.toBe(2)
+		expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9/api/v1/limits?account=pi-account', {
+			headers: { 'x-api-key': 'token-pi-account' },
+			signal: expect.any(AbortSignal),
+		})
+		fetch.mockRestore()
 		stderr.mockRestore()
 	})
 })

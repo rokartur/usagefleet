@@ -450,7 +450,10 @@ async function main(): Promise<void> {
 			if (config) {
 				process.env.USAGEFLEET_CONFIG = config
 			}
-			process.exitCode = await runGuard()
+			const harness = flag('harness')
+			process.exitCode = await runGuard(
+				harness === 'pi' || harness === 'jcode' || harness === 'pj' ? harness : 'claude',
+			)
 			return
 		}
 		case 'update': {

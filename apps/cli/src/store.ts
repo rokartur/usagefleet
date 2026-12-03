@@ -60,6 +60,7 @@ function normalize(raw: Partial<Store>): Store {
 		jcodeDir: raw.jcodeDir,
 		limits: raw.limits,
 		limitsInterval: raw.limitsInterval,
+		logins: raw.logins,
 		notifications: raw.notifications,
 		notify: {
 			fiveHour: { ...freshWindow(), ...raw.notify?.fiveHour },

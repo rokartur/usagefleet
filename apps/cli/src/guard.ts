@@ -1,6 +1,6 @@
 import { detectClaudeAccount } from './claude-account.js'
-import { ENDPOINT, loadConfig, tokenFor } from './config.js'
-import type { Config } from './types.js'
+import { limitsUrl, loadConfig, tokenFor } from './config.js'
+import type { Config, Harness } from './types.js'
 
 /** Hooks run on the interactive path — a slow/hung server must not stall a
  *  prompt for long. On timeout we fail open (see {@link runGuard}). */
@@ -43,12 +43,13 @@ export function blockMessage(view: GuardView): string | null {
 }
 
 /**
- * Exit code for `usagefleet guard`, the Claude Code `UserPromptSubmit` hook:
- * 2 refuses the prompt (stderr is shown to the user), 0 lets it through.
- * Prints nothing on stdout — on this hook stdout is injected into the model's
- * context.
+ * Exit code for `usagefleet guard`, the Claude Code `UserPromptSubmit` hook, pi's
+ * `input` extension and jcode's `pre_tool` gate: 2 refuses (stderr is shown),
+ * 0 lets it through. Prints nothing on stdout: Claude Code injects a hook's stdout
+ * into the model's context. `harness` picks the account asked about, since pi or
+ * jcode can run on another subscription than Claude Code on the same machine.
  */
-export async function runGuard(): Promise<number> {
+export async function runGuard(harness: Harness = 'claude'): Promise<number> {
 	let cfg: Config
 	try {
 		cfg = loadConfig()
@@ -60,10 +61,11 @@ export async function runGuard(): Promise<number> {
 		return 2
 	}
 
+	const extId = harness === 'claude' ? detectClaudeAccount()?.extId : cfg.logins[harness]
 	let view: GuardView | null
 	try {
-		const res = await fetch(`${ENDPOINT}/api/v1/limits`, {
-			headers: { 'x-api-key': tokenFor(cfg, detectClaudeAccount()?.extId) },
+		const res = await fetch(limitsUrl(extId), {
+			headers: { 'x-api-key': tokenFor(cfg, extId) },
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		})
 		if (!res.ok) {

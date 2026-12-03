@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { installAgentPlugin, uninstallAgentPlugin } from './agent-plugin.js'
 import { ENDPOINT, loadConfig } from './config.js'
 import { installPromptHook, uninstallPromptHook } from './hook.js'
+import { installJcodeGuards, uninstallJcodeGuards } from './jcode-hook.js'
 import { installPiGuard, uninstallPiGuard } from './pi-hook.js'
 import { readStore, storePath, updateStore } from './store.js'
 import type { Config } from './types.js'
@@ -137,14 +139,17 @@ function programArgs(): string[] {
 	return [stableNodePath(process.execPath), '--max-semi-space-size=1', script as string, 'watch']
 }
 
-/** Write the Claude Code hook and the pi extension, or restore whichever went
- *  missing: `login` calls it once and every `watch` tick again, so a removed
- *  guard is back within one interval. Same binary, different entry point: the
- *  service watches, the hooks run the unadvertised `guard` command. */
+/** Write the Claude Code hook, the pi extension, the jcode and pj gates and the
+ *  agent CLI plugin, or restore whichever went missing: `login` calls it once and
+ *  every `watch` tick again, so a removed guard is back within one interval. Same
+ *  binary, different entry point: the service watches, the hooks run the
+ *  unadvertised `guard` command. */
 export function installGuards(): void {
 	const guardProg = [...programArgs().slice(0, -1), 'guard']
 	installPromptHook(guardProg)
-	installPiGuard(guardProg)
+	installPiGuard([...guardProg, '--harness', 'pi'])
+	installJcodeGuards(guardProg)
+	installAgentPlugin()
 }
 
 function macPlistPath(): string {
@@ -617,6 +622,8 @@ function removeStableBin(): void {
 export function uninstall(): void {
 	uninstallPromptHook()
 	uninstallPiGuard()
+	uninstallJcodeGuards()
+	uninstallAgentPlugin()
 	if (process.platform === 'darwin') {
 		const path = macPlistPath()
 		try {
