@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { foldEvents, recordTotal } from './fold'
-import { modelBreakdown, modelLabel } from './models'
+import { countsAgainstLimit, modelBreakdown, modelLabel } from './models'
 import { costForTokens, costUsd, priceFor } from './pricing'
 import type { TokenTotals, UsageRecord } from './types'
 import { pastWindowStarts, weekWindowStart, windowSpans } from './window'
@@ -72,6 +72,16 @@ const m2 = rec({
 	uuid: 'u2',
 })
 const NOW = new Date('2026-06-18T12:30:00Z')
+
+describe(countsAgainstLimit, () => {
+	it('meters Mythos against the Fable cap', () => {
+		expect(countsAgainstLimit('claude-mythos-5-2', 'fable')).toBeTruthy()
+		expect(countsAgainstLimit('claude-fable-5-2', 'fable')).toBeTruthy()
+		expect(countsAgainstLimit('claude-opus-5-5', 'fable')).toBeFalsy()
+		expect(countsAgainstLimit('claude-mythos-5-2', 'opus')).toBeFalsy()
+		expect(countsAgainstLimit(null, 'fable')).toBeFalsy()
+	})
+})
 
 describe('fold', () => {
 	it('keeps only the largest segment per (messageId, requestId)', () => {

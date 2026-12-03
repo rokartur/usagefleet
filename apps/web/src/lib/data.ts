@@ -21,6 +21,7 @@ import {
 	costBuckets,
 	costForTokens,
 	costUsd,
+	countsAgainstLimit,
 	EMPTY_TOTALS,
 	filterByWindow,
 	EARLY_RESET_DROP_PCT,
@@ -995,8 +996,7 @@ async function loadLiveDashboard(
 	// attribution (and per-group budget scaling) as the session/weekly limits
 	// above, falling back to plain cost share until a family has points.
 	const modelLimits: LiveModelLimit[] = modelWindows.map(({ entry, start, resetsAt }) => {
-		const family = entry.model.toLowerCase()
-		const isFamilyEvent = (event: UsageRecord) => (event.model ?? '').toLowerCase().includes(family)
+		const isFamilyEvent = (event: UsageRecord) => countsAgainstLimit(event.model, entry.model)
 		const familyEvents = events.filter(isFamilyEvent)
 		const split = splitByShare(
 			familyEvents,

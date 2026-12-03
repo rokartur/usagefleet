@@ -33,6 +33,14 @@ export function modelLabel(model: string | null | undefined): string {
 	return `${family} ${minor ? `${major}.${minor}` : major}`
 }
 
+/** Whether an event's model counts against a per-model limit keyed by family ("fable"). */
+export function countsAgainstLimit(model: string | null | undefined, limitModel: string) {
+	const m = (model ?? '').toLowerCase()
+	const family = limitModel.toLowerCase()
+	// Anthropic meters Mythos against the Fable weekly cap: Fable climbed 12 -> 38% on Mythos-only usage.
+	return m.includes(family) || (family === 'fable' && m.includes('mythos'))
+}
+
 /** Per-model token totals for a group/window. */
 export interface ModelUsage {
 	/** Raw model id (or "unknown" when the event carried no model). */
