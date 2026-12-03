@@ -144,10 +144,22 @@ removes it:
 }
 ```
 
-If the pi coding agent is on the machine (`~/.pi/agent` exists), `login` also
-writes a pi extension — `~/.pi/agent/extensions/usagefleet-guard.ts` — that runs
-the same guard before every pi prompt. Same lifecycle: restored by the running
-collector, removed by `uninstall`.
+The other harnesses on the machine get the same guard, each only when its home
+already exists, with the same lifecycle (restored by the running collector, removed
+by `uninstall`):
+
+- **pi** (`~/.pi/agent`): an extension, `~/.pi/agent/extensions/usagefleet-guard.ts`,
+  runs `usagefleet guard --harness pi` before every prompt.
+- **jcode and pj** (`~/.jcode`, `~/.pj`): they have no prompt hook, so
+  `usagefleet guard --harness jcode` goes into `pre_tool` under `[hooks]` in their
+  `config.toml`. Over budget the model can still answer in text, but every tool
+  call is refused. Your own `pre_tool` commands stay.
+- **agent** (`~/.agents`): `agent plugin install usagefleet`, the bundled plugin,
+  which asks the server about each session's account. A `disabled_plugins` entry
+  for it is dropped.
+
+Each harness asks about the Claude account it runs on, not Claude Code's: the
+collector notes which account pi, jcode and pj are signed into every limits cycle.
 
 If `USAGEFLEET_CONFIG` was set when you logged in, the installed hook carries
 it (`usagefleet guard --config <path>`). That is what binds the hook to the right store, and so to the right
@@ -158,9 +170,10 @@ blocks every prompt until you run `usagefleet login` again, so removing the toke
 does not switch the guard off.
 
 `guard` **fails open** everywhere else — server down, timeout (5s),
-old server, 429 — because a tracker problem must never stop you working. Only
-whole prompts are blocked, never tool calls mid-turn, so the current turn always
-finishes.
+old server, 429 — because a tracker problem must never stop you working. In
+Claude Code, pi and agent only whole prompts are blocked, never tool calls
+mid-turn, so the current turn always finishes. Claude Desktop has no hook, so it
+is never blocked.
 
 ## Configuration
 

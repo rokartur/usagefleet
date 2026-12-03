@@ -39,6 +39,7 @@ export function loadConfig(): Config {
 		batchSize,
 		desktopDir: resolveOptionalDir(process.env.USAGEFLEET_DESKTOP, file.desktopDir, defaultDesktopSessionsDir()),
 		jcodeDir: resolveOptionalDir(process.env.USAGEFLEET_JCODE, file.jcodeDir, defaultJcodeSessionsDir()),
+		logins: file.logins ?? {},
 		piDirs: resolvePiDirs(process.env.USAGEFLEET_PI, file.piDir),
 		pjDir: resolveOptionalDir(process.env.USAGEFLEET_PJ, file.pjDir, defaultPjSessionsDir()),
 		projectsDir: process.env.USAGEFLEET_PROJECTS || file.projectsDir || defaultProjectsDir(),
@@ -52,6 +53,12 @@ export function loadConfig(): Config {
  *  switches Claude accounts files one account's usage in the other's fleet. */
 export function tokenFor(cfg: Pick<Config, 'token' | 'accountTokens'>, extId: string | null | undefined): string {
 	return (extId && cfg.accountTokens[extId]) || cfg.token
+}
+
+/** GET /api/v1/limits about `extId`'s budget, the account the asking harness runs on.
+ *  Without one the server reads the account the device last reported. */
+export function limitsUrl(extId: string | null | undefined): string {
+	return `${ENDPOINT}/api/v1/limits${extId ? `?account=${encodeURIComponent(extId)}` : ''}`
 }
 
 /** env → file → nothing, for the numeric knobs (intervals, batch): an env

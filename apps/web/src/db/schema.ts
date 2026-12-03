@@ -160,6 +160,24 @@ export const devices = pgTable(
 	],
 )
 
+// Every Anthropic account a device reports limits for: Claude Code's login and
+// the ones pi, jcode or the agent CLI on the same machine sign into. The device
+// holds its group's slot on each account it reported in its latest round
+// (deviceAccountIds in lib/data.ts), where `devices.claude_account_id` names one.
+export const deviceAccounts = pgTable(
+	'device_account',
+	{
+		deviceId: text('device_id')
+			.notNull()
+			.references(() => devices.id, { onDelete: 'cascade' }),
+		claudeAccountId: text('claude_account_id')
+			.notNull()
+			.references(() => claudeAccounts.id, { onDelete: 'cascade' }),
+		seenAt: timestamp('seen_at', { withTimezone: true }).notNull(),
+	},
+	t => [primaryKey({ columns: [t.deviceId, t.claudeAccountId] })],
+)
+
 // One raw JSONL assistant-message segment, deduped server-side on `uuid`.
 // Aggregation folds rows by (messageId, requestId) — see lib/usage/fold.ts.
 export const usageEvents = pgTable(

@@ -82,9 +82,10 @@ Everything below happens per account. Each usage row carries the account that
 metered it (`usage_event.claude_account_id`: the accountUuid the collector read
 from `~/.claude.json` when it sent the batch, else the device's account at
 ingest), so a machine that switches Claude accounts leaves its history where it
-was billed. The device's *current* account (`devices.claude_account_id`, stamped
-from its limits posts) only decides where its group takes a budget slice and
-which headline its guard reads. Devices that never report a login fold into the
+was billed. The device's *current* accounts (every account its latest round of
+limits posts named, `device_account` via `withAccountIds`, plus
+`devices.claude_account_id`) only decide where its group takes a budget slice; its
+guard reads the account the asking harness names. Devices that never report a login fold into the
 unidentified bucket, or into the only account there is.
 
 Groups follow the same rule. Each row carries the group its device was in when

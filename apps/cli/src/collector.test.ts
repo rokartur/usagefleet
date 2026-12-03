@@ -378,6 +378,7 @@ describe('reportLimitsOnce account check', () => {
 			['acc-otter', 6, 60],
 			['acc-fox', 48, 69],
 		])
+		expect((JSON.parse(readFileSync(cfg.storePath, 'utf-8')) as Store).logins).toStrictEqual({ pj: 'acc-fox' })
 	})
 
 	// 2026-10-18: the agent ran on rokartur while Claude Code's login stayed on claudescom,
@@ -501,6 +502,7 @@ describe('reportLimitsOnce account check', () => {
 			['acc-otter', 6, 60],
 			['acc-fox', 48, 69],
 		])
+		expect((JSON.parse(readFileSync(cfg.storePath, 'utf-8')) as Store).logins).toStrictEqual({ pi: 'acc-fox' })
 	})
 
 	// 2026-10-28: a Mac Studio running only the agent warned every cycle about a long-dead Claude Code login.

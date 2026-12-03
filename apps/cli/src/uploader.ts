@@ -1,5 +1,5 @@
 import type { LimitsReport } from './claude-limits.js'
-import { ENDPOINT, tokenFor } from './config.js'
+import { ENDPOINT, limitsUrl, tokenFor } from './config.js'
 import { parseNotifyMode } from './notifier.js'
 import type { BatchPayload, Config, NotifyMode } from './types.js'
 
@@ -147,7 +147,7 @@ export interface GroupLimits {
 /** Null when the server cannot answer (offline, rejected, older than this field). */
 export async function fetchGroupLimits(cfg: Config, accountExtId?: string): Promise<GroupLimits | null> {
 	try {
-		const res = await fetch(`${ENDPOINT}/api/v1/limits`, {
+		const res = await fetch(limitsUrl(accountExtId), {
 			headers: { 'x-api-key': tokenFor(cfg, accountExtId) },
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})

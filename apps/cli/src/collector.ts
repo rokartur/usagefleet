@@ -23,7 +23,7 @@ import type { DirCache } from './scanner.js'
 import { readStore, updateStore } from './store.js'
 import { tailFile } from './tailer.js'
 import type { AccountSegment } from './tailer.js'
-import type { Config, FileState, JcodeSessionState, UsageRecord, UsageSource } from './types.js'
+import type { Config, FileState, Harness, JcodeSessionState, Logins, UsageRecord, UsageSource } from './types.js'
 import type { Log } from './ui.js'
 import { tilde } from './ui.js'
 import { fetchGroupLimits, postLimits, uploadBatch } from './uploader.js'
@@ -418,6 +418,15 @@ export async function reportLimitsOnce(
 	},
 ): Promise<LimitsReport | null> {
 	const others = await otherLogins(cfg)
+	const logins: Logins = {}
+	for (const { account, harness } of others) {
+		if (harness) {
+			logins[harness] = account.extId
+		}
+	}
+	updateStore(cfg.storePath, store => {
+		store.logins = logins
+	})
 	const report = await reportClaudeCodeLimits(cfg, others.length > 0, log)
 	await reportOtherLogins(cfg, others, report?.account?.extId, log)
 	return report
@@ -456,6 +465,8 @@ async function reportOtherLogins(
 
 interface OtherLogin {
 	account: ClaudeAccount
+	/** Whose prompt guard asks about this account; none for the agent CLI, whose plugin knows its own. */
+	harness?: Exclude<Harness, 'claude'>
 	label: string
 	token: string
 }
@@ -463,21 +474,24 @@ interface OtherLogin {
 // Never refreshed here: rotating a refresh token would sign jcode, pj, pi or the agent out.
 async function otherLogins(cfg: Config): Promise<OtherLogin[]> {
 	const logins: OtherLogin[] = []
-	for (const sessionsDir of [cfg.jcodeDir, cfg.pjDir]) {
+	for (const [harness, sessionsDir] of [
+		['jcode', cfg.jcodeDir],
+		['pj', cfg.pjDir],
+	] as const) {
 		if (!sessionsDir) {
 			continue
 		}
 		const token = activeJcodeToken(join(dirname(sessionsDir), 'auth.json'))
 		const account = token ? await tokenAccount(token) : null
 		if (token && account) {
-			logins.push({ account, label: tilde(dirname(sessionsDir)), token })
+			logins.push({ account, harness, label: tilde(dirname(sessionsDir)), token })
 		}
 	}
 	for (const piDir of new Set(cfg.piDirs.map(dir => dirname(dir)))) {
 		const token = piClaudeToken(join(piDir, 'auth.json'))
 		const account = token ? await tokenAccount(token) : null
 		if (token && account) {
-			logins.push({ account, label: tilde(piDir), token })
+			logins.push({ account, harness: 'pi', label: tilde(piDir), token })
 		}
 	}
 	if (cfg.agentDir) {

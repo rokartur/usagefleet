@@ -141,9 +141,19 @@ export interface Store {
 	/** Seconds between update checks (USAGEFLEET_UPDATE_INTERVAL). */
 	updateInterval?: number
 	limits?: LimitsMark
+	/** The Claude account each other harness on this machine is signed into, by
+	 *  accountUuid, so `guard --harness pi` asks about the account pi runs on.
+	 *  Written by `reportLimitsOnce` every limits cycle. */
+	logins?: Logins
 	state: StateFile
 	notify: NotifyState
 }
+
+/** The harnesses whose prompt guard is `usagefleet guard` itself. The agent CLI runs
+ *  its own plugin, which knows each session's account. */
+export type Harness = 'claude' | 'pi' | 'jcode' | 'pj'
+
+export type Logins = Partial<Record<Exclude<Harness, 'claude'>, string>>
 
 export interface Config {
 	/** Used for any Claude account without a token of its own in `accountTokens`. */
@@ -163,4 +173,5 @@ export interface Config {
 	/** The agent CLI's flat sessions dir (`<id>.jsonl`), or null to disable. */
 	agentDir: string | null
 	batchSize: number
+	logins: Logins
 }

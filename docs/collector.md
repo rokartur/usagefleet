@@ -208,12 +208,28 @@ interval; each install skips the write when nothing changed. It asks
 lets it through. Nothing is printed on stdout — on this hook stdout is injected
 into the model's context.
 
-The same guard covers the pi coding agent: `pi-hook.ts` generates a
-self-contained pi extension into `~/.pi/agent/extensions/usagefleet-guard.ts`
-(only when that agent dir already exists) whose `input` handler runs the same
-baked `usagefleet guard` command and refuses the prompt on exit 2. Same
-lifecycle as the Claude hook: written by `login`, restored by every `watch`
-tick, removed by `uninstall`.
+The same guard covers every other harness the collector counts, each only when
+its home already exists, with the Claude hook's lifecycle (written by `login`,
+restored by every `watch` tick, removed by `uninstall`):
+
+- pi: `pi-hook.ts` generates a self-contained extension into
+  `~/.pi/agent/extensions/usagefleet-guard.ts` whose `input` handler runs the baked
+  `usagefleet guard --harness pi` and refuses the prompt on exit 2.
+- jcode and pj: no prompt hook exists, so `jcode-hook.ts` adds
+  `usagefleet guard --harness jcode` to `pre_tool` under `[hooks]` in
+  `config.toml`, editing only that key's text. Exit 2 refuses each tool call, so
+  over budget the model can answer but not act. A shape it cannot edit without a
+  TOML parser (dotted `hooks.pre_tool`, multi-line strings) is reported, not touched.
+- agent: `agent-plugin.ts` runs `agent plugin install usagefleet` when the plugin
+  is missing and drops it from `disabled_plugins`. The plugin is the guard there
+  and names each session's account itself.
+
+`--harness` picks the account asked about: Claude Code's from `~/.claude.json`,
+else the one `reportLimitsOnce` last saw that harness signed into (`logins` in the
+store, refreshed every limits cycle). It goes out as `?account=<uuid>` with that
+account's token, because one machine can run pi on another subscription than
+Claude Code. A harness whose login is unknown asks without it and gets the
+device's last reported account.
 
 It **fails open** by design: offline, timed out (5s), non-OK
 response, junk JSON, or a server too old to send the fields all return 0. Only an
@@ -267,7 +283,8 @@ reports (`stableNodePath`): `brew upgrade` deletes the old keg, the running
 collector survives on its open file, and the first time it stops launchd can
 never spawn it again (`EX_CONFIG`) — the machine then drops off the fleet with
 no error anywhere but `launchctl print`. `uninstall` removes the
-agent/unit/task, the guard hook and the pi guard extension.
+agent/unit/task, the guard hook, the pi guard extension, the jcode and pj
+`pre_tool` entries and the agent plugin.
 
 Linux without systemd as init (`/run/systemd/system` missing: Docker, WSL
 without it) gets no unit: `login` prints the `watch` command to run instead,

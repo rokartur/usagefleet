@@ -25,7 +25,8 @@ decides *whose* usage filled it.
 
 Everything downstream of the limits leg is per Anthropic account: a fleet split
 over two Claude subscriptions gets two independent budgets, and each device
-counts against whichever one it is signed into.
+counts against every one it reports: Claude Code's login plus the ones pi, jcode
+or agent on the same machine sign into.
 
 ## Web app (`apps/web`)
 
@@ -75,6 +76,9 @@ Data access is layered so pages stay thin:
 - `devices` — one collector install. `token_hash` (SHA-256, unique) + a display
   prefix, `revoked`, `last_seen_at`, `collector_version`, optional `group_id`,
   and `claude_account_id` (stamped from its limits posts, null until the first).
+- `device_account` — every account a device posted limits for, with `seen_at`.
+  The device holds its group's slot on each account of its latest round
+  (`withAccountIds`), plus its `claude_account_id`.
 - `claude_account` — one Anthropic subscription the fleet draws on, keyed
   `(user_id, ext_id)` with `ext_id` = the `oauthAccount.accountUuid` the
   collector reads locally. `ext_id IS NULL` is the bucket for devices whose
@@ -166,10 +170,12 @@ handlers, and on the `402` path so a parked device still shows as alive.
 - `POST /api/v1/limits` — the parsed limits reading (oauth/usage for
   subscriptions, rate-limit headers for API keys), plus the optional
   `account` the collector read from `~/.claude.json`. Upserts `claude_account`,
-  stamps the device with it, upserts the peak into `limit_sample`, and — unless
+  stamps the device with it (and its `device_account` row), upserts the peak into `limit_sample`, and — unless
   the account is the unidentified `ext_id = NULL` bucket — appends a
   `limit_change_point` per window whose pct rose.
-- `GET /api/v1/limits` — what `usagefleet guard` asks before a prompt. Returns
+- `GET /api/v1/limits` — what `usagefleet guard` asks before a prompt.
+  `?account=<ext_id>` names the account the asking harness runs on (owner-scoped);
+  without it the device's `claude_account_id` is read. Returns
   `{ group, sessionPct, weeklyPct, blocked, blockedWindow, blockedModel,
   blockedPct, blockedUntil, reportedAt }`; the guard reads `blocked` to decide
   and the `blocked*` fields to word the refusal. `blocked` is true only when the

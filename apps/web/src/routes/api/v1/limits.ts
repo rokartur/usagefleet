@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type } from 'arktype'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { claudeAccounts, devices, groups, userSettings } from '@/db/schema'
+import { claudeAccounts, deviceAccounts, devices, groups, userSettings } from '@/db/schema'
 import { deviceWithinPlan, overPlanLimit } from '@/lib/billing'
 import {
 	dashboardForDevice,
@@ -82,9 +82,12 @@ async function GET(req: Request) {
 		return overPlanLimit(device.id)
 	}
 
-	// Owner-scoped so a stray cross-tenant groupId can never read another
+	// The harness asking (Claude Code, pi, jcode, the agent CLI) names the account its
+	// prompt runs on; one machine can run them on different accounts.
+	const askedExtId = new URL(req.url).searchParams.get('account')
+	// Owner-scoped so a stray cross-tenant groupId or account can never read another
 	// account's switches.
-	const [dashboards, group, settings] = await Promise.all([
+	const [dashboards, group, settings, asked] = await Promise.all([
 		getLiveDashboards(device.userId),
 		device.groupId
 			? db
@@ -104,9 +107,18 @@ async function GET(req: Request) {
 			.where(eq(userSettings.userId, device.userId))
 			.limit(1)
 			.then(r => r[0]),
+		askedExtId
+			? db
+					.select({ id: claudeAccounts.id })
+					.from(claudeAccounts)
+					.where(and(eq(claudeAccounts.userId, device.userId), eq(claudeAccounts.extId, askedExtId)))
+					.limit(1)
+					.then(r => r[0])
+			: undefined,
 	])
-	// A device is measured against the subscription it is signed into.
-	const dash = dashboardForDevice(dashboards, device.claudeAccountId)
+	// A prompt is measured against the subscription it runs on: the one the harness
+	// named, else the one the device last reported.
+	const dash = dashboardForDevice(dashboards, asked?.id ?? device.claudeAccountId)
 	const usage = dash.groups.find(g => g.groupId === device.groupId)
 	const sessionPct = usage?.sessionBudgetPct ?? 0
 	const weeklyPct = usage?.weeklyBudgetPct ?? 0
@@ -264,6 +276,13 @@ async function POST(req: Request) {
 		// Touch the device so the Devices list shows an accurate last-seen time, and
 		// bind it to the account whose usage it is now producing.
 		db.update(devices).set({ claudeAccountId: account.id, lastSeenAt: now }).where(eq(devices.id, device.id)),
+		db
+			.insert(deviceAccounts)
+			.values({ claudeAccountId: account.id, deviceId: device.id, seenAt: now })
+			.onConflictDoUpdate({
+				set: { seenAt: now },
+				target: [deviceAccounts.deviceId, deviceAccounts.claudeAccountId],
+			}),
 	])
 
 	// Refit this account's limit weights if a day has passed — deliberately not
