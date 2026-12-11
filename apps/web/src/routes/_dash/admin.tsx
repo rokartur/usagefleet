@@ -16,6 +16,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { desc, eq, inArray, sql } from 'drizzle-orm'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
+import type { FormAction } from '@/components/ActionForm'
 import { RelativeTime } from '@/components/RelativeTime'
 import { db } from '@/db'
 import { devices, subscription, user, userSettings } from '@/db/schema'
@@ -45,6 +46,7 @@ const adminData = createServerFn().handler(async () => {
 				enforcedBlocking: userSettings.enforcedBlocking,
 				freeDeviceLimit: userSettings.freeDeviceLimit,
 				id: user.id,
+				poolEnabled: userSettings.poolEnabled,
 				username: user.displayUsername,
 			})
 			.from(user)
@@ -85,6 +87,7 @@ const adminData = createServerFn().handler(async () => {
 			// Null when the account never saved a settings row.
 			enforcedBlocking: a.enforcedBlocking ?? false,
 			plan,
+			poolEnabled: a.poolEnabled ?? false,
 		}
 	})
 })
@@ -111,6 +114,19 @@ const setEnforcedBlocking = createServerFn({ method: 'POST' })
 		await db
 			.update(userSettings)
 			.set({ enforcedBlocking: formData.get('enforcedBlocking') === 'on' })
+			.where(eq(userSettings.userId, userId))
+	})
+
+/** Let one account serve its Claude accounts as a pool; see `userSettings.poolEnabled`. */
+const setPoolEnabled = createServerFn({ method: 'POST' })
+	.inputValidator((formData: FormData) => formData)
+	.handler(async ({ data: formData }) => {
+		await requireAdmin()
+		const userId = String(formData.get('userId'))
+		await ensureSettings(userId)
+		await db
+			.update(userSettings)
+			.set({ poolEnabled: formData.get('poolEnabled') === 'on' })
 			.where(eq(userSettings.userId, userId))
 	})
 
@@ -254,7 +270,28 @@ function AdminPage() {
 						key: 'enforcedBlocking',
 						label: t('enforcedBlocking'),
 						render: (_, a) => (
-							<EnforcedBlockingToggle userId={a.id} email={a.email} enforced={a.enforcedBlocking} />
+							<SettingToggle
+								action={setEnforcedBlocking}
+								name='enforcedBlocking'
+								userId={a.id}
+								email={a.email}
+								on={a.enforcedBlocking}
+								label={t('enforcedBlockingLabel', { email: a.email })}
+							/>
+						),
+					},
+					{
+						key: 'poolEnabled',
+						label: t('pool'),
+						render: (_, a) => (
+							<SettingToggle
+								action={setPoolEnabled}
+								name='poolEnabled'
+								userId={a.id}
+								email={a.email}
+								on={a.poolEnabled}
+								label={t('poolLabel', { email: a.email })}
+							/>
 						),
 					},
 					{
@@ -316,30 +353,44 @@ function AdminPage() {
 	)
 }
 
-/** Saves on change, like the devices page's blocking toggle. */
-function EnforcedBlockingToggle({ userId, email, enforced }: { userId: string; email: string; enforced: boolean }) {
+/** One admin-only switch of an account. Saves on change, like the devices page's blocking toggle. */
+function SettingToggle({
+	action,
+	name,
+	userId,
+	email,
+	on,
+	label,
+}: {
+	action: FormAction
+	name: string
+	userId: string
+	email: string
+	on: boolean
+	label: string
+}) {
 	const t = useTranslations('dash.admin')
 	const form = useRef<HTMLFormElement>(null)
-	const [checked, setChecked] = useState(enforced)
+	const [checked, setChecked] = useState(on)
 
 	// Submit after the state lands in the hidden input.
 	useEffect(() => {
-		if (checked !== enforced) {
+		if (checked !== on) {
 			form.current?.requestSubmit()
 		}
-	}, [checked, enforced])
+	}, [checked, on])
 
 	return (
 		<ActionForm
 			ref={form}
-			action={setEnforcedBlocking}
+			action={action}
 			loadingMessage={t('updating', { email })}
 			successMessage={t('updated', { email })}
 			errorMessage={t('updateFailed', { email })}
 		>
 			<input type='hidden' name='userId' value={userId} />
-			{checked && <input type='hidden' name='enforcedBlocking' value='on' />}
-			<Switch checked={checked} onCheckedChange={setChecked} aria-label={t('enforcedBlockingLabel', { email })} />
+			{checked && <input type='hidden' name={name} value='on' />}
+			<Switch checked={checked} onCheckedChange={setChecked} aria-label={label} />
 		</ActionForm>
 	)
 }

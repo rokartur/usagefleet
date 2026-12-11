@@ -48,6 +48,9 @@ Routing is file-based under `src/routes`:
   `apps/extension` posted to `api/v1/console-spend.ts`: the same endpoint read by the Chrome
   extension with the user's Console cookie, posted with their UsageFleet session cookie.
 - `api/v1/{usage,limits}.ts` — the collector's ingest API (device-token auth).
+- `api/v1/pool/v1/{messages,models}.ts` — the account pool: Anthropic's Messages API over the
+  Claude subscriptions a user connected on `/account` (`lib/pool.ts`, `lib/claude-oauth.ts`,
+  routing math in `lib/usage/pool.ts`). See "Account pool" below.
 - `api/dashboard.ts` — the browser's live poll; returns `toDashboardDTO(...)`.
 - `api/auth/$.ts` — better-auth handler. `index.tsx`, `login.tsx`,
   `reset-password.tsx`, `privacy.tsx`, `terms.tsx`, `robots[.]txt.ts`,
@@ -89,6 +92,8 @@ Data access is layered so pages stay thin:
   is per account and not per user. `calibration` jsonb holds this account's
   fitted token-bucket weights and meter lag when its own history beats list
   prices on held-out data, and null when it does not (see `usage-math.md`).
+  `oauth_sealed` holds the account's Claude OAuth tokens, encrypted with
+  `BETTER_AUTH_SECRET`, once the user connected it to the pool; null otherwise.
 - `usage_event` — one raw JSONL segment. Unique on `(user_id, uuid)`; indexed on
   `(user_id, ts)` and `(device_id, ts)`. Never aggregate without folding.
   `claude_account_id` and `group_id` are stamped at ingest from the batch and the
@@ -101,7 +106,7 @@ Data access is layered so pages stay thin:
   Anthropic's reported reset), admin free-device grant, and the admin-only
   `enforced_blocking` pin (every group blocks on both windows on an equal,
   non-watch-only slice and no device opts out, whatever the owner stored; the
-  stored values return when it lifts). Its `*_pct` /
+  stored values return when it lifts), and the admin-only `pool_enabled`. Its `*_pct` /
   `model_limits` columns are dead as of migration 0017, which moved them to
   `claude_account`.
 - `limit_sample` — peak utilization per `(claude_account, window, window_start)`.
@@ -190,6 +195,29 @@ handlers, and on the `402` path so a parked device still shows as alive.
   `user_settings.enforced_blocking` set from `/admin` skips the device toggle
   and the group switches: both windows block from every device, and the Fleet
   page shows those controls, the weights and watch-only locked.
+
+### Account pool
+
+`POST /api/v1/pool/v1/messages` and `GET /api/v1/pool/v1/models` take Anthropic's own
+request with a device token as `x-api-key`, so a Messages client needs only the base URL
+`<site>/api/v1/pool`. Both answer `403` unless an admin set `user_settings.pool_enabled`.
+
+- The user connects each Claude subscription on `/account` through Claude's OAuth code flow
+  (`lib/claude-oauth.ts`). The server keeps the tokens sealed and refreshes them itself, one
+  refresh at a time per account because Anthropic rotates the refresh token.
+- A request runs on the account its session (`x-session-id`, else the device) last ran on,
+  where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
+  (`poolOrder`). A `429` parks the account until its reset and moves the request to the next;
+  the client sees `429` only when every account refused.
+- The proxy prepends Claude Code's identity block and headers, which a subscription token
+  requires, and passes every other field through.
+- Each reply is booked as a `usage_event` (`uuid` `pool:<message id>`, the serving account,
+  the device's group) and its rate-limit headers are stored like a collector's limits post.
+  The agent's own session lines carry no account for such a request, so the collector skips
+  them and nothing is counted twice.
+- The reply's `anthropic-ratelimit-unified-*` headers describe the whole pool: utilization
+  is the share of all accounts together, `x-usagefleet-pool-accounts` their count
+  (`poolHeaders`).
 
 Status codes carry meaning to the CLI: `401` revoked/unknown token (stop),
 `402` device outside the plan's device limit (park, keep data), `400`

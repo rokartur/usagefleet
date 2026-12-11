@@ -11,28 +11,53 @@ import { useTranslations } from 'use-intl'
 import { DevPlanPanel, PlanSection } from '@/components/billing/PlanSection'
 import { PROVIDERS, ProviderMark } from '@/components/OAuthSignIn'
 import type { ProviderId } from '@/components/OAuthSignIn'
+import { PoolAccounts } from '@/components/PoolAccounts'
+import type { PoolView } from '@/components/PoolAccounts'
 import { ResetPushToggle } from '@/components/ResetPushToggle'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { db } from '@/db'
 import { account } from '@/db/schema'
 import { authClient } from '@/lib/auth-client'
 import { accountPlan } from '@/lib/billing'
-import { listDevices } from '@/lib/data'
+import { ensureSettings, listDevices } from '@/lib/data'
 import { isAdminEmail } from '@/lib/flags'
 import { detectLocale, LOCALE_CURRENCY } from '@/lib/i18n'
 import { isPaidPlan } from '@/lib/plans'
 import type { PaidPlan } from '@/lib/plans'
+import { poolAccounts } from '@/lib/pool'
 import { pushPublicKey, RESET_PUSH_MIN_PCT } from '@/lib/reset-push'
 import { requireUser } from '@/lib/session'
+import { siteUrl } from '@/lib/site'
 import { planPrices } from '@/lib/stripe-prices'
+import { poolUsed } from '@/lib/usage/pool'
+
+/** Null hides the section: the pool is off and holds no account the user could still disconnect. */
+async function poolView(userId: string): Promise<PoolView | null> {
+	const [settings, accounts] = await Promise.all([ensureSettings(userId), poolAccounts(userId)])
+	if (!settings.poolEnabled && accounts.length === 0) {
+		return null
+	}
+	const now = new Date()
+	return {
+		accounts: accounts.map(a => ({
+			id: a.id,
+			name: a.email ?? a.orgName ?? a.id,
+			resetsAt: a.fiveHourResetsAt && a.fiveHourResetsAt > now ? a.fiveHourResetsAt.toISOString() : null,
+			...poolUsed([a], now),
+		})),
+		canAdd: settings.poolEnabled,
+		used: poolUsed(accounts, now),
+	}
+}
 
 const accountData = createServerFn().handler(async () => {
 	const user = await requireUser()
-	const [linked, plan, devices, prices] = await Promise.all([
+	const [linked, plan, devices, prices, pool] = await Promise.all([
 		db.select({ id: account.id, providerId: account.providerId }).from(account).where(eq(account.userId, user.id)),
 		accountPlan(user.id),
 		listDevices(user.id),
 		planPrices(LOCALE_CURRENCY[detectLocale()]),
+		poolView(user.id),
 	])
 	return {
 		email: user.email,
@@ -43,6 +68,8 @@ const accountData = createServerFn().handler(async () => {
 		isAdmin: isAdminEmail(user.email),
 		pushKey: pushPublicKey(),
 		pushMinPct: RESET_PUSH_MIN_PCT,
+		pool,
+		siteUrl: siteUrl(),
 	}
 })
 
@@ -70,7 +97,9 @@ export const Route = createFileRoute('/_dash/account')({
 function AccountPage() {
 	const t = useTranslations('dash.settings')
 	const tBilling = useTranslations('billing')
-	const { email, connected, plan, prices, activeDevices, isAdmin, pushKey, pushMinPct } = Route.useLoaderData()
+	const { email, connected, plan, prices, activeDevices, isAdmin, pushKey, pushMinPct, pool, siteUrl } =
+		Route.useLoaderData()
+	const tPool = useTranslations('dash.pool')
 	const tPush = useTranslations('dash.resetPush')
 	const { plan: preselected, error } = Route.useSearch()
 
@@ -93,6 +122,25 @@ function AccountPage() {
 			{pushKey && (
 				<Section title={tPush('title')} description={tPush('description', { pct: pushMinPct })}>
 					<ResetPushToggle publicKey={pushKey} />
+				</Section>
+			)}
+
+			{pool && (
+				<Section
+					title={tPool('title')}
+					description={
+						<>
+							{tPool('description')}
+							<span className='mt-3 block'>
+								{tPool.rich('agentHint', {
+									url: siteUrl,
+									mark: chunks => <span className='text-foreground'>{chunks}</span>,
+								})}
+							</span>
+						</>
+					}
+				>
+					<PoolAccounts pool={pool} />
 				</Section>
 			)}
 

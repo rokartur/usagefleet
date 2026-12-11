@@ -57,7 +57,7 @@ export const groups = pgTable(
 // subscriptions has two rows, each with its own rate-limit percentages and its
 // own group split: the percentages Anthropic reports are per account, so
 // keeping one set per user let two logged-in machines overwrite each other.
-// Rows are created by the collector's limits post, never by hand.
+// Rows are created by the collector's limits post or by a pool connect (lib/claude-oauth.ts).
 export const claudeAccounts = pgTable(
 	'claude_account',
 	{
@@ -96,6 +96,8 @@ export const claudeAccounts = pgTable(
 		// from oauth/usage's `seven_day_breakdown`. Says what the outside-the-fleet share was.
 		weeklySurfaces: jsonb('weekly_surfaces').$type<{ key: string; label: string; pct: number }[]>(),
 		limitsReportedAt: timestamp('limits_reported_at', { withTimezone: true }),
+		// OAuth tokens of an account in the pool, as JSON sealed with BETTER_AUTH_SECRET. NULL: not in the pool.
+		oauthSealed: text('oauth_sealed'),
 		// Set when the user removes the account from the dashboard (e.g. its subscription ended).
 		// Only hides it while no live device is on it; history stays.
 		hiddenAt: timestamp('hidden_at', { withTimezone: true }),
@@ -272,6 +274,9 @@ export const userSettings = pgTable('user_settings', {
 	// Admin-only: every non-watch-only group blocks on both windows on an equal
 	// slice and no device opts out, whatever is stored (enforceGroup, guardSwitches).
 	enforcedBlocking: boolean('enforced_blocking').notNull().default(false),
+	// Admin-only: this user may connect Claude accounts and serve them to their devices
+	// through POST /api/v1/pool/v1/messages.
+	poolEnabled: boolean('pool_enabled').notNull().default(false),
 	cacheWriteTtl: text('cache_write_ttl').notNull().default('5m'),
 	// Deprecated (manual sessionKey flow, replaced by collector-reported limits).
 	// Kept as nullable no-op columns to avoid a destructive migration.

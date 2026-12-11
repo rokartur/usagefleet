@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import {
+	createUsageReader,
+	headerReading,
+	limitedUntil,
+	messageUsage,
+	poolHeaders,
+	poolLoad,
+	poolOrder,
+	poolUsed,
+	withIdentity,
+} from '@/lib/usage/pool'
+
+const now = new Date('2026-03-10T12:00:00Z')
+const later = new Date('2026-03-10T15:00:00Z')
+const earlier = new Date('2026-03-10T11:00:00Z')
+
+const account = (id: string, fiveHourPct: number | null, sevenDayPct: number | null, fiveHourResetsAt = later) => ({
+	fiveHourPct,
+	fiveHourResetsAt,
+	id,
+	sevenDayPct,
+	sevenDayResetsAt: later,
+})
+
+describe(poolLoad, () => {
+	it('is the fuller window', () => {
+		expect(poolLoad(account('a', 20, 70), now)).toBe(70)
+	})
+
+	it('reads a window past its reset as empty', () => {
+		expect(poolLoad(account('a', 100, 30, earlier), now)).toBe(30)
+	})
+})
+
+describe(poolOrder, () => {
+	const accounts = [account('a', 60, 60), account('b', 10, 20), account('full', 100, 40)]
+
+	it('puts the emptiest account first and leaves a full one out', () => {
+		expect(poolOrder(accounts, undefined, now).map(a => a.id)).toStrictEqual(['b', 'a'])
+	})
+
+	it('keeps a session on its account while that has room', () => {
+		expect(poolOrder(accounts, 'a', now).map(a => a.id)).toStrictEqual(['a', 'b'])
+	})
+
+	it('moves a session off an account that filled up', () => {
+		expect(poolOrder(accounts, 'full', now).map(a => a.id)).toStrictEqual(['b', 'a'])
+	})
+})
+
+describe(poolUsed, () => {
+	it('sums each window over the accounts', () => {
+		expect(poolUsed([account('a', 50, 30), account('b', 30, 10)], now)).toStrictEqual({
+			fiveHourPct: 80,
+			sevenDayPct: 40,
+		})
+	})
+
+	it('skips a window that already reset', () => {
+		expect(poolUsed([account('a', 50, 30, earlier), account('b', 30, 10)], now).fiveHourPct).toBe(30)
+	})
+})
+
+describe(poolHeaders, () => {
+	it('reports the share of the whole pool and the first reset', () => {
+		expect(
+			poolHeaders([account('a', 50, 30), account('b', 30, 10, new Date('2026-03-10T13:00:00Z'))], now),
+		).toStrictEqual({
+			'anthropic-ratelimit-unified-5h-reset': '1773147600',
+			'anthropic-ratelimit-unified-5h-utilization': '0.4',
+			'anthropic-ratelimit-unified-7d-reset': '1773154800',
+			'anthropic-ratelimit-unified-7d-utilization': '0.2',
+			'x-usagefleet-pool-accounts': '2',
+		})
+	})
+
+	it('leaves out a window no account has open', () => {
+		expect(poolHeaders([account('a', null, 30)], now)).toStrictEqual({
+			'anthropic-ratelimit-unified-7d-reset': '1773154800',
+			'anthropic-ratelimit-unified-7d-utilization': '0.3',
+			'x-usagefleet-pool-accounts': '1',
+		})
+	})
+})
+
+describe(headerReading, () => {
+	it('turns the utilization fraction and unix reset into a limits report', () => {
+		const headers = new Headers({
+			'anthropic-ratelimit-unified-5h-reset': '1773154800',
+			'anthropic-ratelimit-unified-5h-utilization': '0.1234',
+			'anthropic-ratelimit-unified-7d-reset': '1773500400',
+			'anthropic-ratelimit-unified-7d-utilization': '1.02',
+		})
+		expect(headerReading(headers)).toStrictEqual({
+			fiveHourPct: 12.3,
+			fiveHourResetsAt: '2026-03-10T15:00:00.000Z',
+			sevenDayPct: 100,
+			sevenDayResetsAt: '2026-03-14T15:00:00.000Z',
+		})
+	})
+
+	it('reports a window the reply did not carry as null', () => {
+		expect(headerReading(new Headers()).fiveHourPct).toBeNull()
+	})
+})
+
+describe(limitedUntil, () => {
+	it('waits for the reset when the subscription is out', () => {
+		const headers = new Headers({
+			'anthropic-ratelimit-unified-reset': '1773154800',
+			'anthropic-ratelimit-unified-status': 'rejected',
+			'retry-after': '5',
+		})
+		expect(limitedUntil(headers, 0)).toBe(1_773_154_800_000)
+	})
+
+	it('waits retry-after on a burst limit, a minute without one', () => {
+		expect(limitedUntil(new Headers({ 'retry-after': '5' }), 1000)).toBe(6000)
+		expect(limitedUntil(new Headers(), 1000)).toBe(61_000)
+	})
+})
+
+describe(withIdentity, () => {
+	it('opens the system prompt with the Claude Code block', () => {
+		const { system } = withIdentity({ model: 'm', system: 'Be brief.' })
+		expect(system.map(block => 'text' in block && block.text)).toStrictEqual([
+			"You are Claude Code, Anthropic's official CLI for Claude.",
+			'Be brief.',
+		])
+		expect(withIdentity({}).system).toHaveLength(1)
+	})
+})
+
+const sse = (events: object[]) => events.map(e => `event: x\ndata: ${JSON.stringify(e)}\n\n`).join('')
+
+describe(createUsageReader, () => {
+	const stream = sse([
+		{
+			message: {
+				id: 'msg_1',
+				model: 'claude-opus-4-7',
+				usage: {
+					cache_creation: { ephemeral_1h_input_tokens: 40, ephemeral_5m_input_tokens: 10 },
+					cache_creation_input_tokens: 50,
+					cache_read_input_tokens: 900,
+					input_tokens: 7,
+					output_tokens: 1,
+					service_tier: 'standard',
+				},
+			},
+			type: 'message_start',
+		},
+		{ delta: { text: 'the "usage" word in a text delta', type: 'text_delta' }, type: 'content_block_delta' },
+		{ delta: { stop_reason: 'end_turn' }, type: 'message_delta', usage: { output_tokens: 321 } },
+	])
+
+	it('reads the input side from message_start and the last output total, across any chunking', () => {
+		const bytes = new TextEncoder().encode(stream)
+		for (const size of [bytes.length, 7]) {
+			const reader = createUsageReader()
+			for (let at = 0; at < bytes.length; at += size) {
+				reader.push(bytes.slice(at, at + size))
+			}
+			expect(reader.result()).toStrictEqual({
+				cacheCreation1hTokens: 40,
+				cacheCreation5mTokens: 10,
+				cacheCreationTokens: 50,
+				cacheReadTokens: 900,
+				inputTokens: 7,
+				messageId: 'msg_1',
+				model: 'claude-opus-4-7',
+				outputTokens: 321,
+				serviceTier: 'standard',
+			})
+		}
+	})
+
+	it('has no result for a reply that never started a message', () => {
+		const reader = createUsageReader()
+		reader.push(new TextEncoder().encode(sse([{ error: { type: 'overloaded_error' }, type: 'error' }])))
+		expect(reader.result()).toBeNull()
+	})
+})
+
+describe(messageUsage, () => {
+	it('reads a reply that was not streamed', () => {
+		expect(messageUsage({ id: 'msg_2', model: 'm', usage: { input_tokens: 3, output_tokens: 4 } })).toMatchObject({
+			inputTokens: 3,
+			messageId: 'msg_2',
+			outputTokens: 4,
+		})
+		expect(messageUsage({ error: {} })).toBeNull()
+	})
+})

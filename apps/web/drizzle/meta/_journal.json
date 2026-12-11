@@ -295,6 +295,13 @@
       "when": 1796312854276,
       "tag": "0041_device_account",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797010598121,
+      "tag": "0042_pool",
+      "breakpoints": true
     }
   ]
 }
