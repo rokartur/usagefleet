@@ -12,8 +12,8 @@ One subscription, many machines. UsageFleet reports Anthropic's **own**
 5-hour and weekly utilization and splits it across the device groups you define,
 so you can see which laptop, desktop or server burned the window.
 
-**[usagefleet.com](https://usagefleet.com)** — sign in with GitHub or Google.
-Free for one device.
+**[usagefleet.com](https://usagefleet.com)** — sign up with an email and a password.
+Free, with no plans and no device limit. Or [run your own server](#self-host).
 
 ## What you get
 
@@ -60,17 +60,35 @@ branch. Never uploaded: prompts, responses, file contents, or your Claude
 credentials — the limits reading is signed locally and only the resulting
 percentages leave the machine.
 
-## Plans
+## Self-host
 
-| Plan | Devices (= max groups) |
-|------|------------------------|
-| Free | 1 |
-| Solo | 2 |
-| Fleet | 8 |
-| Custom | 10–200, priced per device |
+The server is one Docker image and a Postgres database.
 
-Prices and checkout live on [usagefleet.com](https://usagefleet.com). Cancel any
-time; the free plan keeps working.
+```bash
+git clone https://github.com/rokartur/usagefleet && cd usagefleet
+cp .env.example .env   # set POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
+                       # ADMIN_EMAILS and ADMIN_PASSWORD
+docker compose up -d   # pulls ghcr.io/rokartur/usagefleet, migrates at boot
+```
+
+The app listens on `127.0.0.1:3000`; put an HTTPS reverse proxy in front of it
+and set `BETTER_AUTH_URL` to the public origin. Sign in with an `ADMIN_EMAILS`
+address and `ADMIN_PASSWORD`, then change the password on `/account`.
+
+Sign-in is email and password only, and the server sends no mail. Accounts are
+created on `/admin`, where an admin also sets a new password for anyone who
+forgot theirs and an optional device limit per account. `ALLOW_SIGNUP=true`
+opens the sign-up form to visitors.
+
+Point each collector at your server when you pair it (the command on the Fleet
+page already carries the flag):
+
+```bash
+usagefleet login <token> --endpoint https://usage.example.com
+```
+
+There are no plans. An account has no device limit until an admin (`ADMIN_EMAILS`)
+sets one for it in `/admin`.
 
 ## Also in the box
 
@@ -113,13 +131,13 @@ commit the SQL under `apps/web/drizzle/`.
 
 | Path | What |
 |------|------|
-| `apps/web/src/db/` | Drizzle schema (auth, subscription, groups, devices, usage) |
+| `apps/web/src/db/` | Drizzle schema (auth, groups, devices, usage) |
 | `apps/web/src/lib/usage/` | fold, windows, pricing (pure, tested); the group split lives in `lib/data.ts` |
 | `apps/web/src/routes/api/v1/usage.ts` | ingestion endpoint (`x-api-key`, dedup on `uuid`) |
-| `apps/web/src/routes/_dash/` | dashboard, groups, devices, billing, settings, admin |
+| `apps/web/src/routes/_dash/` | dashboard, fleet, account, admin |
 | `apps/cli/` | the `usagefleet` collector |
 
-- [`docs/architecture.md`](docs/architecture.md) — request flow, data model, auth, billing.
+- [`docs/architecture.md`](docs/architecture.md) — request flow, data model, auth, device limits.
 - [`docs/usage-math.md`](docs/usage-math.md) — fold, windows, the group split, pricing.
 - [`docs/collector.md`](docs/collector.md) — CLI internals.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup, style, what to read first.

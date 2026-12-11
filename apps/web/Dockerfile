@@ -2,8 +2,8 @@
 #
 # Build context is the MONOREPO ROOT, not this directory — the workspace
 # install needs the root package.json and bun.lock:
-#   docker build -f apps/web/Dockerfile .
-# (docker-compose.yml already does this.)
+#   NPM_TOKEN=<read:packages token> docker build -f apps/web/Dockerfile --secret id=NPM_TOKEN,env=NPM_TOKEN .
+# (docker-compose.dev.yml and .github/workflows/image.yml do this.)
 
 # ---- deps: workspace install (incl dev) for the build ----
 FROM oven/bun:1-alpine AS deps
@@ -30,7 +30,7 @@ WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
 COPY . .
 # No build-time env needed: vite only bundles the server modules, it never runs
-# them, so the DATABASE_URL / Stripe guards don't fire during the build.
+# them, so the DATABASE_URL guard doesn't fire during the build.
 WORKDIR /repo/apps/web
 RUN bun run build
 # Bundle migrate.ts (+ drizzle migrator + postgres) into one self-contained CJS

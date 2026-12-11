@@ -81,4 +81,4 @@ loaders 1 s; jobs 1 s.
 | job sendDueResetPushes | sweep | `lib/reset-push.ts` |
 
 In-process caches (`createPromiseCache`) are bypassed so every run reaches Postgres. Excluded:
-admin panel and account pages (flat queries over tiny tables), auth (better-auth), billing webhooks.
+admin panel and account pages (flat queries over tiny tables), auth (better-auth).

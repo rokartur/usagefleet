@@ -1,6 +1,7 @@
 # UsageFleet — agent guide
 
-Hosted tracker for one Claude subscription used on many desktops. A CLI
+Tracker for one Claude subscription used on many desktops: free, hosted at
+usagefleet.com and self-hostable from one Docker image. A CLI
 collector tails local Claude JSONL logs and reports both raw token usage and
 Anthropic's own rate-limit utilization; the web app splits those official
 percentages across device groups.
@@ -11,8 +12,8 @@ Two workspaces, one lockfile: `apps/web` (TanStack Start + better-auth + Drizzle
 ## Read next
 
 - [`docs/architecture.md`](docs/architecture.md) — request flow, data model, auth,
-  entitlement, where each subsystem lives. Read before touching routes, schema,
-  billing or the ingest API.
+  device limits, where each subsystem lives. Read before touching routes, schema
+  or the ingest API.
 - [`docs/usage-math.md`](docs/usage-math.md) — fold, windows, the cost-weighted
   group split, pricing. Read before touching anything that produces a number on
   the dashboard.
@@ -72,25 +73,32 @@ Break one of these and the product silently reports wrong numbers or leaks acces
   watch-only group, or one whose devices all left that account, holds no slice
   and reads its plain account share. Watch-only usage comes off the top: slices
   are of the `100 - watch%` left in that window.
-- **The collector reports to one server and cannot be redirected.** `ENDPOINT` in
-  `apps/cli/src/config.ts` is a constant; there is no flag, env var or stored
-  field. `login` exits non-zero on `--endpoint` rather than ignoring it, because
-  a silent fallback would ship a self-hoster's usage to the hosted service.
+- **Only `login` chooses the server the collector reports to.** `endpoint()` in
+  `apps/cli/src/config.ts` is the origin `login --endpoint <url>` stored, else
+  usagefleet.com. No env var and no other command can change it: the request
+  carries a device token and a log of what the machine works on. The web app
+  prints the flag in its install command on every origin but the hosted one
+  (`lib/install-command.ts`), or a self-hoster's token would go to the hosted service.
 - **Device tokens are stored as SHA-256 only** (`lib/device-token.ts`), shown once
-  at creation. Every collector endpoint re-checks the plan
-  (`deviceWithinPlan` → 402) because a downgrade parks devices without revoking.
+  at creation. Every collector endpoint re-checks the device limit
+  (`deviceWithinLimit` → 402) because a lowered limit parks devices without revoking.
+- **There are no plans and no payments.** An account has no device limit until an
+  admin sets `user_settings.device_limit` in `/admin` (`lib/device-limit.ts`).
 - **`usagefleet guard` fails open.** Offline, timeout, junk JSON, old server →
   exit 0. Only an explicit `blocked: true` refuses a prompt, plus a missing device
   token (exit 2, "run `usagefleet login`"), so deleting the token is no bypass.
 - **Admin is env-only** (`ADMIN_EMAILS`), never a column, so no session can grant
-  itself the panel. `/admin` re-checks server-side.
+  itself the panel. `/admin` re-checks server-side. No address is ever confirmed
+  (the server sends no mail), so an admin address must never be claimable: the
+  sign-up hook in `lib/auth.ts` refuses it, and its account comes from
+  `ADMIN_PASSWORD` at boot or from another admin. Keep `changeEmail` off.
 - **Rate limits, the promise cache, the reset push sweep and the pool's session pins and token
   refreshes are in-process**: single `web` instance assumed. Add a shared store before running
   replicas; two instances refreshing one Claude token would log the account out.
 - **Pool tokens never leave the server.** `claude_account.oauth_sealed` is encrypted with
   `BETTER_AUTH_SECRET` and read only in `lib/claude-oauth.ts`; `poolAccounts()` rows carry it, so
   a loader maps them to plain fields before returning. The pool answers only for a user an admin
-  set `pool_enabled` on, and re-checks the plan like every device endpoint.
+  set `pool_enabled` on, and re-checks the device limit like every device endpoint.
 - **Trust boundaries validate with arktype and a capped body** —
   `readJsonCapped(req, max, Schema)`. Every free-form string needs an explicit
   ceiling; it lands in Postgres verbatim.
@@ -108,7 +116,8 @@ Break one of these and the product silently reports wrong numbers or leaks acces
   library lacks stay as app code: `components/usage-meter.tsx` (forecast, mark, chart) and
   `components/activity-heatmap.tsx` (fractional values, localized). Installing needs a
   `read:packages` token for `npm.pkg.github.com` in `~/.npmrc`; Docker takes it as the
-  `NPM_TOKEN` BuildKit secret, CI from the `NPM_TOKEN` repo secret.
+  `NPM_TOKEN` BuildKit secret, CI from the `NPM_TOKEN` repo secret. Self-hosters never build:
+  `docker-compose.yml` pulls the image `.github/workflows/image.yml` publishes.
 - Style is enforced, not debated: tabs, single quotes, no semicolons, 120 cols,
   layered import groups. Run `bun run format` and `bun run lint`.
 - Schema change: edit `apps/web/src/db/schema.ts` → `bun run db:generate` → commit
@@ -122,6 +131,8 @@ Break one of these and the product silently reports wrong numbers or leaks acces
 - **Every push to `main` publishes `@usagefleet/cli` to npm** (`.github/workflows/release.yml`,
   version = manifest major.minor + run number) and installed collectors pull it
   within six hours. CLI changes ship to user machines without a review gate.
+- **Every push to `main` also publishes `ghcr.io/rokartur/usagefleet:latest`**
+  (`.github/workflows/image.yml`), which self-hosted servers pull.
 - `docker compose down -v` drops the `pgdata` volume, i.e. all usage history.
 - Migrations run automatically on container start; a bad one takes the app down
   with it.

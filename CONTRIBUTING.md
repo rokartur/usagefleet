@@ -38,7 +38,7 @@ one logical change.
 ## What to know before changing things
 
 - [`docs/architecture.md`](docs/architecture.md) — request flow, data model,
-  auth, entitlement. Read before touching routes, schema, billing or ingest.
+  auth, device limits. Read before touching routes, schema or ingest.
 - [`docs/usage-math.md`](docs/usage-math.md) — fold, windows, the group split,
   pricing. Read before changing any number on the dashboard.
 - [`docs/collector.md`](docs/collector.md) — CLI internals.
