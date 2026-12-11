@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { BarChartFrame, BarChartHeader, BarChartRoot, BarChartTable } from '@rokartur/ui/bar-chart'
 import { EmptyStateBody, EmptyStateDescription, EmptyStateRoot, EmptyStateTitle } from '@rokartur/ui/empty-state'
 import { Input } from '@rokartur/ui/input'
 import {
@@ -20,6 +21,7 @@ import {
 	SelectTrigger,
 } from '@rokartur/ui/select'
 import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
+import { SplitBarHeader, SplitBarLabels, SplitBarLegend, SplitBarRoot, SplitBarTrack } from '@rokartur/ui/split-bar'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ActivityHeatmap } from '@/components/activity-heatmap'
@@ -308,7 +310,17 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 		for (const s of series) {
 			sum = { cost: sum.cost + s.cost, metric: sum.metric + s.metric, previous: sum.previous + s.previous }
 		}
-		return { activeDays: activeDays.size, busiest, comparable: lo !== '0000-01-01', monthly, series, span, sum }
+		return {
+			activeDays: activeDays.size,
+			buckets,
+			busiest,
+			comparable: lo !== '0000-01-01',
+			monthly,
+			period: `${bucketLabel(start)} – ${bucketLabel(end)}`,
+			series,
+			span,
+			sum,
+		}
 	})()
 
 	return (
@@ -449,6 +461,53 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 						</dl>
 					)}
 				</div>
+
+				{view && (
+					<div className='grid gap-6 lg:grid-cols-[2fr_1fr] lg:items-start'>
+						<BarChartRoot
+							data={view.buckets.map(b => ({
+								axisLabel: bucketLabel(b.key),
+								key: b.key,
+								label: bucketLabel(b.key),
+								value: b.sum,
+							}))}
+							label={t(METRIC_KEY[metric])}
+							period={view.period}
+							formatValue={v => formatMetric(v, metric)}
+							averageLabel={view.monthly ? t('averageMonthly') : t('averageDaily')}
+							valueLabel={t(METRIC_KEY[metric])}
+							categoryLabel={view.monthly ? t('month') : t('day')}
+							height={140}
+						>
+							<BarChartHeader />
+							<BarChartFrame />
+							<BarChartTable />
+						</BarChartRoot>
+						<SplitBarRoot
+							// Remount per split, so a legend toggle does not hide a key the next dimension reuses.
+							key={dim}
+							title={t('shareBy', { dim: t(DIM_KEY[dim]).toLowerCase() })}
+							segments={view.series.map(s => ({
+								color: s.color,
+								id: s.key,
+								label: s.label,
+								value: s.metric,
+							}))}
+							format={
+								metric === 'cost'
+									? { currency: 'USD', style: 'currency' }
+									: { maximumFractionDigits: 1, notation: 'compact' }
+							}
+							locale={locale}
+							totalLabel={t('shareTotal')}
+						>
+							<SplitBarHeader />
+							<SplitBarTrack />
+							<SplitBarLabels />
+							<SplitBarLegend />
+						</SplitBarRoot>
+					</div>
+				)}
 
 				{view ? (
 					<table className='w-full border-collapse text-sm tabular-nums'>
