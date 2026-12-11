@@ -5,6 +5,7 @@
 @import '@rokartur/ui/sources/alert.css';
 @import '@rokartur/ui/sources/animated-counter.css';
 @import '@rokartur/ui/sources/badge.css';
+@import '@rokartur/ui/sources/bar-chart.css';
 @import '@rokartur/ui/sources/breadcrumb.css';
 @import '@rokartur/ui/sources/button.css';
 @import '@rokartur/ui/sources/card.css';
@@ -25,6 +26,7 @@
 @import '@rokartur/ui/sources/skeleton.css';
 @import '@rokartur/ui/sources/sortable-data-table.css';
 @import '@rokartur/ui/sources/sparkline.css';
+@import '@rokartur/ui/sources/split-bar.css';
 @import '@rokartur/ui/sources/switch.css';
 @import '@rokartur/ui/sources/tabs.css';
 @import '@rokartur/ui/sources/toast-stack.css';
