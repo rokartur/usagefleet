@@ -14,7 +14,13 @@ services:
     # `docker compose up` reuse whichever image was built last.
     image: usagefleet-web-dev
     build:
+      # Context is the monorepo root so the workspace install sees bun.lock.
+      context: .
+      dockerfile: apps/web/Dockerfile
       target: dev
+      # A read:packages token for @rokartur/ui, from the host's NPM_TOKEN.
+      secrets:
+        - NPM_TOKEN
     restart: "no"
     environment:
       NODE_ENV: development
@@ -24,3 +30,7 @@ services:
 
 volumes:
   web_node_modules:
+
+secrets:
+  NPM_TOKEN:
+    environment: NPM_TOKEN

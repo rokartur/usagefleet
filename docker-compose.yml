@@ -19,16 +19,9 @@ services:
       start_period: 30s
 
   web:
-    build:
-      # Context is the monorepo root so the workspace install sees bun.lock.
-      context: .
-      dockerfile: apps/web/Dockerfile
-      # Explicit so a dev-target image built from docker-compose.dev.yml can
-      # never be reused here (the dev stage has no source baked in).
-      target: runner
-      # A read:packages token for @rokartur/ui, from the host's NPM_TOKEN.
-      secrets:
-        - NPM_TOKEN
+    # Published by .github/workflows/image.yml on every push to main. Pulled, not
+    # built: building needs a GitHub Packages token for the private @rokartur/ui.
+    image: ghcr.io/rokartur/usagefleet:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -40,21 +33,12 @@ services:
       # from this scheme, so a silent http:// fallback would ship
       # non-Secure cookies on an HTTPS deploy that still looks healthy.
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set to the public origin, e.g. https://usage.example.com}
-      # Set to "false" to block new account creation.
-      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
-      # Comma-separated emails allowed into the /admin panel.
+      # "true" opens self-service sign-up; by default accounts are created on /admin.
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      # Comma-separated emails allowed into the /admin panel, and the password
+      # their accounts are created with at boot. See .env.example.
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      # GitHub and Google OAuth apps. Callback URLs must be
-      # <BETTER_AUTH_URL>/api/auth/callback/{github,google}.
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID in .env}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET in .env}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in .env}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET in .env}
-      # Resend, for the confirmation link a password sign-up must follow before
-      # it gets a session. Required: without it those accounts can be created
-      # but never entered. MAIL_FROM must use a domain verified in Resend.
-      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY in .env}
-      MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # Set to the number of trusted reverse proxies in front of the app (or
       # "true" for one) so rate limiting reads a real client IP from
       # X-Forwarded-For. Leave "false" for direct exposure — see .env.example.
@@ -64,14 +48,6 @@ services:
       # empty, one forged X-Forwarded-For makes better-auth throttle every
       # sign-in against a single shared bucket. See .env.example.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-      # Stripe billing — the device cap comes from the subscription, so all five
-      # are required. Point the Stripe webhook at <app>/api/auth/stripe/webhook.
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?set STRIPE_SECRET_KEY in .env}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?set STRIPE_WEBHOOK_SECRET in .env}
-      STRIPE_PRICE_SOLO: ${STRIPE_PRICE_SOLO:?set STRIPE_PRICE_SOLO in .env}
-      STRIPE_PRICE_FLEET: ${STRIPE_PRICE_FLEET:?set STRIPE_PRICE_FLEET in .env}
-      # Per-unit price, multiplied by the chosen device count.
-      STRIPE_PRICE_CUSTOM: ${STRIPE_PRICE_CUSTOM:?set STRIPE_PRICE_CUSTOM in .env}
       # Web Push for browser reset notifications; all three or none. See .env.example.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
@@ -99,7 +75,3 @@ services:
 
 volumes:
   pgdata:
-
-secrets:
-  NPM_TOKEN:
-    environment: NPM_TOKEN

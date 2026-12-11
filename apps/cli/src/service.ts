@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync }
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { installAgentPlugin, uninstallAgentPlugin } from './agent-plugin.js'
-import { ENDPOINT, loadConfig } from './config.js'
+import { endpoint, loadConfig } from './config.js'
 import { installPromptHook, uninstallPromptHook } from './hook.js'
 import { installJcodeGuards, uninstallJcodeGuards } from './jcode-hook.js'
 import { installPiGuard, uninstallPiGuard } from './pi-hook.js'
@@ -322,7 +322,7 @@ export function install(): void {
 
 	console.log(header())
 	console.log('')
-	console.log(step('configured', host(ENDPOINT)))
+	console.log(step('configured', host(endpoint())))
 
 	// Windows: stop a running task first, or `schtasks /run` below is ignored (the
 	// task is IgnoreNew) — leaving the OLD version resident after an "update".

@@ -3,8 +3,7 @@ import { useLocale, useTranslations } from 'use-intl'
 import { LOCALE_COOKIE, LOCALES } from '@/lib/i18n'
 
 /** English/Polish segmented control. The choice is a cookie rather than state
- *  because the server reads it to render the first paint and to pick the
- *  billing currency. Reloading rather than re-rendering keeps that one read:
+ *  because the server reads it to render the first paint. Reloading rather than re-rendering keeps that one read:
  *  switching language is rare, and a full pass means the shell, every loader
  *  and the meta tags all come back in the new locale with no second source of
  *  truth to keep in sync. */

@@ -4,7 +4,6 @@ import { type } from 'arktype'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { claudeAccounts, deviceAccounts, devices, groups, userSettings } from '@/db/schema'
-import { deviceWithinPlan, overPlanLimit } from '@/lib/billing'
 import {
 	dashboardForDevice,
 	freezeClosedWindows,
@@ -16,6 +15,7 @@ import {
 	recordLimitSample,
 } from '@/lib/data'
 import { authenticateDevice } from '@/lib/device-auth'
+import { deviceWithinLimit, overDeviceLimit } from '@/lib/device-limit'
 import { readJsonCapped } from '@/lib/rate-limit'
 import { LIMITS_STALE_MS, reportedWindows, toDate } from '@/lib/usage/limits'
 
@@ -78,8 +78,8 @@ async function GET(req: Request) {
 		return auth.response
 	}
 	const { device } = auth
-	if (!(await deviceWithinPlan(device))) {
-		return overPlanLimit(device.id)
+	if (!(await deviceWithinLimit(device))) {
+		return overDeviceLimit(device.id)
 	}
 
 	// The harness asking (Claude Code, pi, jcode, the agent CLI) names the account its
@@ -161,8 +161,8 @@ async function POST(req: Request) {
 		return auth.response
 	}
 	const { device } = auth
-	if (!(await deviceWithinPlan(device))) {
-		return overPlanLimit(device.id)
+	if (!(await deviceWithinLimit(device))) {
+		return overDeviceLimit(device.id)
 	}
 
 	const body = await readJsonCapped(req, 64 * 1024, LimitsSchema)

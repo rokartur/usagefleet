@@ -12,10 +12,22 @@ import type { Config } from './types.js'
 /** Matches the server's BatchSchema `.max(1000)`. */
 const MAX_BATCH = 1000
 
-/** The only server a collector talks to. Not configurable: the request carries
- *  a device token and a log of what this machine is working on, so there is one
- *  https destination and no way to redirect it. */
-export const ENDPOINT = 'https://usagefleet.com'
+/** The hosted server, where a collector reports unless `login --endpoint` named another. */
+export const DEFAULT_ENDPOINT = 'https://usagefleet.com'
+
+/** The one server this collector talks to: the origin `login --endpoint` stored, else the
+ *  hosted one. The request carries a device token and a log of what this machine is working
+ *  on, so only `login` sets it: no env var or per-command flag can redirect it. */
+export const endpoint = (): string => readStore().endpoint ?? DEFAULT_ENDPOINT
+
+/** The origin of a `login --endpoint` value, or null when it is not an http(s) URL. */
+export function parseEndpoint(raw: string): string | null {
+	if (!URL.canParse(raw)) {
+		return null
+	}
+	const url = new URL(raw)
+	return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null
+}
 
 /** Resolve config from env first, then the stored settings (see store.ts). */
 export function loadConfig(): Config {
@@ -58,7 +70,7 @@ export function tokenFor(cfg: Pick<Config, 'token' | 'accountTokens'>, extId: st
 /** GET /api/v1/limits about `extId`'s budget, the account the asking harness runs on.
  *  Without one the server reads the account the device last reported. */
 export function limitsUrl(extId: string | null | undefined): string {
-	return `${ENDPOINT}/api/v1/limits${extId ? `?account=${encodeURIComponent(extId)}` : ''}`
+	return `${endpoint()}/api/v1/limits${extId ? `?account=${encodeURIComponent(extId)}` : ''}`
 }
 
 /** env → file → nothing, for the numeric knobs (intervals, batch): an env

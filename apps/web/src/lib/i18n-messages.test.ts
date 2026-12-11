@@ -9,9 +9,8 @@ import { MESSAGES } from '@/messages'
  *  Tags render to their chunks, which keeps this about wiring, not markup. */
 const RICH = [
 	['dash.admin.user', 'viewing', { email: 'a@b.c', mark: String }],
-	['dash.settings', 'signInMethodsDescription', { email: 'a@b.c', mark: String }],
+	['dash.settings', 'passwordDescription', { email: 'a@b.c', mark: String }],
 	['dash.settings.delete', 'adminBlocked', { env: String }],
-	['dash.settings.delete', 'subscribed', { cancel: String, mark: String, plan: 'solo' }],
 	['dash.groups', 'blockingHint', { cmd: String }],
 ] as const
 
@@ -33,5 +32,5 @@ test.each(LOCALES)('%s interpolates the values the dashboard passes', locale => 
 	expect(t('dash.groups.deleted', { name: 'Laptops' })).toContain('Laptops')
 	expect(t('dash.admin.lead', { count: 7, fallback: 1 })).toContain('7')
 	expect(t('dash.limits.deviceLimitReached', { limit: 2 })).toContain('2')
-	expect(t('dash.settings.mailSentHint', { email: 'a@b.c' })).toContain('a@b.c')
+	expect(t('dash.admin.setPasswordTitle', { email: 'a@b.c' })).toContain('a@b.c')
 })

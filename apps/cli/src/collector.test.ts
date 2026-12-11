@@ -104,7 +104,7 @@ describe('runOnce offset commitment', () => {
 		uploadBatch.mockResolvedValue({ fatal: 'plan', ok: false })
 		await runOnce(cfg, (_level, m) => lines.push(m))
 		expect(lines).toHaveLength(1)
-		expect(lines[0]).toContain("outside your plan's device limit")
+		expect(lines[0]).toContain("outside the account's device limit")
 
 		lines.length = 0
 		uploadBatch.mockResolvedValue({ fatal: 'transient', ok: false })

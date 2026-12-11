@@ -40,9 +40,16 @@ account without a binding uses the last token you logged in with. Without this,
 whatever you do on the personal account lands in the work fleet and vanishes
 from yours. `usagefleet status` shows which token the current account uses.
 
-`login` takes the token and nothing else. The collector reports to
-`usagefleet.com` and there is no way to redirect it: the request carries your
-device token and a log of what this machine is working on.
+The collector reports to `usagefleet.com`. For a server you host yourself, name
+it when you pair the device:
+
+```bash
+usagefleet login <token> --endpoint https://usage.example.com
+```
+
+Only `login` sets the server, and no environment variable can change it: the
+request carries your device token and a log of what this machine is working on.
+`login` without `--endpoint` goes back to `usagefleet.com`.
 
 If `npm i -g` fails with EACCES your global prefix is root-owned: use a Node
 version manager (nvm, fnm, volta) or `npm config set prefix ~/.local` with

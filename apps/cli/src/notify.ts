@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ENDPOINT } from './config.js'
+import { endpoint } from './config.js'
 import { notifierAppPath } from './service.js'
 
 const NOTIFIER_EXE = join('Contents', 'MacOS', 'usagefleet-notifier')
@@ -46,7 +46,7 @@ function notifyMac(title: string, message: string): void {
 	}
 	const app = notifierAppPath()
 	installNotifierApp(bundled, app)
-	const child = spawn(join(app, NOTIFIER_EXE), [oneLine(title), oneLine(message), `${ENDPOINT}/dashboard`], {
+	const child = spawn(join(app, NOTIFIER_EXE), [oneLine(title), oneLine(message), `${endpoint()}/dashboard`], {
 		// Own process group: launchd kills the collector's group when it restarts, and the
 		// first-run permission prompt keeps the app alive until the user answers it.
 		detached: true,

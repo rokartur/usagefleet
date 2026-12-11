@@ -1,7 +1,6 @@
 import type { FormEvent } from 'react'
 import { useState } from 'react'
 import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/alert'
-import { Badge } from '@rokartur/ui/badge'
 import { Button } from '@rokartur/ui/button'
 import { Input } from '@rokartur/ui/input'
 import {
@@ -11,34 +10,17 @@ import {
 	PasswordFieldRoot,
 	PasswordFieldToggle,
 } from '@rokartur/ui/password-field'
-import { Link, useRouter } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
 import { signIn, signUp } from '@/lib/auth-client'
-import { signInRedirects } from '@/lib/oauth-redirects'
-import type { PaidPlan } from '@/lib/plans'
 
-/** Credentials, the third way in beside the two provider buttons. Signing in
- *  takes either the email or the username; signing up sets both.
- *
- *  `plan` mirrors OAuthSignIn: a pricing CTA that carried a plan through
- *  sign-in still lands on billing instead of the dashboard. Where to go is
- *  decided here rather than taken from a caller, so no caller can redirect
- *  somewhere else. */
-export function AuthForm({
-	mode,
-	plan,
-	lastUsed,
-}: {
-	mode: 'login' | 'signup'
-	plan?: PaidPlan
-	/** This browser signed in with credentials last time, so the button says so. */
-	lastUsed?: boolean
-}) {
+/** Credentials, the only way in. Signing in takes either the email or the
+ *  username; signing up (where the server allows it) sets both. */
+export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
 	const t = useTranslations('auth.form')
 	const router = useRouter()
 	const [error, setError] = useState<string | null>(null)
 	const [pending, setPending] = useState(false)
-	const [sent, setSent] = useState(false)
 	const isSignup = mode === 'signup'
 
 	async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -52,18 +34,9 @@ export function AuthForm({
 			const email = String(form.get('email'))
 			const username = String(form.get('username'))
 			const name = String(form.get('name') ?? '')
-			// callbackURL is only where the confirmation link lands: with
-			// requireEmailVerification on, sign-up never returns a session, so there
-			// is nothing to redirect here and now.
-			const { error } = await signUp.email({
-				email,
-				password,
-				username,
-				name: name || username,
-				callbackURL: signInRedirects(plan).callbackURL,
-			})
-			setPending(false)
+			const { error } = await signUp.email({ email, password, username, name: name || username })
 			if (error) {
+				setPending(false)
 				setError(
 					error.code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL'
 						? t('emailTaken')
@@ -71,7 +44,7 @@ export function AuthForm({
 				)
 				return
 			}
-			setSent(true)
+			await enterDashboard()
 			return
 		}
 
@@ -84,28 +57,26 @@ export function AuthForm({
 
 		if (error) {
 			setPending(false)
-			// The server already mailed a fresh link before refusing (sendOnSignIn),
-			// so this is the whole recovery path.
-			setError(error.code === 'EMAIL_NOT_VERIFIED' ? t('unverified') : (error.message ?? t('genericError')))
+			setError(error.message ?? t('genericError'))
 			return
 		}
+		await enterDashboard()
+	}
+
+	async function enterDashboard() {
 		// Retired matches keep their loader data, so signing into a second account
 		// would re-render the previous one's dashboard while the new loader runs in
 		// the background. Dropping them makes the next route load blocking, i.e. the
 		// pending skeleton instead of another account's numbers.
 		router.clearCache()
-		// The session cookie only exists after the call above, so every loader that
+		// The session cookie only exists after the sign-in call, so every loader that
 		// asked "is anyone signed in?" has to run again before navigating.
 		await router.invalidate()
-		await (plan ? router.navigate({ to: '/account', search: { plan } }) : router.navigate({ to: '/dashboard' }))
-	}
-
-	if (sent) {
-		return <output className='text-sm text-secondary'>{t('verifySent')}</output>
+		await router.navigate({ to: '/dashboard' })
 	}
 
 	return (
-		<form onSubmit={onSubmit} className='grid gap-5'>
+		<form method='post' onSubmit={onSubmit} className='grid gap-5'>
 			{isSignup ? (
 				<>
 					<Input label={t('name')} name='name' autoComplete='name' placeholder={t('namePlaceholder')} />
@@ -140,31 +111,21 @@ export function AuthForm({
 					placeholder={t('emailPlaceholder')}
 				/>
 			)}
-			<div className='grid gap-2'>
-				<PasswordFieldRoot>
-					<PasswordFieldLabel>{t('password')}</PasswordFieldLabel>
-					<PasswordFieldControl>
-						<PasswordFieldInput
-							name='password'
-							required
-							minLength={8}
-							autoComplete={isSignup ? 'new-password' : 'current-password'}
-							placeholder={t('passwordPlaceholder')}
-						/>
-						<PasswordFieldToggle
-							messages={{ hidePassword: t('hidePassword'), showPassword: t('showPassword') }}
-						/>
-					</PasswordFieldControl>
-				</PasswordFieldRoot>
-				{!isSignup && (
-					<Link
-						to='/reset-password'
-						className='justify-self-end text-sm text-secondary underline underline-offset-4'
-					>
-						{t('forgot')}
-					</Link>
-				)}
-			</div>
+			<PasswordFieldRoot>
+				<PasswordFieldLabel>{t('password')}</PasswordFieldLabel>
+				<PasswordFieldControl>
+					<PasswordFieldInput
+						name='password'
+						required
+						minLength={8}
+						autoComplete={isSignup ? 'new-password' : 'current-password'}
+						placeholder={t('passwordPlaceholder')}
+					/>
+					<PasswordFieldToggle
+						messages={{ hidePassword: t('hidePassword'), showPassword: t('showPassword') }}
+					/>
+				</PasswordFieldControl>
+			</PasswordFieldRoot>
 			{error && (
 				<AlertRoot tone='danger'>
 					<AlertIcon />
@@ -173,17 +134,9 @@ export function AuthForm({
 					</AlertContent>
 				</AlertRoot>
 			)}
-			{/* The badge sits outside the button: Arc's label slot would anchor it instead. */}
-			<div className='relative'>
-				<Button type='submit' size='lg' loading={pending} className='w-full'>
-					{isSignup ? t('createAccount') : t('signInWithPassword')}
-				</Button>
-				{lastUsed && !isSignup && (
-					<Badge size='sm' className='pointer-events-none absolute -top-2 right-2'>
-						{t('lastUsed')}
-					</Badge>
-				)}
-			</div>
+			<Button type='submit' size='lg' loading={pending} className='w-full'>
+				{isSignup ? t('createAccount') : t('signInWithPassword')}
+			</Button>
 		</form>
 	)
 }

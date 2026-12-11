@@ -1,0 +1,51 @@
+name: image
+
+# On every push to main: build the web image and publish it to GHCR. A
+# self-hoster pulls it (docker-compose.yml) instead of building it, because the
+# build needs a GitHub Packages token for the private @rokartur/ui.
+#
+# The version-bump commit release.yml pushes back does not start this: a push
+# made with GITHUB_TOKEN triggers no workflows.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # shortcut: linux/amd64 only, add arm64 on a native ubuntu-24.04-arm runner when someone asks (bun crashes under QEMU).
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: runner
+          push: true
+          tags: |
+            ghcr.io/rokartur/usagefleet:latest
+            ghcr.io/rokartur/usagefleet:${{ github.sha }}
+          # The source label links the package to this repo on GitHub.
+          labels: org.opencontainers.image.source=https://github.com/rokartur/usagefleet
+          # A BuildKit secret: mounted for the install layer only, never in the image.
+          secrets: |
+            NPM_TOKEN=${{ secrets.NPM_TOKEN }}
+          # No layer cache: mode=max would store the install layer, private @rokartur/ui included, where a fork PR can restore it.

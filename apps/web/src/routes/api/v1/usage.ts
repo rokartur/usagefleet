@@ -4,8 +4,8 @@ import { type } from 'arktype'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { claudeAccounts, devices, usageEvents } from '@/db/schema'
-import { deviceWithinPlan, overPlanLimit } from '@/lib/billing'
 import { authenticateDevice } from '@/lib/device-auth'
+import { deviceWithinLimit, overDeviceLimit } from '@/lib/device-limit'
 import { readJsonCapped } from '@/lib/rate-limit'
 import { resolveClockOffset } from '@/lib/usage/clock'
 
@@ -74,8 +74,8 @@ async function POST(req: Request) {
 		return auth.response
 	}
 	const { device } = auth
-	if (!(await deviceWithinPlan(device))) {
-		return overPlanLimit(device.id)
+	if (!(await deviceWithinLimit(device))) {
+		return overDeviceLimit(device.id)
 	}
 
 	const body = await readJsonCapped(req, MAX_BODY, BatchSchema)

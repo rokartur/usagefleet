@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm'
-import { pgTable, text, timestamp, boolean, index, integer, uniqueIndex } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, boolean, index, uniqueIndex } from 'drizzle-orm/pg-core'
 
 export const user = pgTable('user', {
 	id: text('id').primaryKey(),
@@ -13,8 +13,6 @@ export const user = pgTable('user', {
 	username: text('username').unique(),
 	displayUsername: text('display_username'),
 	image: text('image'),
-	// Written by the better-auth Stripe plugin on sign-up.
-	stripeCustomerId: text('stripe_customer_id'),
 	createdAt: timestamp('created_at').defaultNow().notNull(),
 	updatedAt: timestamp('updated_at')
 		.defaultNow()
@@ -86,47 +84,9 @@ export const verification = pgTable(
 	table => [index('verification_identifier_idx').on(table.identifier)],
 )
 
-// Owned by the better-auth Stripe plugin: one row per Stripe subscription,
-// kept in sync by the /api/auth/stripe/webhook handler. `referenceId` is the
-// owning user id (we don't use organizations). Read it through
-// lib/billing.ts — never trust a plan name that isn't in the plan catalog.
-export const subscription = pgTable(
-	'subscription',
-	{
-		billingInterval: text('billing_interval'),
-		cancelAt: timestamp('cancel_at'),
-		cancelAtPeriodEnd: boolean('cancel_at_period_end').default(false),
-		canceledAt: timestamp('canceled_at'),
-		endedAt: timestamp('ended_at'),
-		id: text('id').primaryKey(),
-		periodEnd: timestamp('period_end'),
-		periodStart: timestamp('period_start'),
-		plan: text('plan').notNull(),
-		referenceId: text('reference_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
-		seats: integer('seats'),
-		status: text('status').notNull().default('incomplete'),
-		stripeCustomerId: text('stripe_customer_id'),
-		stripeScheduleId: text('stripe_schedule_id'),
-		stripeSubscriptionId: text('stripe_subscription_id'),
-		trialEnd: timestamp('trial_end'),
-		trialStart: timestamp('trial_start'),
-	},
-	table => [index('subscription_reference_idx').on(table.referenceId)],
-)
-
 export const userRelations = relations(user, ({ many }) => ({
 	accounts: many(account),
 	sessions: many(session),
-	subscriptions: many(subscription),
-}))
-
-export const subscriptionRelations = relations(subscription, ({ one }) => ({
-	user: one(user, {
-		fields: [subscription.referenceId],
-		references: [user.id],
-	}),
 }))
 
 export const sessionRelations = relations(session, ({ one }) => ({

@@ -108,6 +108,8 @@ export interface LimitsMark {
 export interface Store {
 	version: 1
 	token?: string
+	/** The self-hosted server `login --endpoint` named; absent means the hosted one. */
+	endpoint?: string
 	/** Claude accountUuid → the device token `login` bound to it, for a machine that
 	 *  switches between accounts reporting to different fleets. */
 	accountTokens?: Record<string, string>

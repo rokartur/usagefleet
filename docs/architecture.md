@@ -31,7 +31,7 @@ or agent on the same machine sign into.
 ## Web app (`apps/web`)
 
 TanStack Start (SSR + server functions), React 19, Tailwind v4, `@rokartur/ui`, Drizzle
-+ Postgres, better-auth (email/password, Google, GitHub) with its Stripe plugin.
++ Postgres, better-auth (email/password always; Google and GitHub where configured).
 
 Routing is file-based under `src/routes`:
 
@@ -39,7 +39,7 @@ Routing is file-based under `src/routes`:
   `requireUser()` (redirecting to `/login`) to guard the shell. Every child
   route's own server fns still call `requireUser()` themselves — loaders run
   independently, so the layout guard is UX, not the security boundary.
-- `_dash/{dashboard,devices,groups,settings,billing,admin}.tsx` — the app.
+- `_dash/{dashboard,fleet,account,admin}.tsx` — the app.
   `admin.tsx` re-checks `requireAdmin()` server-side.
 - `_dash/api-keys.tsx` — Anthropic Console API-key spend (last 30 days), read live from
   Anthropic's analytics cost endpoint with the user's Admin API key (`lib/anthropic-admin.ts`).
@@ -53,7 +53,7 @@ Routing is file-based under `src/routes`:
   routing math in `lib/usage/pool.ts`). See "Account pool" below.
 - `api/dashboard.ts` — the browser's live poll; returns `toDashboardDTO(...)`.
 - `api/auth/$.ts` — better-auth handler. `index.tsx`, `login.tsx`,
-  `reset-password.tsx`, `privacy.tsx`, `terms.tsx`, `robots[.]txt.ts`,
+  `privacy.tsx`, `terms.tsx`, `robots[.]txt.ts`,
   `sitemap[.]xml.ts` — public surface.
 
 Data access is layered so pages stay thin:
@@ -64,15 +64,15 @@ Data access is layered so pages stay thin:
 | reads | `lib/data.ts` | every dashboard/history query + the group split |
 | writes | `lib/actions.ts` | `createServerFn` mutations (groups, devices, settings) |
 | math | `lib/usage/*` | pure, unit-tested — see [`usage-math.md`](usage-math.md) |
-| money | `lib/billing.ts`, `lib/plans.ts`, `lib/stripe-prices.ts` | entitlement |
+| limits | `lib/device-limit.ts` | the per-account device limit |
 | guards | `lib/rate-limit.ts`, `lib/device-auth.ts`, `lib/device-token.ts` | trust boundary |
 
 `lib/promise-cache.ts` collapses concurrent identical loads (in-process only).
-`lib/flags.ts` gates optional features by env presence (Stripe, OAuth).
+`lib/flags.ts` reads the env switches: `ALLOW_SIGNUP` and the `ADMIN_EMAILS` list.
 
 ## Data model (`src/db/schema.ts`)
 
-- `user` / `session` / `account` / `verification` / `subscription` — better-auth
+- `user` / `session` / `account` / `verification` — better-auth
   generated (`db/auth-schema.ts`), regenerate rather than hand-edit.
 - `groups` — a named bucket of devices, owned by a user, with the two
   `block_on_*_limit` toggles the prompt guard enforces.
@@ -103,7 +103,7 @@ Data access is layered so pages stay thin:
   `deleteGroup` moved it).
 - `user_settings` — plan preset, token limits, week reset weekday/hour (a grid
   fallback for the past-windows card only — the live weekly window anchors on
-  Anthropic's reported reset), admin free-device grant, and the admin-only
+  Anthropic's reported reset), the admin-set `device_limit` (null = no limit), and the admin-only
   `enforced_blocking` pin (every group blocks on both windows on an equal,
   non-watch-only slice and no device opts out, whatever the owner stored; the
   stored values return when it lifts), and the admin-only `pool_enabled`. Its `*_pct` /
@@ -144,9 +144,9 @@ Data access is layered so pages stay thin:
 ## Ingest API contract
 
 All three endpoints: `x-api-key` or `Authorization: Bearer <device token>` →
-`authenticateDevice()` (hash lookup, revoked check) → plan re-check. The two
+`authenticateDevice()` (hash lookup, revoked check) → device-limit re-check. The two
 POSTs then read an arktype-validated body through `readJsonCapped`; the GET has
-no body. A device outside the plan gets `402` from all three, which the guard
+no body. A device outside the limit gets `402` from all three, which the guard
 treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
@@ -220,19 +220,27 @@ request with a device token as `x-api-key`, so a Messages client needs only the 
   (`poolHeaders`).
 
 Status codes carry meaning to the CLI: `401` revoked/unknown token (stop),
-`402` device outside the plan's device limit (park, keep data), `400`
+`402` device outside the account's device limit (park, keep data), `400`
 malformed records (the collector splits the chunk and retries), `429` backoff.
 
-## Auth and entitlement
+## Auth and device limits
 
 Sessions are better-auth cookies. Device tokens are a separate, long-lived
 credential — issued once in `/fleet`, shown once, stored hashed.
 
-`accountPlan(userId)` in `lib/billing.ts` is the single source of device caps:
-the newest subscription row in `ENTITLING_STATUSES` (`active`, `trialing`,
-`past_due` — a failed charge shouldn't yank a fleet mid-dunning), else free.
-`planDevices()` maps plan + Stripe seat quantity to a number; only `custom`
-varies with seats. Prices live in Stripe, never in the catalog.
+There are no plans. `deviceLimit(userId)` in `lib/device-limit.ts` is the single
+source of device caps: `user_settings.device_limit`, which only an admin sets in
+`/admin`, and null (the default) means no limit. The same number caps groups.
+Devices past a lowered limit are parked (`402`, oldest kept), never revoked.
+
+Sign-in is email (or username) and password, nothing else: no OAuth provider and
+no mail, so no address is ever confirmed and no reset link exists. Accounts come
+from `/admin` (`createAccount`, `setPassword` in `lib/accounts.ts`, which also
+signs the account out everywhere), from `ADMIN_PASSWORD` at boot
+(`seedAdmins`, run by `server/seed-admins.ts`, never overwriting a password
+already set), or from the sign-up form when `ALLOW_SIGNUP=true`. Because a
+sign-up proves no address and `ADMIN_EMAILS` alone opens `/admin`, the
+`hooks.before` in `lib/auth.ts` refuses sign-up for an admin address.
 
 ## Local development
 

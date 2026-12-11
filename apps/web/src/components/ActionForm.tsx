@@ -35,6 +35,8 @@ export function ActionForm({
 
 	return (
 		<form
+			// A submit before hydration is a native one: as GET it would put the fields, a password included, in the URL.
+			method='post'
 			{...props}
 			aria-busy={pending}
 			onSubmit={event => {

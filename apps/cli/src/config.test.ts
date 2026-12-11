@@ -2,7 +2,16 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { flagOff, loadConfig, positiveNumber, resolvePiDirs, tokenFor } from './config.js'
+import {
+	endpoint,
+	flagOff,
+	limitsUrl,
+	loadConfig,
+	parseEndpoint,
+	positiveNumber,
+	resolvePiDirs,
+	tokenFor,
+} from './config.js'
 
 const realEnv = { ...process.env }
 afterEach(() => {
@@ -16,6 +25,35 @@ function withStore(store: Record<string, unknown>): void {
 	process.env.USAGEFLEET_CONFIG = path
 	delete process.env.USAGEFLEET_TOKEN
 }
+
+describe(endpoint, () => {
+	it('is the hosted server until login stores another', () => {
+		withStore({ token: 't' })
+		expect(endpoint()).toBe('https://usagefleet.com')
+		withStore({ endpoint: 'https://usage.example.com', token: 't' })
+		expect(endpoint()).toBe('https://usage.example.com')
+		expect(limitsUrl('acc 1')).toBe('https://usage.example.com/api/v1/limits?account=acc%201')
+	})
+
+	it('cannot be moved by an env var', () => {
+		withStore({ token: 't' })
+		process.env.USAGEFLEET_ENDPOINT = 'https://evil.test'
+		expect(endpoint()).toBe('https://usagefleet.com')
+	})
+})
+
+describe(parseEndpoint, () => {
+	it('keeps only the origin of an http(s) URL', () => {
+		expect(parseEndpoint('https://usage.example.com/dashboard?x=1')).toBe('https://usage.example.com')
+		expect(parseEndpoint('http://10.0.0.5:3000/')).toBe('http://10.0.0.5:3000')
+	})
+
+	it('refuses anything else', () => {
+		expect(parseEndpoint('usage.example.com')).toBeNull()
+		expect(parseEndpoint('file:///etc/passwd')).toBeNull()
+		expect(parseEndpoint('ftp://usage.example.com')).toBeNull()
+	})
+})
 
 describe(loadConfig, () => {
 	it('still requires a token', () => {

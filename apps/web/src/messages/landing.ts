@@ -1,5 +1,5 @@
 /** The marketing page: hero, the three setup steps, what the collector does,
- *  pricing, FAQ and the dashboard mockup. `meta` also feeds the structured
+ *  the open-source pitch, FAQ and the dashboard mockup. `meta` also feeds the structured
  *  data in `head()`, so a crawler reads the page in the language it was served. */
 const en = {
 	cta: { title: 'Stop guessing which machine ate the window.' },
@@ -7,9 +7,9 @@ const en = {
 		apiKeyA:
 			'No. The collector uses the Claude login already sitting on the machine, reads the local Claude Code logs and the rate limit headers that come back with them.',
 		apiKeyQ: 'Does this need an Anthropic API key?',
-		downgradeA:
-			'Devices over the new limit are parked, not deleted. Nothing is lost, and they report again with the same token as soon as they fit.',
-		downgradeQ: 'What happens when I downgrade?',
+		selfHostA:
+			'Yes. The server is one Docker image and a Postgres database. Sign the collector in with usagefleet login --endpoint and it reports to your server instead of this one.',
+		selfHostQ: 'Can I host it myself?',
 		guardA: 'Never. Offline, timed out, junk response or a server too old to answer all exit clean. Only an explicit refusal stops a prompt.',
 		guardQ: 'Does the guard block my work if you go down?',
 		promptsA:
@@ -60,8 +60,6 @@ const en = {
 		titleSecond: 'Then it is just running.',
 	},
 	meta: {
-		offerFrom: 'from ',
-		offerDevices: '{count, plural, one {# device} other {# devices}}',
 		title: 'Coding agent usage tracker for your whole fleet',
 	},
 	// The preview borrows the dashboard's own labels (dash.*); only what is sample data lives here.
@@ -75,25 +73,15 @@ const en = {
 		resetsWeekly: 'resets Mon 09:00',
 		status: 'subscription · updated 12s ago',
 	},
-	nav: { app: 'Dashboard', faq: 'FAQ', how: 'How it works', pricing: 'Pricing', signIn: 'Sign in' },
-	pricing: {
-		asManyGroups: 'as many groups',
-		choose: 'Choose {plan}',
-		// No `#`: the pricing cards render the number themselves so it can stay
-		// bold, and pass `count` only to pick the right form.
-		devices: '{count, plural, one {device} other {devices}}',
-		everyPlan: 'Every plan',
-		everyPlanBody:
+	nav: { app: 'Dashboard', faq: 'FAQ', how: 'How it works', open: 'Open source', signIn: 'Sign in' },
+	open: {
+		included: 'Included',
+		includedBody:
 			'Live 5h and weekly windows, the per group split, per model breakdown, history, and the prompt guard.',
-		groups: '{count, plural, one {group} other {groups}}',
-		lead: 'Max groups matches your device count. Cancel any time, the free plan keeps working.',
-		notes: { custom: 'bigger fleets', fleet: 'teams, CI, servers', free: 'start here', solo: 'most people' },
-		perDevicePerMonth: '/ device / mo',
-		perMonth: '/ mo',
-		rangeTo: ' to ',
-		start: 'Start {plan}',
-		title: 'Simple plans.',
-		titleSecond: 'Exact limits.',
+		lead: 'No plans and nothing to pay. Use this hosted server, or run your own from one Docker image.',
+		source: 'Host it yourself',
+		title: 'Free.',
+		titleSecond: 'Open source.',
 	},
 	primaryCta: { getStarted: 'Get started' },
 }
@@ -104,9 +92,9 @@ const pl: typeof en = {
 		apiKeyA:
 			'Nie. Kolektor korzysta z logowania do Claude, które już jest na maszynie, czyta lokalne logi Claude Code i nagłówki limitów, które wracają razem z nimi.',
 		apiKeyQ: 'Czy potrzebny jest klucz API Anthropic?',
-		downgradeA:
-			'Urządzenia ponad nowy limit są parkowane, a nie usuwane. Nic nie ginie i raportują znowu z tym samym tokenem, gdy tylko się zmieszczą.',
-		downgradeQ: 'Co się dzieje, gdy obniżę plan?',
+		selfHostA:
+			'Tak. Serwer to jeden obraz Dockera i baza Postgres. Zaloguj kolektor przez usagefleet login --endpoint, a będzie raportował do Twojego serwera zamiast do tego.',
+		selfHostQ: 'Czy mogę hostować to u siebie?',
 		guardA: 'Nigdy. Brak sieci, przekroczony czas, śmieciowa odpowiedź albo zbyt stary serwer kończą się czysto. Tylko wyraźna odmowa zatrzymuje prompt.',
 		guardQ: 'Czy strażnik zablokuje mi pracę, gdy padniecie?',
 		promptsA:
@@ -157,8 +145,6 @@ const pl: typeof en = {
 		titleSecond: 'Potem po prostu działa.',
 	},
 	meta: {
-		offerFrom: 'od ',
-		offerDevices: '{count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzenia}}',
 		title: 'Śledzenie zużycia agentów kodujących na całej flocie',
 	},
 	mockup: {
@@ -170,28 +156,15 @@ const pl: typeof en = {
 		resetsWeekly: 'reset w pon. 09:00',
 		status: 'subskrypcja · aktualizacja 12 s temu',
 	},
-	nav: { app: 'Pulpit', faq: 'FAQ', how: 'Jak to działa', pricing: 'Cennik', signIn: 'Zaloguj się' },
-	pricing: {
-		asManyGroups: 'dowolnie wiele grup',
-		choose: 'Wybierz {plan}',
-		devices: '{count, plural, one {urządzenie} few {urządzenia} many {urządzeń} other {urządzenia}}',
-		everyPlan: 'Każdy plan',
-		everyPlanBody:
+	nav: { app: 'Pulpit', faq: 'FAQ', how: 'Jak to działa', open: 'Open source', signIn: 'Zaloguj się' },
+	open: {
+		included: 'W zestawie',
+		includedBody:
 			'Okna 5-godzinne i tygodniowe na żywo, podział na grupy, rozbicie na modele, historia i strażnik promptów.',
-		groups: '{count, plural, one {grupa} few {grupy} many {grup} other {grupy}}',
-		lead: 'Maksymalna liczba grup równa się liczbie urządzeń. Anuluj w każdej chwili, plan Free działa dalej.',
-		notes: {
-			custom: 'większe floty',
-			fleet: 'zespoły, CI, serwery',
-			free: 'zacznij tutaj',
-			solo: 'dla większości',
-		},
-		perDevicePerMonth: '/ urządzenie / mies.',
-		perMonth: '/ mies.',
-		rangeTo: ' do ',
-		start: 'Uruchom {plan}',
-		title: 'Proste plany.',
-		titleSecond: 'Dokładne limity.',
+		lead: 'Bez planów i bez opłat. Korzystaj z tego serwera albo uruchom własny z jednego obrazu Dockera.',
+		source: 'Hostuj u siebie',
+		title: 'Za darmo.',
+		titleSecond: 'Open source.',
 	},
 	primaryCta: { getStarted: 'Zacznij' },
 }

@@ -20,8 +20,8 @@ The hosted instance at usagefleet.com and this repository. Highest interest:
 
 - anything that reads or writes another user's usage rows, groups or devices
 - the ingest endpoints (`/api/v1/*`) — they are authenticated by device token
-  only, so token forgery, replay across accounts, or bypassing the plan check
-- session and OAuth handling in `apps/web/src/lib/auth.ts`
+  only, so token forgery, replay across accounts, or bypassing the device-limit check
+- session and password handling in `apps/web/src/lib/auth.ts` and `lib/accounts.ts`
 - admin access, which is granted by the `ADMIN_EMAILS` env var alone
 - the collector's self-update path, since it fetches and runs code
 
