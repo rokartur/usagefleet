@@ -29,6 +29,8 @@ import { billableTokens, LIMITS_STALE_MS } from '@/lib/usage'
 const POLL_MS = 5000
 const FIVE_H_MS = 5 * 60 * 60 * 1000
 const SEVEN_D_MS = 7 * 24 * 60 * 60 * 1000
+// A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
+const IN_USE_MS = 5 * 60 * 1000
 const VIEW_KEY = 'usagefleet:meter-view'
 
 type MeterView = 'bar' | 'chart'
@@ -423,7 +425,7 @@ export function LiveDashboard({
 					<Spend dash={dash} />
 				</div>
 				<OutsideCallout dash={dash} now={now} />
-				<GroupList dash={dash} dashes={dashes} />
+				<GroupList dash={dash} dashes={dashes} now={now} />
 			</div>
 		</Section>
 	)
@@ -671,7 +673,7 @@ export function Meter({
 
 /** The groups with usage on this account, one row each against its slice, one
  *  column per limit window. Which machines are on the account and what they ran folds away below. */
-function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[] }) {
+function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: DashboardDTO[]; now: number }) {
 	// Where a group that left this account went: the one its devices are on now.
 	const accountName = useAccountName()
 	const movedTo = (g: LiveGroupUsage) => {
@@ -727,6 +729,7 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 								</th>
 							))}
 							<th className='px-3 pb-2 font-medium'>{t('sliceColumn')}</th>
+							<th className='px-3 pb-2 font-medium'>{t('lastUseColumn')}</th>
 							<th className='px-3 pb-2 text-right font-medium'>{t('devices')}</th>
 						</tr>
 					</thead>
@@ -758,6 +761,9 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 									))}
 									<td className='px-3 py-3 whitespace-nowrap'>
 										<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
+									</td>
+									<td className='px-3 py-3 whitespace-nowrap'>
+										<LastUseCell group={g} now={now} />
 									</td>
 									<td className='px-3 py-3 text-right text-secondary'>{g.devices.length}</td>
 								</tr>
@@ -854,6 +860,34 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 				<span className='block text-xs text-secondary'>{t('sliceReal', { left: left.join(', ') })}</span>
 			)}
 		</>
+	)
+}
+
+/** The group's device that metered last, so the table says who is spending the account now. */
+function LastUseCell({ group: g, now }: { group: LiveGroupUsage; now: number }) {
+	const t = useTranslations('dash.overview')
+	let last: LiveGroupUsage['devices'][number] | undefined
+	for (const d of g.devices) {
+		if (d.lastUsedAt !== null && (last?.lastUsedAt ?? '') < d.lastUsedAt) {
+			last = d
+		}
+	}
+	if (last?.lastUsedAt == null) {
+		return null
+	}
+	const live = now > 0 && now - Date.parse(last.lastUsedAt) < IN_USE_MS
+	return (
+		<span className='flex items-center gap-2'>
+			{live && (
+				<span title={t('inUseNow')} className='size-2 shrink-0 rounded-full bg-success'>
+					<span className='sr-only'>{t('inUseNow')}</span>
+				</span>
+			)}
+			<span className='max-w-32 truncate'>{last.name}</span>
+			<span className='text-xs text-secondary'>
+				<RelativeTime date={new Date(last.lastUsedAt)} />
+			</span>
+		</span>
 	)
 }
 

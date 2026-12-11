@@ -56,6 +56,7 @@ const group = (
 	devices: GROUPS[i].devices.map((name, d) => ({
 		id: `${GROUPS[i].id}-${d}`,
 		lastSeenAt: new Date(NOW - (d + 1) * 90_000).toISOString(),
+		lastUsedAt: new Date(NOW - (d + 1) * 90_000).toISOString(),
 		name,
 	})),
 	groupId: GROUPS[i].id,

@@ -311,7 +311,9 @@ export interface LiveGroupUsage {
 	sessionAccountPct: number
 	weeklyAccountPct: number
 	/** Live devices in the group signed into this account. */
-	devices: { id: string; name: string; lastSeenAt: string | null }[]
+	/** Live devices in the group signed into this account; lastUsedAt is its latest
+	 *  event on this account in the loaded window, lastSeenAt any collector call. */
+	devices: { id: string; name: string; lastSeenAt: string | null; lastUsedAt: string | null }[]
 	/** Latest event this group metered on this account; says when a group that
 	 *  switched away was last here. */
 	lastUsedAt: string | null
@@ -1018,15 +1020,8 @@ async function loadLiveDashboard(
 	}
 	const costPctOf = (s: ShareEntry) => s.costPct
 
-	const lastUsed = new Map<string | null, number>()
-	for (const e of events) {
-		const key = e.groupId ?? null
-		lastUsed.set(key, Math.max(lastUsed.get(key) ?? 0, e.ts.getTime()))
-	}
-	const lastUsedAt = (id: string | null) => {
-		const ms = lastUsed.get(id)
-		return ms === undefined ? null : new Date(ms).toISOString()
-	}
+	const lastUsedAt = latestUse(events, e => e.groupId ?? null)
+	const deviceLastUsedAt = latestUse(events, e => e.deviceId ?? null)
 	const groupUsages: LiveGroupUsage[] = [...keys].map(id => ({
 		groupId: id,
 		...labelFor(id),
@@ -1042,7 +1037,12 @@ async function loadLiveDashboard(
 		lastUsedAt: lastUsedAt(id),
 		devices: myDevices
 			.filter(d => !d.revoked && d.groupId === id)
-			.map(d => ({ id: d.id, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, name: d.name })),
+			.map(d => ({
+				id: d.id,
+				lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
+				lastUsedAt: deviceLastUsedAt(d.id),
+				name: d.name,
+			})),
 		sessionTokens: sessionSplit.get(id)?.tokens ?? 0,
 		weeklyTokens: weeklySplit.get(id)?.tokens ?? 0,
 		sessionTotalTokens: sessionSplit.get(id)?.totalTokens ?? 0,
@@ -1132,6 +1132,18 @@ async function loadLiveDashboard(
 		sevenDayPoints: chartPoints('7d', weekStart),
 		spend,
 		...base,
+	}
+}
+
+function latestUse(events: UsageRecord[], keyOf: (e: UsageRecord) => string | null) {
+	const latest = new Map<string | null, number>()
+	for (const e of events) {
+		const key = keyOf(e)
+		latest.set(key, Math.max(latest.get(key) ?? 0, e.ts.getTime()))
+	}
+	return (key: string | null) => {
+		const ms = latest.get(key)
+		return ms === undefined ? null : new Date(ms).toISOString()
 	}
 }
 
