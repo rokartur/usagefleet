@@ -20,7 +20,6 @@ const en = {
 		dashboard: 'Dashboard',
 		fleet: 'Fleet',
 		label: 'Main',
-		open: 'Open navigation',
 	},
 	notFound: {
 		devices: 'reporting, unaffected',
@@ -69,7 +68,6 @@ const pl: typeof en = {
 		dashboard: 'Pulpit',
 		fleet: 'Flota',
 		label: 'Główna',
-		open: 'Otwórz nawigację',
 	},
 	notFound: {
 		devices: 'raportują, bez zmian',
