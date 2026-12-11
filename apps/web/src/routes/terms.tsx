@@ -1,11 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Bullets, Clause, LegalPage } from '@/components/legal-page'
 import { CONTACT_EMAIL, OPERATOR, UPDATED } from '@/lib/legal'
-import { FREE_DEVICES, PLANS } from '@/lib/plans'
 import { SITE_NAME, siteUrl } from '@/lib/site'
 
 const TITLE = `Terms — ${SITE_NAME}`
-const DESCRIPTION = `The terms you agree to by using ${SITE_NAME}: plans, billing, limits and liability.`
+const DESCRIPTION = `The terms you agree to by using ${SITE_NAME}: limits, acceptable use and liability.`
 
 export const Route = createFileRoute('/terms')({
 	head: () => {
@@ -57,34 +56,11 @@ function Terms() {
 				</p>
 			</Clause>
 
-			<Clause title='Plans and limits'>
-				<p>Plans differ by how many devices and groups you may register:</p>
-				<Bullets
-					items={[
-						`Free: ${FREE_DEVICES} device.`,
-						`${PLANS.solo.label}: ${PLANS.solo.devices} devices.`,
-						`${PLANS.fleet.label}: ${PLANS.fleet.devices} devices.`,
-						`${PLANS.custom.label}: from ${PLANS.custom.minDevices} to ${PLANS.custom.maxDevices} devices, priced per device.`,
-					]}
-				/>
+			<Clause title='Price and limits'>
 				<p>
-					Devices beyond your plan stop being accepted rather than being billed. If you downgrade, devices
-					over the new limit are parked: they keep their history and stop reporting until you delete some or
-					upgrade again.
-				</p>
-			</Clause>
-
-			<Clause title='Billing'>
-				<p>
-					Paid plans are billed monthly in advance through Stripe, in the currency shown at checkout, taxes on
-					top where they apply. Prices can change with 30 days notice by email; the new price starts at your
-					next renewal.
-				</p>
-				<p>
-					You can cancel any time from the billing portal. The plan then runs to the end of the period you
-					already paid for and does not renew, and the account falls back to Free rather than being deleted.
-					Payments already made are not refunded, including for partial months and for time you did not use.
-					If a payment fails, the account is downgraded rather than suspended.
+					The service is free: there are no plans and nothing to pay. To keep it working for everyone, the
+					operator can limit how many devices an account may register. Devices over that limit are parked:
+					they keep their history and stop reporting until the account fits the limit again.
 				</p>
 			</Clause>
 
@@ -92,15 +68,12 @@ function Terms() {
 				<Bullets
 					items={[
 						'Do not report usage you did not generate, or forge records to misrepresent them.',
-						'Do not attempt to reach another account’s data, or to bypass rate limits, plan limits or authentication.',
+						'Do not attempt to reach another account’s data, or to bypass rate limits, device limits or authentication.',
 						'Do not resell the service or run it as a service for third parties without asking first.',
 						'Do not attack the service: automated hammering, scraping the API outside the collector, or anything that degrades it for others.',
 					]}
 				/>
-				<p>
-					Break these and the account can be suspended or closed, with a refund of nothing but the obligation
-					to say why.
-				</p>
+				<p>Break these and the account can be suspended or closed, with the obligation to say why.</p>
 			</Clause>
 
 			<Clause title='Availability'>
@@ -112,7 +85,7 @@ function Terms() {
 				</p>
 				<p>
 					We can change or discontinue features. If the service is shut down entirely, account holders get at
-					least 30 days notice by email and no further charge.
+					least 30 days notice by email.
 				</p>
 			</Clause>
 
@@ -121,8 +94,7 @@ function Terms() {
 					The numbers on the dashboard are estimates derived from your local logs and Anthropic’s headers. Do
 					not use them as the only basis for a decision that costs money. To the extent the law allows,{' '}
 					{SITE_NAME} is not liable for indirect or consequential damage, lost profit, lost data or work
-					blocked by a limit you were not warned about, and total liability is capped at what you paid in the
-					twelve months before the claim.
+					blocked by a limit you were not warned about.
 				</p>
 				<p>Nothing here limits rights you have as a consumer that cannot be limited by agreement.</p>
 			</Clause>

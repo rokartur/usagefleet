@@ -6,9 +6,9 @@ import { createTranslator } from 'use-intl'
 import { db } from '@/db'
 import { anthropicAdminKeys, claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '@/db/schema'
 import { ADMIN_KEY_PREFIX, checkAdminKey, sealAdminKey } from '@/lib/anthropic-admin'
-import { accountPlan } from '@/lib/billing'
 import { connectClaudeAccount, startClaudeLogin } from '@/lib/claude-oauth'
 import { ensureDefaultGroup, ensureSettings } from '@/lib/data'
+import { deviceLimit } from '@/lib/device-limit'
 import { generateDeviceToken } from '@/lib/device-token'
 import { detectLocale } from '@/lib/i18n'
 import { isNotifyMode } from '@/lib/notify-modes'
@@ -78,10 +78,10 @@ export const createGroup = createServerFn({ method: 'POST' })
 		if (!name) {
 			return
 		}
-		// One group per device slot the plan pays for. Silently ignore over-cap
+		// One group per device slot of a limited account. Silently ignore over-cap
 		// creates; the UI also disables the form.
-		const { deviceLimit } = await accountPlan(user.id)
-		if ((await groupCount(user.id)) >= deviceLimit) {
+		const maxGroups = await deviceLimit(user.id)
+		if (maxGroups !== null && (await groupCount(user.id)) >= maxGroups) {
 			return
 		}
 		await db.insert(groups).values({
@@ -261,8 +261,8 @@ export const createDevice = createServerFn({ method: 'POST' })
 			.select({ n: sql<number>`count(*)::int` })
 			.from(devices)
 			.where(and(eq(devices.userId, user.id), eq(devices.revoked, false)))
-		const { deviceLimit: maxDevices } = await accountPlan(user.id)
-		if (active >= maxDevices) {
+		const maxDevices = await deviceLimit(user.id)
+		if (maxDevices !== null && active >= maxDevices) {
 			// Thrown server-side but rendered by the client as-is, so it has to be
 			// translated here rather than at the call site.
 			const locale = detectLocale()
@@ -287,8 +287,8 @@ export const createDevice = createServerFn({ method: 'POST' })
 /** One-way: a device is either active or revoked, never removed.
  *
  *  Deleting it would take the usage history it reported with it, and a token
- *  that once existed should stay auditable. Revoked rows don't hold a plan
- *  slot, so keeping them costs the user nothing. */
+ *  that once existed should stay auditable. Revoked rows don't count toward
+ *  the device limit, so keeping them costs the user nothing. */
 export const revokeDevice = createServerFn({ method: 'POST' })
 	.inputValidator((formData: FormData) => formData)
 	.handler(async ({ data: formData }) => {

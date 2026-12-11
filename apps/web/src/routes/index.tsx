@@ -8,37 +8,30 @@ import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segment
 import { IconArrowRight } from '@tabler/icons-react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { cn } from 'cn'
 import type { Variants } from 'motion/react'
 import { motion, MotionConfig, useScroll, useTransform } from 'motion/react'
-import { createTranslator, useLocale, useTranslations } from 'use-intl'
+import { createTranslator, useTranslations } from 'use-intl'
 import { GroupDot, Meter, SliceBar } from '@/components/LiveDashboard'
 import { SiteFooter } from '@/components/site-footer'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
 import { formatTokens, formatUsd } from '@/lib/format'
-import { detectLocale, LOCALE_CURRENCY } from '@/lib/i18n'
+import { detectLocale } from '@/lib/i18n'
 import type { Locale } from '@/lib/i18n'
 import { buttonClassName } from '@/lib/link-button'
-import { formatPlanPrice, FREE_DEVICES, PLANS, planPriceCents } from '@/lib/plans'
-import type { PaidPlan, PlanPrices } from '@/lib/plans'
 import { getSession } from '@/lib/session'
 import { PACKAGE_URL, REPO_URL, SITE_NAME, siteUrl } from '@/lib/site'
-import { planPrices } from '@/lib/stripe-prices'
 import { MESSAGES } from '@/messages'
 
 // The marketing page stays public for everyone; a signed-in visitor just gets
 // app links instead of sign-in links. Session lives in a cookie, so this has to
-// be resolved on the server — as do the prices, which come from Stripe.
-const landing = createServerFn().handler(async () => {
-	const [session, prices] = await Promise.all([getSession(), planPrices(LOCALE_CURRENCY[detectLocale()])])
-	return { signedIn: Boolean(session), prices }
-})
+// be resolved on the server.
+const landing = createServerFn().handler(async () => ({ signedIn: Boolean(await getSession()) }))
 
 /** The questions that decide whether someone installs it, answered in the same
  *  words the collector uses. Every one of these is a real invariant, not copy.
  *  Message keys rather than text, because the markup and the structured data
  *  both render them and the page has two languages to render them in. */
-const FAQ = ['apiKey', 'prompts', 'split', 'downgrade', 'guard'] as const
+const FAQ = ['apiKey', 'prompts', 'split', 'selfHost', 'guard'] as const
 
 // Under 60 characters so Google shows it whole, and leading with the words a
 // search for this product actually contains rather than with the brand alone.
@@ -46,7 +39,7 @@ const title = (locale: Locale) => `${MESSAGES[locale].landing.meta.title} — ${
 
 export const Route = createFileRoute('/')({
 	loader: () => landing(),
-	head: ({ loaderData }) => {
+	head: () => {
 		const url = `${siteUrl()}/`
 		const locale = detectLocale()
 		const description = MESSAGES[locale].common.siteDescription
@@ -54,11 +47,6 @@ export const Route = createFileRoute('/')({
 		// component around it, so it gets its own translator over the same messages.
 		const t = createTranslator({ locale, messages: MESSAGES[locale], namespace: 'landing' })
 		const pageTitle = title(locale)
-		// Offers need the Stripe prices, which only exist once the loader has run;
-		// on a client-side navigation the page is already indexed, so skip them.
-		const offered = loaderData
-			? [...pricingTiers(loaderData.prices, locale), customTier(loaderData.prices, locale)]
-			: []
 		return {
 			meta: [
 				{ title: pageTitle },
@@ -71,7 +59,7 @@ export const Route = createFileRoute('/')({
 			],
 			links: [{ rel: 'canonical', href: url }],
 			// Structured data: the only page a crawler can reach, so it carries the
-			// product description and the price list rendered below.
+			// product description and the price, which is none.
 			scripts: [
 				{
 					type: 'application/ld+json',
@@ -84,17 +72,7 @@ export const Route = createFileRoute('/')({
 						applicationCategory: 'DeveloperApplication',
 						operatingSystem: 'macOS, Linux, Windows',
 						sameAs: [REPO_URL, PACKAGE_URL],
-						// The same tiers the pricing section renders, so the two can't
-						// disagree. Custom is quoted at its entry price, hence "from".
-						offers: offered.map(tier => ({
-							'@type': 'Offer',
-							name: tier.plan,
-							price: (tier.priceCents / 100).toFixed(2),
-							priceCurrency: (loaderData?.prices.currency ?? 'usd').toUpperCase(),
-							description: `${tier.id === 'custom' ? t('meta.offerFrom') : ''}${t('meta.offerDevices', {
-								count: tier.devices,
-							})}`,
-						})),
+						offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
 					}),
 				},
 				// The FAQ section, in the shape Google reads. Same source array as the
@@ -154,79 +132,6 @@ const STEPS = [
 // it also uploads cwd, git branch, hostname, model and session id.
 const SPECS = ['source', 'split', 'privacy'] as const
 
-/** Max groups always equals the plan's device cap, so one number drives both
- *  rows. `highlight` marks the tier the columns lean on. */
-// Device count is the only thing a subscription actually gates (see plans.ts),
-// so every perk line below has to be something all tiers really get. `id` is
-// what the CTA carries through sign-in so /account can preselect the plan.
-interface Tier {
-	id: PaidPlan | null
-	plan: string
-	note: string
-	price: string
-	period: string | null
-	/** Entry price in cents, for the structured-data offer. */
-	priceCents: number
-	devices: number
-	highlight: boolean
-}
-
-// Plan names stay as they are: Free, Solo, Fleet and Custom are what the
-// billing page, Stripe and the support inbox all call them.
-function pricingTiers(prices: PlanPrices, locale: Locale): Tier[] {
-	const m = MESSAGES[locale].landing.pricing
-	return [
-		{
-			id: null,
-			plan: 'Free',
-			note: m.notes.free,
-			// Zero still goes through the formatter: "$0" is only right in one of
-			// the two currencies this page can be priced in.
-			price: formatPlanPrice(0, prices, locale),
-			period: null,
-			priceCents: 0,
-			devices: FREE_DEVICES,
-			highlight: false,
-		},
-		{
-			id: 'solo',
-			plan: PLANS.solo.label,
-			note: m.notes.solo,
-			price: formatPlanPrice(prices.amounts.solo, prices, locale),
-			period: m.perMonth,
-			priceCents: prices.amounts.solo,
-			devices: PLANS.solo.devices,
-			highlight: true,
-		},
-		{
-			id: 'fleet',
-			plan: PLANS.fleet.label,
-			note: m.notes.fleet,
-			price: formatPlanPrice(prices.amounts.fleet, prices, locale),
-			period: m.perMonth,
-			priceCents: prices.amounts.fleet,
-			devices: PLANS.fleet.devices,
-			highlight: false,
-		},
-	]
-}
-
-/** Priced per device rather than by tier: `devices` and `price` here are the
- *  floor, not the whole offer. */
-function customTier(prices: PlanPrices, locale: Locale): Tier {
-	const m = MESSAGES[locale].landing.pricing
-	return {
-		id: 'custom',
-		plan: PLANS.custom.label,
-		note: m.notes.custom,
-		price: formatPlanPrice(prices.amounts.custom, prices, locale),
-		period: m.perDevicePerMonth,
-		priceCents: planPriceCents('custom', PLANS.custom.minDevices, prices),
-		devices: PLANS.custom.minDevices,
-		highlight: false,
-	}
-}
-
 // ─── Motion language ─────────────────────────────────────────────────────────
 // One curve, one gesture: everything rises a little and resolves out of a short
 // blur. Blocks that arrive together do it in sequence rather than all at once.
@@ -268,10 +173,8 @@ const ROLL_CHAR: Variants = {
 }
 
 function Landing() {
-	const { signedIn, prices } = Route.useLoaderData()
-	const locale = useLocale()
+	const { signedIn } = Route.useLoaderData()
 	const t = useTranslations('landing')
-	const tiers = [...pricingTiers(prices, locale), customTier(prices, locale)]
 	const appHref = signedIn ? '/dashboard' : '/login'
 	const appLabel = signedIn ? t('nav.app') : t('primaryCta.getStarted')
 
@@ -311,8 +214,8 @@ function Landing() {
 							<a href='#how' className='transition-colors hover:text-foreground'>
 								{t('nav.how')}
 							</a>
-							<a href='#pricing' className='transition-colors hover:text-foreground'>
-								{t('nav.pricing')}
+							<a href='#open' className='transition-colors hover:text-foreground'>
+								{t('nav.open')}
 							</a>
 							<a href='#faq' className='transition-colors hover:text-foreground'>
 								{t('nav.faq')}
@@ -442,98 +345,28 @@ function Landing() {
 						</Stagger>
 					</section>
 
-					<section id='pricing' className='scroll-mt-20 pt-28 sm:pt-36'>
+					<section id='open' className='scroll-mt-20 pt-28 sm:pt-36'>
 						<SectionHead
 							title={
 								<>
-									{t('pricing.title')}
+									{t('open.title')}
 									<br />
-									<span className='text-secondary'>{t('pricing.titleSecond')}</span>
+									<span className='text-secondary'>{t('open.titleSecond')}</span>
 								</>
 							}
-							lead={t('pricing.lead')}
+							lead={t('open.lead')}
 						/>
-						{/* Custom rides in the grid as a fourth column instead of a stranded
-						    row below it: same lines as the rest, its price is just per device. */}
-						<Stagger className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-							{tiers.map(tier => (
-								<motion.div
-									key={tier.plan}
-									data-reveal
-									variants={RISE_ITEM}
-									className={cn(
-										'flex flex-col gap-4 rounded-(--radius-surface) border bg-surface p-6',
-										tier.highlight && 'border-(--border-strong) bg-surface-muted',
-									)}
-								>
-									<div className='flex items-center justify-between gap-2'>
-										<span className='text-lg font-medium tracking-tight'>{tier.plan}</span>
-										{tier.highlight ? (
-											<Badge size='sm'>{tier.note}</Badge>
-										) : (
-											<span className='truncate text-xs text-secondary'>{tier.note}</span>
-										)}
-									</div>
-									<div className='flex items-baseline text-4xl leading-none font-medium tracking-[-0.03em] tabular-nums'>
-										<RollIn text={tier.price} />
-										{tier.period && (
-											<span className='ml-1.5 text-sm font-normal tracking-normal text-secondary'>
-												{tier.period}
-											</span>
-										)}
-									</div>
-									<ul className='flex flex-col gap-1.5 text-sm text-secondary'>
-										<li>
-											<b className='font-medium text-foreground tabular-nums'>{tier.devices}</b>
-											{tier.id === 'custom' ? (
-												<>
-													{t('pricing.rangeTo')}
-													<b className='font-medium text-foreground tabular-nums'>
-														{PLANS.custom.maxDevices}
-													</b>
-												</>
-											) : null}{' '}
-											{/* Custom shows a range, so the noun has to agree with the
-											    number the reader ends on, not with the floor. */}
-											{t('pricing.devices', {
-												count: tier.id === 'custom' ? PLANS.custom.maxDevices : tier.devices,
-											})}
-										</li>
-										<li>
-											{tier.id === 'custom' ? (
-												t('pricing.asManyGroups')
-											) : (
-												<>
-													<b className='font-medium text-foreground tabular-nums'>
-														{tier.devices}
-													</b>{' '}
-													{t('pricing.groups', { count: tier.devices })}
-												</>
-											)}
-										</li>
-									</ul>
-									{/* /login drops ?plan= for anyone already signed in, so send
-									    them straight to the page that acts on it. */}
-									<Link
-										to={signedIn ? '/account' : '/login'}
-										search={tier.id ? { plan: tier.id } : {}}
-										className={buttonClassName({
-											variant: tier.highlight ? 'primary' : 'secondary',
-											className: 'mt-auto w-full justify-center',
-										})}
-									>
-										{tier.highlight
-											? t('pricing.choose', { plan: tier.plan })
-											: t('pricing.start', { plan: tier.plan })}
-									</Link>
-								</motion.div>
-							))}
-						</Stagger>
-						{/* The plans differ in device and group count and nothing else, so
-						    the shared half is stated once under all of them. */}
+						<Reveal className='flex flex-wrap justify-center gap-3'>
+							<Link to={appHref} className={buttonClassName({ size: 'lg' })}>
+								{appLabel}
+							</Link>
+							<a href={REPO_URL} className={buttonClassName({ size: 'lg', variant: 'secondary' })}>
+								{t('open.source')}
+							</a>
+						</Reveal>
 						<Reveal className='mt-6 text-center text-sm text-secondary'>
-							<span className='font-medium text-foreground'>{t('pricing.everyPlan')}:</span>{' '}
-							{t('pricing.everyPlanBody')}
+							<span className='font-medium text-foreground'>{t('open.included')}:</span>{' '}
+							{t('open.includedBody')}
 						</Reveal>
 					</section>
 
@@ -608,8 +441,6 @@ function Word({ children, delay, className }: { children: string; delay: number;
 	)
 }
 
-/** Prices arrive digit by digit, each rising inside its own clipped box. The
- *  characters are decorative once split, so the whole number is the label. */
 /** Text that rolls in character by character. Keyed remounts replay it, which
  *  is how the install command animates when the package manager changes: an
  *  element remounted inside the viewport fires whileInView straight away. */
@@ -617,7 +448,7 @@ function RollIn({ text, stagger = 0.045 }: { text: string; stagger?: number }) {
 	return (
 		// The trigger has to sit on the unclipped wrapper: a character parked below
 		// its own overflow-hidden box has an empty intersection rect, so a
-		// whileInView on it would never fire and the price would never appear.
+		// whileInView on it would never fire and the text would never appear.
 		<motion.span
 			data-reveal
 			aria-label={text}
@@ -709,8 +540,8 @@ function InstallPicker() {
 						$
 					</span>
 					{/* key remounts the line on every switch, so the new command rolls in
-					    character by character. Tighter stagger than the prices: 26
-					    characters at the price cadence would take over a second. */}
+					    character by character. Tighter stagger than the default: 26
+					    characters at that cadence would take over a second. */}
 					<code>
 						<RollIn key={manager} text={command} stagger={0.012} />
 					</code>

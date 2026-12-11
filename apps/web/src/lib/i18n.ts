@@ -22,10 +22,6 @@ declare module 'use-intl' {
 	}
 }
 
-/** What each locale is billed in. Stripe still owns the amounts — this only
- *  says which of a price's `currency_options` to read. */
-export const LOCALE_CURRENCY: Record<Locale, string> = { en: 'usd', pl: 'pln' }
-
 /** Highest-q supported language in an Accept-Language header. Sorting by q
  *  matters: "en-US,en;q=0.9,pl;q=0.8" is an English speaker who also reads
  *  Polish, and a substring test would serve them the wrong site. */

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Badge } from '@rokartur/ui/badge'
 import { Button } from '@rokartur/ui/button'
 import { Checkbox } from '@rokartur/ui/checkbox'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
@@ -13,38 +12,35 @@ import {
 import { Switch } from '@rokartur/ui/switch'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { desc, eq, inArray, sql } from 'drizzle-orm'
+import { desc, eq, sql } from 'drizzle-orm'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
 import type { FormAction } from '@/components/ActionForm'
 import { RelativeTime } from '@/components/RelativeTime'
 import { db } from '@/db'
-import { devices, subscription, user, userSettings } from '@/db/schema'
+import { devices, user, userSettings } from '@/db/schema'
+import { createAccount, setPassword } from '@/lib/accounts'
 import { assertDeletable } from '@/lib/auth'
-import { ENTITLING_STATUSES } from '@/lib/billing'
 import { ensureSettings } from '@/lib/data'
+import { parseDeviceLimit } from '@/lib/device-limit'
 import { isAdminEmail } from '@/lib/flags'
 import { buttonClassName } from '@/lib/link-button'
-import { FREE_DEVICES, isPaidPlan, PLANS, parseFreeDeviceLimit, planDevices, planLabel } from '@/lib/plans'
-import type { PlanId } from '@/lib/plans'
 import { requireAdmin } from '@/lib/session'
 
 /** Newest accounts first, capped: this is an operator list, not a CRM. */
 const LIST_LIMIT = 200
 
-/** Every account with the two numbers an operator actually needs: what they pay
- *  for and what they use. Three flat queries joined in memory rather than one
- *  per user — accountPlan() is per-account by design and would be N+1 here. */
+/** Every account with the two numbers an operator actually needs: what it may
+ *  hold and what it uses. Two flat queries joined in memory rather than one per user. */
 const adminData = createServerFn().handler(async () => {
 	await requireAdmin()
-	const [accounts, deviceCounts, subs] = await Promise.all([
+	const [accounts, deviceCounts] = await Promise.all([
 		db
 			.select({
 				createdAt: user.createdAt,
+				deviceLimit: userSettings.deviceLimit,
 				email: user.email,
-				emailVerified: user.emailVerified,
 				enforcedBlocking: userSettings.enforcedBlocking,
-				freeDeviceLimit: userSettings.freeDeviceLimit,
 				id: user.id,
 				poolEnabled: userSettings.poolEnabled,
 				username: user.displayUsername,
@@ -58,50 +54,45 @@ const adminData = createServerFn().handler(async () => {
 			.from(devices)
 			.where(eq(devices.revoked, false))
 			.groupBy(devices.userId),
-		db
-			.select({ plan: subscription.plan, referenceId: subscription.referenceId, seats: subscription.seats })
-			.from(subscription)
-			.where(inArray(subscription.status, ENTITLING_STATUSES))
-			.orderBy(desc(subscription.periodEnd)),
 	])
 
 	const active = new Map(deviceCounts.map(row => [row.userId, row.n]))
-	// Ordered by periodEnd desc, so the first row per user is the one
-	// accountPlan() would have picked.
-	const paid = new Map<string, { plan: PlanId; seats: number | null }>()
-	for (const row of subs) {
-		if (isPaidPlan(row.plan) && !paid.has(row.referenceId)) {
-			paid.set(row.referenceId, { plan: row.plan, seats: row.seats })
-		}
-	}
-
-	return accounts.map(a => {
-		const sub = paid.get(a.id)
-		const plan: PlanId = sub?.plan ?? 'free'
-		return {
-			...a,
-			activeDevices: active.get(a.id) ?? 0,
-			// Mirrors assertDeletable() so the button only shows where it can work.
-			deletable: plan === 'free' && !isAdminEmail(a.email),
-			deviceLimit: plan === 'free' ? (a.freeDeviceLimit ?? FREE_DEVICES) : planDevices(plan, sub?.seats ?? null),
-			// Null when the account never saved a settings row.
-			enforcedBlocking: a.enforcedBlocking ?? false,
-			plan,
-			poolEnabled: a.poolEnabled ?? false,
-		}
-	})
+	return accounts.map(a => ({
+		...a,
+		activeDevices: active.get(a.id) ?? 0,
+		// Mirrors assertDeletable() so the button only shows where it can work.
+		deletable: !isAdminEmail(a.email),
+		// Null when the account never saved a settings row.
+		enforcedBlocking: a.enforcedBlocking ?? false,
+		poolEnabled: a.poolEnabled ?? false,
+	}))
 })
 
-/** Grant (or clear) one account's device allowance while it has no
- *  subscription. Empty input clears the grant back to the catalog default. */
-const setFreeDeviceLimit = createServerFn({ method: 'POST' })
+/** Cap (or uncap) how many active devices one account may hold. Empty input clears the limit. */
+const setDeviceLimit = createServerFn({ method: 'POST' })
 	.inputValidator((formData: FormData) => formData)
 	.handler(async ({ data: formData }) => {
 		await requireAdmin()
 		const userId = String(formData.get('userId'))
-		const limit = parseFreeDeviceLimit(String(formData.get('freeDeviceLimit') ?? ''))
+		const limit = parseDeviceLimit(String(formData.get('deviceLimit') ?? ''))
 		await ensureSettings(userId)
-		await db.update(userSettings).set({ freeDeviceLimit: limit }).where(eq(userSettings.userId, userId))
+		await db.update(userSettings).set({ deviceLimit: limit }).where(eq(userSettings.userId, userId))
+	})
+
+/** A new account, made by an admin: the only way in unless ALLOW_SIGNUP=true. */
+const createUser = createServerFn({ method: 'POST' })
+	.inputValidator((formData: FormData) => formData)
+	.handler(async ({ data: formData }) => {
+		await requireAdmin()
+		await createAccount(String(formData.get('email')), String(formData.get('password')))
+	})
+
+/** A new password for one account, since no reset link is ever mailed. */
+const setUserPassword = createServerFn({ method: 'POST' })
+	.inputValidator((formData: FormData) => formData)
+	.handler(async ({ data: formData }) => {
+		await requireAdmin()
+		await setPassword(String(formData.get('userId')), String(formData.get('password')))
 	})
 
 /** Pin the prompt guard on for one account; see `userSettings.enforcedBlocking`. */
@@ -141,7 +132,7 @@ const deleteUser = createServerFn({ method: 'POST' })
 		if (!target) {
 			throw new Error('User not found')
 		}
-		await assertDeletable(target)
+		assertDeletable(target)
 		// Sessions, devices, groups and usage all cascade from the user row.
 		await db.delete(user).where(eq(user.id, target.id))
 	})
@@ -156,9 +147,35 @@ function AdminPage() {
 	const tActions = useTranslations('dash.actions')
 	const accounts = Route.useLoaderData()
 	const [picked, setPicked] = useState<string[]>([])
+	const [created, setCreated] = useState(0)
 	return (
 		<>
-			<p className='text-sm text-secondary'>{t('lead', { count: accounts.length, fallback: FREE_DEVICES })}</p>
+			<p className='text-sm text-secondary'>{t('lead', { count: accounts.length })}</p>
+			<ActionForm
+				// Remounted after each account so the password does not stay in the field.
+				key={created}
+				action={createUser}
+				onSuccess={() => setCreated(count => count + 1)}
+				className='flex flex-wrap items-end gap-2'
+				loadingMessage={t('creating')}
+				successMessage={t('created')}
+				errorMessage={t('createFailed')}
+			>
+				<div className='w-64'>
+					<Input label={t('createEmail')} name='email' type='email' required autoComplete='off' />
+				</div>
+				<div className='w-56'>
+					<Input
+						label={t('newPassword')}
+						name='password'
+						type='password'
+						required
+						minLength={8}
+						autoComplete='new-password'
+					/>
+				</div>
+				<Button type='submit'>{t('create')}</Button>
+			</ActionForm>
 			{picked.length > 0 && (
 				<div className='flex items-center gap-3 text-sm'>
 					<span className='text-secondary'>{t('selected', { count: picked.length })}</span>
@@ -195,11 +212,6 @@ function AdminPage() {
 									className='mr-2 align-middle'
 								/>
 								<span className='font-medium'>{a.email}</span>
-								{!a.emailVerified && (
-									<Badge tone='warning' size='sm' className='ml-2'>
-										{t('unverified')}
-									</Badge>
-								)}
 								{a.username && <p className='text-xs text-secondary'>{a.username}</p>}
 							</>
 						),
@@ -215,32 +227,29 @@ function AdminPage() {
 						),
 					},
 					{
-						key: 'plan',
-						label: t('plan'),
-						sortable: true,
-						render: (_, a) => (
-							<Badge tone={a.plan === 'free' ? 'neutral' : 'info'} size='sm'>
-								{planLabel(a.plan)}
-							</Badge>
-						),
-					},
-					{
 						key: 'activeDevices',
 						label: t('devices'),
 						numeric: true,
 						sortable: true,
 						render: (_, a) => (
-							<span className={a.activeDevices > a.deviceLimit ? 'text-warning' : undefined}>
-								{a.activeDevices} / {a.deviceLimit}
+							<span
+								className={
+									a.deviceLimit !== null && a.activeDevices > a.deviceLimit
+										? 'text-warning'
+										: undefined
+								}
+							>
+								{a.activeDevices}
+								{a.deviceLimit !== null && ` / ${a.deviceLimit}`}
 							</span>
 						),
 					},
 					{
-						key: 'freeDeviceLimit',
-						label: t('freeAllowance'),
+						key: 'deviceLimit',
+						label: t('deviceLimit'),
 						render: (_, a) => (
 							<ActionForm
-								action={setFreeDeviceLimit}
+								action={setDeviceLimit}
 								className='flex items-center gap-2'
 								loadingMessage={t('updating', { email: a.email })}
 								successMessage={t('updated', { email: a.email })}
@@ -251,12 +260,11 @@ function AdminPage() {
 								<div className='w-24 [&_label]:sr-only'>
 									<Input
 										label={t('limitLabel', { email: a.email })}
-										defaultValue={a.freeDeviceLimit ?? ''}
+										defaultValue={a.deviceLimit ?? ''}
 										inputMode='numeric'
-										max={PLANS.custom.maxDevices}
 										min={0}
-										name='freeDeviceLimit'
-										placeholder={String(FREE_DEVICES)}
+										name='deviceLimit'
+										placeholder={t('noLimit')}
 										type='number'
 									/>
 								</div>
@@ -306,6 +314,7 @@ function AdminPage() {
 								>
 									{t('view')}
 								</Link>
+								<SetPasswordDialog userId={a.id} email={a.email} />
 								{a.deletable && (
 									<Dialog>
 										<DialogTrigger render={<Button variant='danger' size='sm' />}>
@@ -354,6 +363,47 @@ function AdminPage() {
 }
 
 /** One admin-only switch of an account. Saves on change, like the devices page's blocking toggle. */
+/** Closes on success so the new password does not stay on screen. */
+function SetPasswordDialog({ userId, email }: { userId: string; email: string }) {
+	const t = useTranslations('dash.admin')
+	const tActions = useTranslations('dash.actions')
+	const [open, setOpen] = useState(false)
+	return (
+		<Dialog open={open} onOpenChange={setOpen}>
+			<DialogTrigger render={<Button variant='secondary' size='sm' />}>{t('setPassword')}</DialogTrigger>
+			<DialogPopup>
+				<DialogHeader title={t('setPasswordTitle', { email })} description={t('setPasswordDescription')} />
+				<DialogBody>
+					<ActionForm
+						action={setUserPassword}
+						onSuccess={() => setOpen(false)}
+						className='grid gap-4'
+						loadingMessage={t('updating', { email })}
+						successMessage={t('updated', { email })}
+						errorMessage={t('updateFailed', { email })}
+					>
+						<input type='hidden' name='userId' value={userId} />
+						<Input
+							label={t('newPassword')}
+							name='password'
+							type='password'
+							required
+							minLength={8}
+							autoComplete='new-password'
+						/>
+						<div className='flex justify-end gap-2'>
+							<DialogClose render={<Button variant='secondary' type='button' />}>
+								{tActions('cancel')}
+							</DialogClose>
+							<Button type='submit'>{tActions('save')}</Button>
+						</div>
+					</ActionForm>
+				</DialogBody>
+			</DialogPopup>
+		</Dialog>
+	)
+}
+
 function SettingToggle({
 	action,
 	name,

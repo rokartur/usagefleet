@@ -78,8 +78,6 @@ export default defineConfig({
 		'promise/avoid-new': 'off',
 		'promise/prefer-await-to-callbacks': 'off',
 		'promise/prefer-await-to-then': 'off',
-		// `import Stripe from 'stripe'` is stripe's own documented import.
-		'import/no-named-as-default': 'off',
 		// This build does not run the React Compiler; its lint family reports
 		// "cannot compile this syntax" notices and compiler-grade dependency
 		// analysis, not bugs in code that never compiles through it.

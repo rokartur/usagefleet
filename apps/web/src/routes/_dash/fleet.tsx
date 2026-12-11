@@ -10,7 +10,7 @@ import {
 	EmptyStateTitle,
 } from '@rokartur/ui/empty-state'
 import { IconDevices, IconTrash } from '@tabler/icons-react'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useTranslations } from 'use-intl'
 import { AddDeviceForm } from '@/components/AddDeviceForm'
@@ -25,7 +25,6 @@ import {
 import { GroupFormDialog } from '@/components/groups/GroupFormDialog'
 import { RelativeTime } from '@/components/RelativeTime'
 import { deleteGroup } from '@/lib/actions'
-import { accountPlan } from '@/lib/billing'
 import {
 	backfillUngroupedDevices,
 	enforceGroup,
@@ -35,18 +34,18 @@ import {
 	loadDevicesWithAccounts,
 	slottedGroups,
 } from '@/lib/data'
+import { deviceLimit } from '@/lib/device-limit'
 import { OS_LABEL } from '@/lib/format'
-import { planLabel } from '@/lib/plans'
 import { requireUser } from '@/lib/session'
 
 const fleetData = createServerFn().handler(async () => {
 	const user = await requireUser()
 	// Enforce the "every device is grouped" invariant before listing.
 	await backfillUngroupedDevices(user.id)
-	const [devices, storedGroups, plan, settings, slotDevices] = await Promise.all([
+	const [devices, storedGroups, limit, settings, slotDevices] = await Promise.all([
 		listDevices(user.id),
 		listGroups(user.id),
-		accountPlan(user.id),
+		deviceLimit(user.id),
 		ensureSettings(user.id),
 		loadDevicesWithAccounts(user.id),
 	])
@@ -72,7 +71,7 @@ const fleetData = createServerFn().handler(async () => {
 			: devices,
 		enforced,
 		groups,
-		plan,
+		limit,
 		sliceShare: shares.size <= 1 ? Math.max(1, ...shares) : null,
 	}
 })
@@ -87,21 +86,22 @@ export const Route = createFileRoute('/_dash/fleet')({
 function FleetPage() {
 	const t = useTranslations('dash.devices')
 	const tGroups = useTranslations('dash.groups')
-	const { devices, enforced, groups, plan, sliceShare } = Route.useLoaderData()
+	const { devices, enforced, groups, limit, sliceShare } = Route.useLoaderData()
 	const [showRevoked, setShowRevoked] = useState(false)
 	// Revoked devices don't hold a slot — must match createDevice's count.
 	const activeDevices = devices.filter(d => !d.revoked)
 	const active = activeDevices.length
-	const atCap = active >= plan.deviceLimit
-	// One group per device slot the plan pays for.
-	const groupsAtCap = groups.length >= plan.deviceLimit
-	// Same rule the collector APIs enforce (lib/billing.ts deviceWithinPlan):
+	// Null is no limit: an account is capped only once an admin sets one.
+	const atCap = limit !== null && active >= limit
+	// One group per device slot of a limited account.
+	const groupsAtCap = limit !== null && groups.length >= limit
+	// Same rule the collector APIs enforce (lib/device-limit.ts deviceWithinLimit):
 	// slots go to the oldest devices, the newest overflow is parked — still
-	// listed and still revivable, just not accepting data until you upgrade.
+	// listed and still revivable, just not accepting data until it fits.
 	const parked = new Set(
-		[...activeDevices]
+		activeDevices
 			.toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-			.slice(plan.deviceLimit)
+			.slice(limit ?? activeDevices.length)
 			.map(d => d.id),
 	)
 	const groupOptions = groups.map(g => ({ id: g.id, name: g.name }))
@@ -139,22 +139,11 @@ function FleetPage() {
 			<div className='flex flex-wrap items-center justify-between gap-3'>
 				<p className='text-sm text-secondary'>
 					<span className='text-foreground tabular-nums'>
-						{t('count', { active, limit: plan.deviceLimit })}
+						{limit === null ? active : t('count', { active, limit })}
 					</span>{' '}
-					{t('slots', { count: active, plan: planLabel(plan.plan) })} ·{' '}
-					<span className='tabular-nums'>{groups.length}</span>{' '}
+					{t('slots', { count: active })} · <span className='tabular-nums'>{groups.length}</span>{' '}
 					{sliceShare === null ? tGroups('slotsPerAccount') : tGroups('slots', { share: sliceShare })}
-					{atCap && (
-						<span className='text-warning'>
-							{t.rich('atCap', {
-								upgrade: chunks => (
-									<Link to='/account' className='underline underline-offset-2'>
-										{chunks}
-									</Link>
-								),
-							})}
-						</span>
-					)}
+					{atCap && <span className='text-warning'>{t('atCap')}</span>}
 					{groupsAtCap && !atCap && <span className='text-warning'>{tGroups('atCap')}</span>}
 					{enforced && <span className='text-warning'>{tGroups('enforced')}</span>}
 				</p>

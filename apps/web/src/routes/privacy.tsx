@@ -73,11 +73,10 @@ function Privacy() {
 			<Clause title='What the account stores'>
 				<Bullets
 					items={[
-						'Your email address and display name, from GitHub, Google or the address you signed up with.',
-						'A password hash, if you signed up with an email and password.',
+						'Your email address and display name.',
+						'A password hash.',
 						'Session records so you stay signed in.',
 						'The device and group names you type, and a SHA-256 hash of each device token. The token itself is shown once and never stored.',
-						'Your Stripe customer and subscription identifiers, plan and status. Card details never touch our server.',
 					]}
 				/>
 			</Clause>
@@ -87,19 +86,12 @@ function Privacy() {
 					Usage records, devices, groups and account details are processed to deliver the service you signed
 					up for, which is performance of a contract under Article 6(1)(b) GDPR. Rate limiting, token hashing
 					and abuse prevention rest on our legitimate interest in keeping the service working, Article
-					6(1)(f). Billing records are kept because tax law says to, Article 6(1)(c).
+					6(1)(f).
 				</p>
 			</Clause>
 
 			<Clause title='Who else sees it'>
-				<Bullets
-					items={[
-						'Stripe, for payments and the billing portal.',
-						'Resend, to deliver verification and password reset email.',
-						'GitHub and Google, only if you choose to sign in with them, and only the sign-in exchange itself.',
-						'The infrastructure the server and its database run on.',
-					]}
-				/>
+				<Bullets items={['The infrastructure the server and its database run on.']} />
 				<p>
 					That is the whole list. There are no analytics scripts, no advertising pixels and no third-party
 					trackers on this site, and your data is never sold or shared for marketing. Some of these providers
@@ -118,16 +110,13 @@ function Privacy() {
 				<p>
 					Usage records stay until you delete the device they came from, or the account. Deleting a device
 					removes its records; deleting a group leaves its devices ungrouped rather than deleting anything.
-					Invoices and payment records live in Stripe for as long as accounting rules require.
 				</p>
 			</Clause>
 
 			<Clause title='Deleting everything'>
 				<p>
 					Settings has a delete button. It removes the account and, by cascade, every device, group, usage
-					record, limit sample and session attached to it. An active paid plan has to be cancelled first:
-					nothing on our side can cancel a Stripe subscription for an account that no longer exists, so the
-					delete is refused rather than leaving a card being charged.
+					record, limit sample and session attached to it.
 				</p>
 				<p>
 					To stop reporting without deleting anything, run{' '}

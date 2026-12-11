@@ -76,7 +76,7 @@ const GROUP_ID = sql`COALESCE(${usageEvents.groupId}, d.group_id)`
  *  is dead weight kept only because dropping columns is one-way (see
  *  db/schema.ts), and a bare `select()` would ship all of it to the browser on
  *  every dashboard load — `settings` is returned wholesale by the settings route.
- *  `freeDeviceLimit` is absent on purpose: billing.ts and the admin panel read it
+ *  `deviceLimit` is absent on purpose: device-limit.ts and the admin panel read it
  *  with their own narrow selects. */
 const SETTINGS_COLS = {
 	enforcedBlocking: userSettings.enforcedBlocking,

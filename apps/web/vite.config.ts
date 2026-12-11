@@ -17,7 +17,11 @@ export default defineConfig({
 		nitro({
 			preset: 'bun',
 			compressPublicAssets: true,
-			plugins: ['./src/server/no-store-missing-assets.ts', './src/server/reset-push.ts'],
+			plugins: [
+				'./src/server/no-store-missing-assets.ts',
+				'./src/server/reset-push.ts',
+				'./src/server/seed-admins.ts',
+			],
 		}),
 	],
 })
