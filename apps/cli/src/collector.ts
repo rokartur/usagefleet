@@ -12,7 +12,7 @@ import type { ClaudeAccount } from './claude-account.js'
 import { detectClaudeCreds, macKeychainDenied } from './claude-creds.js'
 import { fetchLimits } from './claude-limits.js'
 import type { LimitsReport } from './claude-limits.js'
-import { ENDPOINT } from './config.js'
+import { endpoint } from './config.js'
 import { listJcodeSessions, readJcodeSession } from './jcode.js'
 import type { JcodeSource } from './jcode.js'
 import { loadNotifyConfig, maybeNotify } from './notifier.js'
@@ -407,7 +407,7 @@ function pruneMissingFiles(state: { files: Record<string, FileState> }, scanned:
 /** The one thing that unblocks a device parked outside the account's device limit.
  *  Shared by both upload legs so the wording cannot drift between them. */
 function planWall(): string {
-	return `device outside your plan's device limit · free a slot or upgrade at ${ENDPOINT}/fleet · nothing is lost, uploads resume once it fits`
+	return `device outside the account's device limit · revoke one at ${endpoint()}/fleet · nothing is lost, uploads resume once it fits`
 }
 
 /** Report the Claude Code login's limits, then those of every other account jcode, pj, pi or the agent CLI is signed in to. */

@@ -4,7 +4,7 @@ import { detectClaudeCreds } from './claude-creds.js'
 import { reportLimitsOnce, runOnce } from './collector.js'
 import { commands, completionScript, installCompletions, removeCompletions, shells, suggest } from './completion.js'
 import type { Shell } from './completion.js'
-import { ENDPOINT, loadConfig, positiveNumber, tokenFor } from './config.js'
+import { DEFAULT_ENDPOINT, endpoint, loadConfig, parseEndpoint, positiveNumber, tokenFor } from './config.js'
 import { runGuard } from './guard.js'
 import { loadNotifyConfig } from './notifier.js'
 import { sendNotification } from './notify.js'
@@ -133,7 +133,7 @@ async function cmdWatch(): Promise<void> {
 		(d): d is string => !!d,
 	)
 	console.log(header(`watching every ${interval / 1000}s`))
-	console.log(hint(`${watching.map(tilde).join(' · ')} → ${host(ENDPOINT)}`))
+	console.log(hint(`${watching.map(tilde).join(' · ')} → ${host(endpoint())}`))
 	console.log('')
 	let stopping = false
 	let timer: ReturnType<typeof setTimeout> | null = null
@@ -259,7 +259,7 @@ async function cmdStatus(): Promise<void> {
 	)
 
 	console.log('')
-	console.log(row('endpoint', host(ENDPOINT)))
+	console.log(row('endpoint', host(endpoint())))
 	console.log(row('device', `${state.deviceId} · token ${tokenFor(cfg, detectClaudeAccount()?.extId).slice(0, 8)}…`))
 	const watching = [cfg.projectsDir, cfg.desktopDir, ...cfg.piDirs, cfg.jcodeDir, cfg.pjDir, cfg.agentDir].filter(
 		(d): d is string => !!d,
@@ -297,14 +297,24 @@ function limitHealth(fiveHour: number | null, sevenDay: number | null): 'ok' | '
  *  background service, which refuses to install without a resolvable token.
  *  The write merges over the existing store, so re-running login rotates the
  *  token without resetting tail offsets. Omitting the token re-runs setup with
- *  whatever is already configured, which is what self-update does. */
+ *  whatever is already configured, which is what self-update does: the stored
+ *  server stays too, so a self-hosted collector never drifts to the hosted one. */
 async function cmdLogin(): Promise<void> {
-	// Rejected loudly rather than ignored: a collector that used to report to a
-	// self-hosted server would otherwise start shipping this device's usage to the
-	// hosted one on the next self-update, silently.
+	const rawEndpoint = flag('endpoint')
 	if (process.argv.some(a => a === '--endpoint' || a.startsWith('--endpoint='))) {
-		console.error(fail('endpoint', 'no longer configurable · this collector reports to usagefleet.com'))
-		return process.exit(1)
+		// Rejected loudly rather than ignored: falling back to the stored or hosted
+		// server would ship this device's usage somewhere the user did not name.
+		const origin = rawEndpoint ? parseEndpoint(rawEndpoint) : null
+		if (!origin) {
+			console.error(fail('endpoint', 'expected a URL · e.g. --endpoint https://usage.example.com'))
+			return process.exit(1)
+		}
+		updateStore(storePath(), store => {
+			store.endpoint = origin === DEFAULT_ENDPOINT ? undefined : origin
+		})
+		if (origin.startsWith('http:')) {
+			console.log(warn('endpoint', 'plain http · the device token travels unencrypted'))
+		}
 	}
 
 	// Positional, with the retired `--token` flag still accepted: it is printed by
@@ -315,7 +325,7 @@ async function cmdLogin(): Promise<void> {
 	// prefers the env, so a stale USAGEFLEET_TOKEN in the login shell beat the
 	// argument and got written back over it, silently voiding token rotation. It
 	// also means a rejected value never reaches disk.
-	const token = process.argv.slice(3).find(a => !a.startsWith('-')) ?? flag('token')
+	const token = process.argv.slice(3).find(a => !a.startsWith('-') && a !== rawEndpoint) ?? flag('token')
 	if (token) {
 		process.env.USAGEFLEET_TOKEN = token
 		// Before install(), so the service it starts already routes this account here.
@@ -362,6 +372,7 @@ function print(rows: [string, string][]): void {
 function cmdConfig(): void {
 	const knobs: [string, string, string][] = [
 		['token', 'USAGEFLEET_TOKEN', 'device token from the Devices page'],
+		['endpoint', '—', 'self-hosted server · set only by `login --endpoint <url>`'],
 		['projectsDir', 'USAGEFLEET_PROJECTS', 'override ~/.claude/projects'],
 		['desktopDir', 'USAGEFLEET_DESKTOP', 'override the Claude Desktop dir ("off" disables)'],
 		['piDir', 'USAGEFLEET_PI', 'pi session dirs · string or array; env comma-separated'],

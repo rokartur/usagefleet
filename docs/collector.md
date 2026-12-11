@@ -78,7 +78,7 @@ sends them as source `pj`.
 
 A `400`/`422` means the server parsed the request and rejected the *records*, so
 the chunk is split and each half retried: one malformed line costs one record
-instead of the whole batch. `402` parks the device (plan wall) without losing
+instead of the whole batch. `402` parks the device (device limit) without losing
 data; uploads resume when a slot frees up.
 
 On the same loop, less often: the limits report every
@@ -264,12 +264,13 @@ the dirs and `token`) with a matching env var that overrides it:
 (`positiveNumber`/`flagOff` in `config.ts`); `normalize()` in `store.ts` must
 list each key or the next rewrite drops it (tripwire test in `store.test.ts`).
 
-The server is not among them. `ENDPOINT` in `config.ts` is a constant
-(`https://usagefleet.com`): the request carries a device token and a log of what
-the machine is working on, so there is one https destination and no flag, env
-var or stored field that can redirect it. `login` refuses outright if it sees
-`--endpoint`, rather than ignoring it and shipping a self-hoster's usage to the
-hosted service on the first self-update.
+The server is not among them. `endpoint()` in `config.ts` is the origin
+`login --endpoint <url>` stored in `config.json`, else `https://usagefleet.com`:
+the request carries a device token and a log of what the machine is working on,
+so only `login` sets the destination and no env var can redirect it (test in
+`config.test.ts`). `parseEndpoint` keeps the origin only, and `login` exits
+non-zero on a value that is not an http(s) URL rather than fall back to the
+hosted service. A `login` without the flag returns the collector to it.
 
 ## Autostart (`service.ts`)
 

@@ -20,7 +20,11 @@ export const commands: readonly { name: string; args?: string; meaning: string }
 	{ name: 'status', meaning: 'service health, limits, resolved config' },
 	{ name: 'config', meaning: 'config file location and env overrides' },
 	{ name: 'completion', args: '<zsh|fish>', meaning: 'print a shell completion script' },
-	{ name: 'login', args: '<token>', meaning: 'pair this device, install the service and prompt guard' },
+	{
+		name: 'login',
+		args: '<token> [--endpoint <url>]',
+		meaning: 'pair this device, install the service and prompt guard',
+	},
 	{ name: 'uninstall', meaning: 'remove the service and the guard' },
 ]
 

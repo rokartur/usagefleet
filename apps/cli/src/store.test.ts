@@ -32,8 +32,8 @@ describe('store', () => {
 	it('folds the three legacy files into one, keeping token and offsets', () => {
 		writeFileSync(
 			join(home, '.usagefleet.json'),
-			// `endpoint` is a field the store no longer has: old files still carry it,
-			// and dropping an unknown key must not take the token with it.
+			// A legacy file's self-hosted server has to survive the fold: losing it would
+			// send this machine's usage to the hosted server instead.
 			JSON.stringify({
 				endpoint: 'https://a.test',
 				projectsDir: '/p',
@@ -55,6 +55,7 @@ describe('store', () => {
 		const store = readStore(join(home, 'absent', 'config.json'))
 
 		expect(store.token).toBe('uf_old')
+		expect(store.endpoint).toBe('https://a.test')
 		expect(store.projectsDir).toBe('/p')
 		expect(store.state.deviceId).toBe('dev-1')
 		expect(store.state.files['/a.jsonl']).toStrictEqual({

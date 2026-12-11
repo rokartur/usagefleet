@@ -56,6 +56,7 @@ function normalize(raw: Partial<Store>): Store {
 		agentDir: raw.agentDir,
 		batch: raw.batch,
 		desktopDir: raw.desktopDir,
+		endpoint: raw.endpoint,
 		interval: raw.interval,
 		jcodeDir: raw.jcodeDir,
 		limits: raw.limits,
