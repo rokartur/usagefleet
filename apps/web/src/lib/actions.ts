@@ -7,6 +7,7 @@ import { db } from '@/db'
 import { anthropicAdminKeys, claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '@/db/schema'
 import { ADMIN_KEY_PREFIX, checkAdminKey, sealAdminKey } from '@/lib/anthropic-admin'
 import { accountPlan } from '@/lib/billing'
+import { connectClaudeAccount, startClaudeLogin } from '@/lib/claude-oauth'
 import { ensureDefaultGroup, ensureSettings } from '@/lib/data'
 import { generateDeviceToken } from '@/lib/device-token'
 import { detectLocale } from '@/lib/i18n'
@@ -418,4 +419,40 @@ export const removeAdminKey = createServerFn({ method: 'POST' })
 	.handler(async () => {
 		const user = await requireUser()
 		await db.delete(anthropicAdminKeys).where(eq(anthropicAdminKeys.userId, user.id))
+	})
+
+/** The signed-in user, once an admin switched the account pool on for them. */
+async function requirePoolUser() {
+	const user = await requireUser()
+	const settings = await ensureSettings(user.id)
+	if (!settings.poolEnabled) {
+		throw new Error('The account pool is not enabled for this account')
+	}
+	return user
+}
+
+/** Starts a Claude sign-in for the pool. The browser holds the verifier until the code is pasted back. */
+export const startPoolLogin = createServerFn({ method: 'POST' }).handler(async () => {
+	await requirePoolUser()
+	return startClaudeLogin()
+})
+
+/** Trades the `code#state` Anthropic showed for tokens and adds that Claude account to the pool. */
+export const connectPoolAccount = createServerFn({ method: 'POST' })
+	.inputValidator((formData: FormData) => formData)
+	.handler(async ({ data: formData }) => {
+		const user = await requirePoolUser()
+		const field = (name: string) => String(formData.get(name) ?? '').slice(0, 1024)
+		await connectClaudeAccount(user.id, { state: field('state'), verifier: field('verifier') }, field('code'))
+	})
+
+/** Takes a Claude account out of the pool; its usage history stays. */
+export const disconnectPoolAccount = createServerFn({ method: 'POST' })
+	.inputValidator((formData: FormData) => formData)
+	.handler(async ({ data: formData }) => {
+		const user = await requireUser()
+		await db
+			.update(claudeAccounts)
+			.set({ oauthSealed: null })
+			.where(and(eq(claudeAccounts.id, String(formData.get('accountId'))), eq(claudeAccounts.userId, user.id)))
 	})

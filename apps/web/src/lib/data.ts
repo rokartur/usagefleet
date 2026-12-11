@@ -80,6 +80,7 @@ const GROUP_ID = sql`COALESCE(${usageEvents.groupId}, d.group_id)`
  *  with their own narrow selects. */
 const SETTINGS_COLS = {
 	enforcedBlocking: userSettings.enforcedBlocking,
+	poolEnabled: userSettings.poolEnabled,
 	userId: userSettings.userId,
 	weekResetHourUtc: userSettings.weekResetHourUtc,
 	weekResetWeekday: userSettings.weekResetWeekday,

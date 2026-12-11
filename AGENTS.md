@@ -84,8 +84,13 @@ Break one of these and the product silently reports wrong numbers or leaks acces
   token (exit 2, "run `usagefleet login`"), so deleting the token is no bypass.
 - **Admin is env-only** (`ADMIN_EMAILS`), never a column, so no session can grant
   itself the panel. `/admin` re-checks server-side.
-- **Rate limits, the promise cache and the reset push sweep are in-process**: single `web` instance
-  assumed. Add a shared store before running replicas.
+- **Rate limits, the promise cache, the reset push sweep and the pool's session pins and token
+  refreshes are in-process**: single `web` instance assumed. Add a shared store before running
+  replicas; two instances refreshing one Claude token would log the account out.
+- **Pool tokens never leave the server.** `claude_account.oauth_sealed` is encrypted with
+  `BETTER_AUTH_SECRET` and read only in `lib/claude-oauth.ts`; `poolAccounts()` rows carry it, so
+  a loader maps them to plain fields before returning. The pool answers only for a user an admin
+  set `pool_enabled` on, and re-checks the plan like every device endpoint.
 - **Trust boundaries validate with arktype and a capped body** —
   `readJsonCapped(req, max, Schema)`. Every free-form string needs an explicit
   ceiling; it lands in Postgres verbatim.
