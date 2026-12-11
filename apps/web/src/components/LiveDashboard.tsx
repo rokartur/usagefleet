@@ -683,13 +683,28 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 	const t = useTranslations('dash.overview')
 	const headingId = useId()
 	const windows = [
-		...(dash.hasFiveHour ? [{ key: '5h', label: '5h', pct: (g: LiveGroupUsage) => g.sessionBudgetPct }] : []),
-		{ key: 'week', label: t('week'), pct: (g: LiveGroupUsage) => g.weeklyBudgetPct },
+		...(dash.hasFiveHour
+			? [
+					{
+						key: '5h',
+						label: '5h',
+						pct: (g: LiveGroupUsage) => g.sessionBudgetPct,
+						watchPct: watchPctOf(dash.groups, g => g.sessionAccountPct),
+					},
+				]
+			: []),
+		{
+			key: 'week',
+			label: t('week'),
+			pct: (g: LiveGroupUsage) => g.weeklyBudgetPct,
+			watchPct: watchPctOf(dash.groups, g => g.weeklyAccountPct),
+		},
 		...dash.modelLimits.map(limit => ({
 			key: limit.model,
 			label: limit.label,
 			// Absent from the split means no events of this model in its window.
 			pct: (g: LiveGroupUsage) => limit.groups.find(x => x.groupId === g.groupId)?.budgetPct ?? 0,
+			watchPct: watchPctOf(limit.groups, g => g.accountPct),
 		})),
 	]
 	return (
@@ -733,7 +748,12 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 									</th>
 									{windows.map(w => (
 										<td key={w.key} className={cn('px-3 py-3', moved && 'opacity-60')}>
-											<GroupWindow pct={w.pct(g)} color={g.color} slotted={g.slicePct !== null} />
+											<GroupWindow
+												pct={w.pct(g)}
+												color={g.color}
+												slotted={g.slicePct !== null}
+												watchPct={w.watchPct}
+											/>
 										</td>
 									))}
 									<td className='px-3 py-3 whitespace-nowrap'>
@@ -760,11 +780,34 @@ function GroupList({ dash, dashes }: { dash: DashboardDTO; dashes: DashboardDTO[
 	)
 }
 
-/** A group's figure in one window. Against a slice the track runs to twice it, with the
- *  slice line mid-track and the overrun past it in red; without one it is the plain account share. */
-function GroupWindow({ pct, color, slotted }: { pct: number; color: string; slotted: boolean }) {
+/** Points of a window's limit the watch-only groups spent, which come off every slice. */
+function watchPctOf<T extends { watchOnly: boolean }>(rows: T[], pct: (row: T) => number) {
+	let sum = 0
+	for (const row of rows) {
+		if (row.watchOnly) {
+			sum += pct(row)
+		}
+	}
+	return sum
+}
+
+/** A group's figure in one window. Against a slice the track runs to twice the nominal slice, the line
+ *  at what watch-only groups left of it, the overrun past it in red; without one, the plain account share. */
+function GroupWindow({
+	pct,
+	color,
+	slotted,
+	watchPct,
+}: {
+	pct: number
+	color: string
+	slotted: boolean
+	watchPct: number
+}) {
 	const max = slotted ? SLICE_TRACK_MAX : 100
-	const at = (p: number) => `${(Math.min(max, Math.max(0, p)) / max) * 100}%`
+	// pct is of the slice watch-only groups left, the track of the nominal slice. Same 1% floor as groupBudgetPct.
+	const left = slotted ? Math.max(0.01, 1 - watchPct / 100) : 1
+	const at = (p: number) => `${(Math.min(max, Math.max(0, p * left)) / max) * 100}%`
 	return (
 		<div className='flex items-center gap-3'>
 			<span className='relative flex h-1.5 min-w-16 flex-1 rounded-full bg-(--surface-muted)' aria-hidden>
@@ -773,7 +816,12 @@ function GroupWindow({ pct, color, slotted }: { pct: number; color: string; slot
 					style={{ backgroundColor: color, width: at(Math.min(100, pct)) }}
 				/>
 				{slotted && pct > 100 && <span className='rounded-r-full bg-danger' style={{ width: at(pct - 100) }} />}
-				{slotted && <span className='absolute -inset-y-1 left-1/2 border-l border-secondary' />}
+				{slotted && (
+					<span
+						className='absolute -inset-y-1 border-l border-secondary transition-[left]'
+						style={{ left: at(100) }}
+					/>
+				)}
 			</span>
 			<span className={cn('w-14 shrink-0 text-right font-medium', overrun(pct))}>{formatPct(pct)}</span>
 		</div>
