@@ -1,12 +1,10 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { AccordionList, AccordionRoot } from '@rokartur/ui/accordion'
 import { AnimatedCounter } from '@rokartur/ui/animated-counter'
 import { Badge } from '@rokartur/ui/badge'
 import { SearchField } from '@rokartur/ui/search-field'
-import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
-import { IconCheck, IconEyeOff } from '@tabler/icons-react'
+import { IconCheck, IconChevronRight, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
 import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
 import {
@@ -29,7 +27,6 @@ import { clockLabel, ResetCountdown } from '@/components/ResetCountdown'
 import type { UsageMeterSegment } from '@/components/usage-meter'
 import { UsageMeter } from '@/components/usage-meter'
 import { overrun, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
-import { WindowChart } from '@/components/WindowChart'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
@@ -38,14 +35,17 @@ import type { StackedDashboard } from '@/lib/stack-pool'
 
 const POLL_MS = 5000
 const NO_POOL: Parameters<typeof stackPool>[1] = []
-const FIVE_H_MS = 5 * 60 * 60 * 1000
-const SEVEN_D_MS = 7 * 24 * 60 * 60 * 1000
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
 const IN_USE_MS = 5 * 60 * 1000
-const DEVICE_ROWS = 6
 const GROUP_SEARCH_FROM = 6
 /** Each of the overview's panels: Arc's surface, tighter than a Section. */
 const TILE = 'min-w-0 rounded-(--radius-surface) border bg-surface p-4'
+const BUCKETS = [
+	{ key: 'tokensIn', tokens: (t: TokenTotals) => t.inputTokens, fill: 'bg-foreground/90' },
+	{ key: 'tokensOut', tokens: (t: TokenTotals) => t.outputTokens, fill: 'bg-foreground/65' },
+	{ key: 'tokensCacheWrite', tokens: (t: TokenTotals) => t.cacheCreationTokens, fill: 'bg-foreground/45' },
+	{ key: 'tokensCacheRead', tokens: (t: TokenTotals) => t.cacheReadTokens, fill: 'bg-foreground/25' },
+] as const
 
 /** Colored dot used for a group's identity across cards and tables. */
 export function GroupDot({ color }: { color: string }) {
@@ -373,125 +373,12 @@ export function LiveDashboard({
 				))}
 				<Spend dash={dash} />
 			</div>
-			<div className='grid gap-4 xl:grid-cols-3'>
-				{/* A pool of several accounts has no single window to draw. */}
-				{dash.limit <= 100 && (
-					<WindowCard dash={dash} now={now} nextLabel={nextLabel} className='xl:col-span-2' />
-				)}
-				<DeviceList dash={dash} now={now} />
-			</div>
 			<OutsideCallout dash={dash} now={now} />
 			<GroupList dash={dash} dashes={dashes} now={now} />
 		</div>
 	)
 }
 
-/** One limit window drawn whole: the session with its forecast, or the week. */
-function WindowCard({
-	dash,
-	now,
-	nextLabel,
-	className,
-}: {
-	dash: DashboardDTO
-	now: number
-	nextLabel: string | undefined
-	className: string
-}) {
-	const t = useTranslations('dash.overview')
-	const [picked, setPicked] = useState<'session' | 'week'>('session')
-	const session = dash.hasFiveHour && picked === 'session'
-	const resetsAt = session ? dash.fiveHourResetsAt : dash.sevenDayResetsAt
-	const end = resetsAt ? Date.parse(resetsAt) : 0
-	return (
-		<section className={cn(TILE, 'flex flex-col gap-3', className)}>
-			<div className='flex flex-wrap items-center justify-between gap-2'>
-				<h2 className='text-sm font-medium'>{session ? t('fiveHourSession') : t('weekChart')}</h2>
-				{dash.hasFiveHour && (
-					<SegmentedControlRoot
-						label={t('chartWindow')}
-						value={picked}
-						onValueChange={next => setPicked(next as 'session' | 'week')}
-						options={[
-							{ label: t('fiveHour'), value: 'session' },
-							{ label: t('weekChart'), value: 'week' },
-						]}
-					>
-						<SegmentedControlList />
-					</SegmentedControlRoot>
-				)}
-			</div>
-			{/* Drawn only once the client owns the tree: where "now" sits on the axis is the viewer's clock. */}
-			{now > 0 && end > 0 ? (
-				<WindowChart
-					points={session ? dash.fiveHourPoints : dash.sevenDayPoints}
-					pct={session ? dash.fiveHourPct : dash.sevenDayPct}
-					start={end - (session ? FIVE_H_MS : SEVEN_D_MS)}
-					end={end}
-					now={now}
-					projection={session ? dash.sessionProjection : null}
-					nextLabel={session ? nextLabel : undefined}
-				/>
-			) : (
-				<p className='text-sm text-secondary'>{t('noWindow')}</p>
-			)}
-		</section>
-	)
-}
-
-/** The account's machines, the one that metered last on top, so the panel says who is spending now. */
-function DeviceList({ dash, now }: { dash: DashboardDTO; now: number }) {
-	const t = useTranslations('dash.overview')
-	const headingId = useId()
-	const devices = dash.groups
-		.flatMap(g => g.devices.map(d => ({ ...d, group: g })))
-		.toSorted((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''))
-	const inUse = (lastUsedAt: string | null) =>
-		now > 0 && lastUsedAt !== null && now - Date.parse(lastUsedAt) < IN_USE_MS
-	const active = devices.filter(d => inUse(d.lastUsedAt)).length
-	return (
-		<section aria-labelledby={headingId} className={cn(TILE, 'flex flex-col gap-3')}>
-			<div className='flex items-baseline justify-between gap-2'>
-				<h2 id={headingId} className='text-sm font-medium'>
-					{t('devices')}
-				</h2>
-				<span className='text-xs text-secondary'>{t('inUseCount', { active, count: devices.length })}</span>
-			</div>
-			<ul className='flex flex-col text-sm'>
-				{devices.slice(0, DEVICE_ROWS).map(d => (
-					<li
-						key={d.id}
-						className='flex items-center gap-2 border-t border-(--border-subtle) py-2 first:border-0'
-					>
-						<span
-							title={inUse(d.lastUsedAt) ? t('inUseNow') : undefined}
-							className={cn(
-								'size-2 shrink-0 rounded-full',
-								inUse(d.lastUsedAt) ? 'bg-success' : 'bg-(--surface-muted)',
-							)}
-						/>
-						<span className='min-w-0 flex-1 truncate'>{d.name}</span>
-						<span className='flex min-w-0 items-center gap-1.5 text-xs text-secondary'>
-							<GroupDot color={d.group.color} />
-							<span className='max-w-28 truncate'>{d.group.name}</span>
-						</span>
-						<span className='shrink-0 text-right text-xs whitespace-nowrap text-secondary'>
-							<RelativeTime date={d.lastUsedAt === null ? null : new Date(d.lastUsedAt)} />
-						</span>
-					</li>
-				))}
-			</ul>
-			<Link
-				to='/fleet'
-				className='text-xs text-secondary underline-offset-2 hover:text-foreground hover:underline'
-			>
-				{devices.length > DEVICE_ROWS
-					? t('devicesMore', { count: devices.length - DEVICE_ROWS })
-					: t('devicesAll')}
-			</Link>
-		</section>
-	)
-}
 /** What the meters' grey share was and where to look for it: Anthropic's own
  *  weekly split by surface, and the collectors on this account that went quiet.
  *  Quiet needs the viewer's clock, so that row waits for mount (`now` is 0 before). */
@@ -738,7 +625,7 @@ export function Meter({
 }
 
 /** The groups with usage on this account, one row each against its slice, one
- *  column per limit window. Which machines are on the account and what they ran folds away below. */
+ *  column per limit window. A row opens onto the group's machines and the models they ran. */
 function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: DashboardDTO[]; now: number }) {
 	// Where a group that left this account went: the one its devices are on now.
 	const accountName = useAccountName()
@@ -753,6 +640,17 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 	const [query, setQuery] = useState('')
 	const needle = query.trim().toLowerCase()
 	const shown = needle ? dash.groups.filter(g => g.name.toLowerCase().includes(needle)) : dash.groups
+	const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+	const toggle = (key: string) =>
+		setOpen(prev => {
+			const next = new Set(prev)
+			if (!next.delete(key)) {
+				next.add(key)
+			}
+			return next
+		})
+	// Against the busiest model on the account, so bars compare across groups.
+	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	const windows = [
 		...(dash.hasFiveHour
 			? [
@@ -790,6 +688,14 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 					</abbr>{' '}
 					<span className='font-normal text-secondary tabular-nums'>{dash.groups.length}</span>
 				</h2>
+				<ul className='ml-auto flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary'>
+					{BUCKETS.map(b => (
+						<li key={b.key} className='flex items-center gap-1.5'>
+							<span className={cn('size-2.5 rounded-[3px]', b.fill)} />
+							{t(b.key)}
+						</li>
+					))}
+				</ul>
 				{/* A handful of rows reads at a glance; the field earns its room once the table scrolls. */}
 				{dash.groups.length > GROUP_SEARCH_FROM && (
 					<div className='w-56 [&_label]:sr-only'>
@@ -803,7 +709,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 				)}
 			</div>
 			{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
-			<div className='relative overflow-x-auto'>
+			<div className='@container relative overflow-x-auto'>
 				<table className='w-full min-w-[36rem] text-sm tabular-nums'>
 					<thead>
 						<tr className='border-b border-border text-left text-xs text-secondary'>
@@ -821,53 +727,81 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 					</thead>
 					<tbody>
 						{shown.map(g => {
+							const key = groupKey(g.groupId)
 							const moved = movedAway(g)
+							const isOpen = open.has(key)
+							const detailId = `${headingId}-${key}`
 							return (
-								<tr
-									key={groupKey(g.groupId)}
-									className='border-b border-(--border-subtle) align-top last:border-0'
-								>
-									<th scope='row' className='max-w-56 px-3 py-3 text-left font-normal'>
-										<span className='flex min-w-0 items-center gap-2'>
-											<GroupDot color={g.color} />
-											<span className='truncate font-medium'>{g.name}</span>
-											{g.watchOnly && <WatchOnlyMark />}
-										</span>
-										{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
-									</th>
-									{windows.map(w => (
-										<td key={w.key} className={cn('px-3 py-3', moved && 'opacity-60')}>
-											<GroupWindow
-												pct={w.pct(g)}
-												color={g.color}
-												slotted={g.slicePct !== null}
-												watchPct={w.watchPct}
-											/>
-											{w.cost && <GroupCost {...w.cost(g)} />}
+								<Fragment key={key}>
+									<tr
+										className={cn(
+											'align-top',
+											isOpen ? 'border-0' : 'border-b border-(--border-subtle) last:border-0',
+										)}
+									>
+										<th scope='row' className='max-w-60 px-3 py-3 text-left font-normal'>
+											<span className='flex min-w-0 items-center gap-2'>
+												<button
+													type='button'
+													aria-expanded={isOpen}
+													aria-controls={detailId}
+													onClick={() => toggle(key)}
+													className='flex min-w-0 items-center gap-2 rounded-[6px] text-left outline-offset-2'
+												>
+													<IconChevronRight
+														aria-hidden
+														className={cn(
+															'size-4 shrink-0 text-secondary transition-transform duration-(--duration-fast) motion-reduce:transition-none',
+															isOpen && 'rotate-90',
+														)}
+													/>
+													<GroupDot color={g.color} />
+													<span className='truncate font-medium'>{g.name}</span>
+												</button>
+												{g.watchOnly && <WatchOnlyMark />}
+											</span>
+											<span className='mt-1 block pl-10 text-xs text-secondary'>
+												{t('groupContents', {
+													devices: g.devices.length,
+													models: g.models.length,
+												})}
+											</span>
+											{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
+										</th>
+										{windows.map(w => (
+											<td key={w.key} className={cn('px-3 py-3', moved && 'opacity-60')}>
+												<GroupWindow
+													pct={w.pct(g)}
+													color={g.color}
+													slotted={g.slicePct !== null}
+													watchPct={w.watchPct}
+												/>
+												{w.cost && <GroupCost {...w.cost(g)} />}
+											</td>
+										))}
+										<td className='px-3 py-3 whitespace-nowrap'>
+											<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
 										</td>
-									))}
-									<td className='px-3 py-3 whitespace-nowrap'>
-										<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
-									</td>
-									<td className='px-3 py-3 whitespace-nowrap'>
-										<LastUseCell group={g} now={now} />
-									</td>
-								</tr>
+										<td className='px-3 py-3 whitespace-nowrap'>
+											<LastUseCell group={g} now={now} />
+										</td>
+									</tr>
+									{isOpen && (
+										<tr id={detailId} className='border-b border-(--border-subtle) last:border-0'>
+											<td colSpan={windows.length + 3} className='px-3 pb-4'>
+												{/* Pinned to the scroller's visible width: on a phone the table scrolls sideways, the detail does not. */}
+												<div className='sticky left-3 w-[calc(100cqw-1.5rem)]'>
+													<GroupDetail group={g} maxTokens={maxTokens} />
+												</div>
+											</td>
+										</tr>
+									)}
+								</Fragment>
 							)
 						})}
 					</tbody>
 				</table>
 			</div>
-			<AccordionRoot>
-				<AccordionList
-					items={[
-						{
-							title: t('devicesAndModels'),
-							content: <ModelMix groups={dash.groups} />,
-						},
-					]}
-				/>
-			</AccordionRoot>
 		</section>
 	)
 }
@@ -1005,57 +939,32 @@ function MovedNote({ group: g, movedTo }: { group: LiveGroupUsage; movedTo: stri
 	)
 }
 
-const BUCKETS = [
-	{ key: 'tokensIn', tokens: (t: TokenTotals) => t.inputTokens, fill: 'bg-foreground/90' },
-	{ key: 'tokensOut', tokens: (t: TokenTotals) => t.outputTokens, fill: 'bg-foreground/65' },
-	{ key: 'tokensCacheWrite', tokens: (t: TokenTotals) => t.cacheCreationTokens, fill: 'bg-foreground/45' },
-	{ key: 'tokensCacheRead', tokens: (t: TokenTotals) => t.cacheReadTokens, fill: 'bg-foreground/25' },
-] as const
-
-/** Each group's machines beside the models they ran, every model a bar split
- *  into token kinds. Bar length is against the busiest model on the account,
- *  so rows compare across groups. */
-function ModelMix({ groups }: { groups: LiveGroupUsage[] }) {
+/** One group's machines beside the models they ran, every model a bar split into token kinds. */
+function GroupDetail({ group: g, maxTokens }: { group: LiveGroupUsage; maxTokens: number }) {
 	const t = useTranslations('dash.overview')
-	const maxTokens = Math.max(0, ...groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	return (
-		<div className='flex flex-col'>
-			<ul className='flex flex-wrap gap-x-4 gap-y-1 pb-3 text-xs text-secondary'>
-				{BUCKETS.map(b => (
-					<li key={b.key} className='flex items-center gap-1.5'>
-						<span className={cn('size-2.5 rounded-[3px]', b.fill)} />
-						{t(b.key)}
-					</li>
-				))}
-			</ul>
-			{groups.map(g => (
-				<div
-					key={groupKey(g.groupId)}
-					className='grid gap-3 border-t py-4 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-6'
-				>
-					<div className='flex min-w-0 flex-col gap-1.5'>
-						<p className='flex min-w-0 items-center gap-2 text-sm font-medium'>
-							<GroupDot color={g.color} />
-							<span className='truncate'>{g.name}</span>
-						</p>
-						<ul className='text-xs'>
-							{g.devices.map(d => (
-								<li key={d.id} className='flex justify-between gap-3 py-0.5'>
-									<span className='truncate'>{d.name}</span>
-									<span className='shrink-0 text-secondary'>
-										<RelativeTime date={d.lastSeenAt === null ? null : new Date(d.lastSeenAt)} />
-									</span>
-								</li>
-							))}
-						</ul>
-					</div>
-					<ul className='flex flex-col gap-3'>
-						{g.models.map(m => (
-							<ModelRow key={m.model} model={m} maxTokens={maxTokens} />
-						))}
-					</ul>
-				</div>
-			))}
+		<div className='grid gap-4 rounded-[12px] bg-background/60 px-4 py-3 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8'>
+			<div className='flex min-w-0 flex-col gap-1.5'>
+				<p className='text-xs text-secondary'>{t('devices')}</p>
+				<ul className='text-xs'>
+					{g.devices.map(d => (
+						<li key={d.id} className='flex justify-between gap-3 py-0.5'>
+							<span className='truncate'>{d.name}</span>
+							<span className='shrink-0 text-secondary'>
+								<RelativeTime date={d.lastSeenAt === null ? null : new Date(d.lastSeenAt)} />
+							</span>
+						</li>
+					))}
+				</ul>
+			</div>
+			<div className='flex min-w-0 flex-col gap-1.5'>
+				<p className='text-xs text-secondary'>{t('models')}</p>
+				<ul className='flex flex-col gap-3'>
+					{g.models.map(m => (
+						<ModelRow key={m.model} model={m} maxTokens={maxTokens} />
+					))}
+				</ul>
+			</div>
 		</div>
 	)
 }
