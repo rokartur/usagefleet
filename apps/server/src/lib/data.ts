@@ -62,7 +62,10 @@ import { createPromiseCache } from './promise-cache'
 // while the TS fold keys each by its own uuid.
 // COLLATE "C": the key is only grouped, never shown, so byte order is enough and
 // sorts ~40% faster than en_US on a 400k-row fold (measured, postgres:17).
-const FOLD_KEY = sql`(CASE WHEN NULLIF(${usageEvents.messageId}, '') IS NOT NULL THEN 'm:' || ${usageEvents.messageId} || '::' || coalesce(${usageEvents.requestId}, '') ELSE 'u:' || ${usageEvents.uuid} END) COLLATE "C"`
+const FOLD_TEXT = sql`(CASE WHEN NULLIF(${usageEvents.messageId}, '') IS NOT NULL THEN 'm:' || ${usageEvents.messageId} || '::' || coalesce(${usageEvents.requestId}, '') ELSE 'u:' || ${usageEvents.uuid} END) COLLATE "C"`
+// Two sort columns, used only in DISTINCT ON, ORDER BY and PARTITION BY: the sort compares the
+// bigint hash and reaches the ~60-char text only on a collision. All-time history 496 -> 459 ms in loadtest/.
+const FOLD_KEY = sql`hashtextextended(coalesce(NULLIF(${usageEvents.messageId}, ''), ${usageEvents.uuid}), 0), ${FOLD_TEXT}`
 // The first cast widens the whole addition to bigint. The ingest cap keeps new
 // rows well inside int4, but rows stored under the older, looser cap can still
 // overflow this sum — and it orders every DISTINCT ON, so one bad row would
