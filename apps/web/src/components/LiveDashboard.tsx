@@ -1,12 +1,11 @@
-import type { ComponentProps, CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Badge } from '@rokartur/ui/badge'
 import { SearchField } from '@rokartur/ui/search-field'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
-import { SkeletonPlaceholder } from '@rokartur/ui/skeleton'
 import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
-import { IconCheck, IconChevronRight, IconEyeOff } from '@tabler/icons-react'
+import { IconCheck, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
 import type { DashboardDTO, HistoryDTO, LiveGroupUsage } from '@usagefleet/server'
 import {
@@ -23,19 +22,15 @@ import { billableTokens, LIMITS_STALE_MS, utcDay } from '@usagefleet/shared/usag
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ConfirmAction } from '@/components/ConfirmAction'
-import { UsageTrend } from '@/components/dashboard/UsageTrend'
-import type { TrendView } from '@/components/dashboard/UsageTrend'
 import { InstallCommand } from '@/components/InstallCommand'
 import { RelativeTime } from '@/components/RelativeTime'
-import { clockLabel, ResetCountdown } from '@/components/ResetCountdown'
-import type { UsageMeterSegment } from '@/components/usage-meter'
-import { UsageMeter } from '@/components/usage-meter'
-import { Num, overrun, PANEL, Section, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
+import { ResetCountdown } from '@/components/ResetCountdown'
+import { Num, overrun, PANEL, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
 import { stackPool } from '@/lib/stack-pool'
-import type { StackedDashboard } from '@/lib/stack-pool'
+import type { ResetStep, StackedDashboard } from '@/lib/stack-pool'
 import { periodBounds, usageView } from '@/lib/usage-view'
 
 const POLL_MS = 5000
@@ -43,8 +38,8 @@ const NO_POOL: Parameters<typeof stackPool>[1] = []
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
 const IN_USE_MS = 5 * 60 * 1000
 const GROUP_SEARCH_FROM = 6
-/** The periods the overview's trend offers; the history page has the rest. */
-const TREND_PERIODS = ['7d', '30d', '90d'] as const
+// The fleet page lists every device; past this many, badges would bury the callout.
+const QUIET_SHOWN = 8
 const BUCKETS = [
 	{ key: 'tokensIn', tokens: (t: TokenTotals) => t.inputTokens, fill: 'bg-foreground/90' },
 	{ key: 'tokensOut', tokens: (t: TokenTotals) => t.outputTokens, fill: 'bg-foreground/65' },
@@ -212,10 +207,75 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 	)
 }
 
-/** The top section for one Anthropic account at a time, a provider's pooled accounts
- *  stacked into one: its limit windows cut into the groups' contributions, spend, and
- *  the groups against their slices. With several accounts a switcher picks which. Polls the whole set at once:
- *  /api/dashboard answers for all of them.
+/** One limit window: the account's figure, and each group's share of it. `points` are of one account,
+ *  so a pool of six holds 600 of them. */
+interface LimitWindow {
+	key: string
+	label: string
+	pct: number
+	limit: number
+	resetsAt: string | null
+	resets: ResetStep[]
+	projection?: DashboardDTO['sessionProjection']
+	/** Against the group's slice, or against the whole limit for a watch-only group. */
+	groupPct: (g: LiveGroupUsage) => number
+	points: (d: DashboardDTO, groupId: string | null) => number
+	/** Of the limit, in percent: what the watch-only groups spent comes off every slice. */
+	watchPct: number
+	cost?: (g: LiveGroupUsage) => { spent: number; limit: number | null }
+}
+
+function limitWindows(dash: StackedDashboard, weeklyLabel: string): LimitWindow[] {
+	const groupOf = (d: DashboardDTO, id: string | null) => d.groups.find(g => g.groupId === id)
+	const windows: LimitWindow[] = []
+	if (dash.hasFiveHour) {
+		windows.push({
+			key: '5h',
+			label: '5h',
+			pct: dash.fiveHourPct,
+			limit: dash.limit,
+			resetsAt: dash.fiveHourResetsAt,
+			resets: dash.fiveHourResets,
+			projection: dash.sessionProjection,
+			groupPct: g => g.sessionBudgetPct,
+			points: (d, id) => groupOf(d, id)?.sessionAccountPct ?? 0,
+			watchPct: (watchPctOf(dash.groups, g => g.sessionAccountPct) * 100) / dash.limit,
+			cost: g => ({ limit: g.sessionCostLimitUsd, spent: g.sessionCostUsd }),
+		})
+	}
+	windows.push({
+		key: 'week',
+		label: weeklyLabel,
+		pct: dash.sevenDayPct,
+		limit: dash.limit,
+		resetsAt: dash.sevenDayResetsAt,
+		resets: dash.sevenDayResets,
+		groupPct: g => g.weeklyBudgetPct,
+		points: (d, id) => groupOf(d, id)?.weeklyAccountPct ?? 0,
+		watchPct: (watchPctOf(dash.groups, g => g.weeklyAccountPct) * 100) / dash.limit,
+		cost: g => ({ limit: g.weeklyCostLimitUsd, spent: g.weeklyCostUsd }),
+	})
+	for (const limit of dash.modelLimits) {
+		windows.push({
+			key: limit.model,
+			label: limit.label,
+			pct: limit.pct,
+			limit: limit.limit,
+			resetsAt: limit.resetsAt,
+			resets: limit.resets,
+			// Absent from the split means no events of this model in its window.
+			groupPct: g => limit.groups.find(x => x.groupId === g.groupId)?.budgetPct ?? 0,
+			points: (d, id) =>
+				d.modelLimits.find(m => m.model === limit.model)?.groups.find(x => x.groupId === id)?.accountPct ?? 0,
+			watchPct: (watchPctOf(limit.groups, g => g.accountPct) * 100) / limit.limit,
+		})
+	}
+	return windows
+}
+
+/** The overview for one Anthropic account at a time, a provider's pooled accounts stacked into
+ *  one: the limits on top, the groups ranked under them. With several accounts the account cards
+ *  pick which. Polls the whole set at once: /api/dashboard answers for all of them.
  *  `poll: false` renders `initial` as the route loader last returned it — the
  *  admin's per-user view, where /api/dashboard would answer with the viewer's
  *  own accounts, not these. */
@@ -230,15 +290,12 @@ export function LiveDashboard({
 	setup: SetupState | null
 	poll?: boolean
 	pool?: Parameters<typeof stackPool>[1]
-	/** Every account's usage per day, for the trend. Undefined while it loads. */
+	/** Every account's usage per day, for the groups' trend lines. Undefined while it loads. */
 	history?: HistoryDTO
 }) {
-	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
-	const tCommon = useTranslations('common')
 	/** Key of the account shown (see {@link accountKey}), null for the first. */
 	const [selected, setSelected] = useState<string | null>(null)
-	const [period, setPeriod] = useState<(typeof TREND_PERIODS)[number]>('30d')
 	const [polled, setPolled] = useState<DashboardDTO[]>(initial)
 	const dashes = stackPool(poll ? polled : initial, pool)
 	const [lastOk, setLastOk] = useState(() => Date.now())
@@ -319,131 +376,169 @@ export function LiveDashboard({
 
 	const pollDown = poll && now - lastOk > 3 * POLL_MS
 	const dash = dashes.find(d => accountKey(d) === selected) ?? dashes[0]
-	const locale = useLocale()
 
 	if (!dash?.connected) {
 		return <SetupRail setup={setup} />
 	}
 
-	const projection = now > 0 ? dash.sessionProjection : null
-	const nextLabel = projection?.next ? `${projection.next.pct}% ${clockLabel(projection.next.at, locale)}` : undefined
-	const fullLabel = projection?.fullAt
-		? t('fullMark', { clock: clockLabel(projection.fullAt, locale) ?? '' })
-		: undefined
-
-	const [lo, hi] = periodBounds(period, '', '')
-	const raw = history
-		? usageView(history.rows, { dim: 'group', hi, lo, metric: 'billable', today: utcDay(new Date()) })
-		: null
-	const trend: TrendView | null = raw && {
-		...raw,
-		series: raw.series.map(s => {
-			const group = history?.groups.find(g => g.id === s.key)
-			return {
-				...s,
-				color: group?.color ?? 'var(--text-muted)',
-				label: group?.name ?? tUsage(s.key === 'ungrouped' ? 'ungrouped' : 'deletedGroup'),
-			}
-		}),
-	}
-	const periodControl = (
-		<div className='[&_label]:sr-only'>
-			<SegmentedControlRoot
-				label={tUsage('period')}
-				value={period}
-				onValueChange={next => setPeriod(next as (typeof TREND_PERIODS)[number])}
-				options={TREND_PERIODS.map(p => ({ label: p, value: p }))}
-			>
-				<SegmentedControlList />
-			</SegmentedControlRoot>
-		</div>
-	)
-
+	const windows = limitWindows(dash, tUsage('weekly'))
 	return (
 		<div className='flex flex-col gap-4'>
 			<StatusLine dash={dash} now={now} pollDown={pollDown} />
-			{dashes.length > 1 && (
-				<div className={cn(PANEL, 'px-2 pt-3 pb-1')}>
-					<AccountSwitcher dashes={dashes} selected={accountKey(dash)} onSelect={setSelected} now={now} />
-				</div>
-			)}
-			{/* The limits come first in the markup: on a narrow screen they are what you opened the page for. */}
-			<div className='grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
-				<section className={cn(PANEL, 'divide-y xl:col-start-2 xl:row-start-1')}>
-					<h2 className='flex min-h-13 items-center px-5 text-sm font-medium'>{t('limitsNow')}</h2>
-					{dash.hasFiveHour && (
-						<Meter
-							label={t('fiveHourSession')}
-							pct={dash.fiveHourPct}
-							limit={dash.limit}
-							projected={dash.sessionProjection?.pct}
-							mark={projection ? sessionMark(projection, nextLabel, fullLabel) : undefined}
-							resets={
+			<LimitStrip dash={dash} dashes={dashes} windows={windows} onSelect={setSelected} now={now} />
+			<OutsideCallout dash={dash} now={now} />
+			<GroupBoard dash={dash} dashes={dashes} windows={windows} now={now} history={history} />
+		</div>
+	)
+}
+
+/** The limits of the account shown, then a card for every account behind the dashboard. With
+ *  several dashboards a card is the switch, and a pooled account's card picks its pool. */
+function LimitStrip({
+	dash,
+	dashes,
+	windows,
+	onSelect,
+	now,
+}: {
+	dash: StackedDashboard
+	dashes: StackedDashboard[]
+	windows: LimitWindow[]
+	onSelect: (key: string) => void
+	now: number
+}) {
+	const t = useTranslations('dash.overview')
+	const accountName = useAccountName()
+	const cards = dashes.flatMap(owner => owner.accounts.map(account => ({ account, owner })))
+	return (
+		<section className={cn(PANEL, 'flex flex-col gap-5 p-5')}>
+			<h2 className='flex items-baseline gap-2 text-sm font-medium'>
+				<span className='truncate'>{accountName(dash)}</span>
+				{dash.accounts.length > 1 && (
+					<span className='shrink-0 text-xs font-normal text-secondary'>
+						{t('accountCount', { count: dash.accounts.length })}
+					</span>
+				)}
+			</h2>
+			<div className='grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-6 gap-y-5'>
+				{windows.map(w => {
+					const ofLimit = (w.pct / w.limit) * 100
+					return (
+						<div key={w.key} className='flex min-w-0 flex-col gap-2'>
+							<p className='flex items-baseline justify-between gap-3'>
+								<span className='text-sm text-secondary'>{w.label}</span>
+								<span className={cn('text-xl font-medium tabular-nums', overrun(ofLimit))}>
+									{formatPct(ofLimit)}
+								</span>
+							</p>
+							<UsageBar pct={ofLimit} />
+							{/* The next account back only: the cards below say where the rest stand. */}
+							<div className='text-xs text-secondary'>
 								<ResetCountdown
-									resetsAt={dash.fiveHourResetsAt}
-									projection={dash.sessionProjection}
-									steps={dash.fiveHourResets}
+									resetsAt={w.resetsAt}
+									projection={w.projection}
+									steps={w.resets.slice(0, 1).map(s => ({ at: s.at, pct: (s.pct / w.limit) * 100 }))}
 								/>
-							}
-							segments={dash.groups.map(g => ({
-								color: g.color,
-								id: groupKey(g.groupId),
-								label: g.name,
-								value: g.sessionAccountPct,
-							}))}
-						/>
-					)}
-					<Meter
-						label={tUsage('weekly')}
-						pct={dash.sevenDayPct}
-						limit={dash.limit}
-						resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} steps={dash.sevenDayResets} />}
-						segments={dash.groups.map(g => ({
-							color: g.color,
-							id: groupKey(g.groupId),
-							label: g.name,
-							value: g.weeklyAccountPct,
-						}))}
-					/>
-					{dash.modelLimits.map(limit => (
-						<Meter
-							key={limit.model}
-							label={limit.label}
-							pct={limit.pct}
-							limit={limit.limit}
-							resets={<ResetCountdown resetsAt={limit.resetsAt} steps={limit.resets} />}
-							segments={limit.groups.map(g => ({
-								color: g.color,
-								id: groupKey(g.groupId),
-								label: g.name,
-								value: g.accountPct,
-							}))}
+							</div>
+						</div>
+					)
+				})}
+				<Spend dash={dash} />
+			</div>
+			{cards.length > 1 && (
+				<ul
+					aria-label={t('accountSwitcher')}
+					className='grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 border-t pt-5'
+				>
+					{cards.map(({ account, owner }) => (
+						<AccountCard
+							key={accountKey(account)}
+							account={account}
+							owner={owner}
+							shown={owner === dash}
+							switchable={dashes.length > 1}
+							onSelect={onSelect}
+							now={now}
 						/>
 					))}
-					<Spend dash={dash} />
-				</section>
-				<div className='grid min-w-0 xl:col-start-1 xl:row-start-1'>
-					{trend ? (
-						<UsageTrend
-							view={trend}
-							metric='billable'
-							metricLabel={tUsage('metricBillable')}
-							title={t('trendTitle')}
-							actions={periodControl}
-						/>
-					) : (
-						<Section title={t('trendTitle')} actions={periodControl}>
-							{history ? (
-								<p className='text-sm text-secondary'>{tUsage('emptyDescription')}</p>
-							) : (
-								<SkeletonPlaceholder label={tCommon('loading')} lines={6} />
-							)}
-						</Section>
-					)}
-				</div>
+				</ul>
+			)}
+		</section>
+	)
+}
+
+function AccountCard({
+	account: a,
+	owner,
+	shown,
+	switchable,
+	onSelect,
+	now,
+}: {
+	account: DashboardDTO
+	owner: StackedDashboard
+	shown: boolean
+	switchable: boolean
+	onSelect: (key: string) => void
+	now: number
+}) {
+	const t = useTranslations('dash.overview')
+	const accountName = useAccountName()
+	const stale = now > 0 && a.reportedAt !== null && now - Date.parse(a.reportedAt) > LIMITS_STALE_MS
+	const devices = a.groups.reduce((sum, g) => sum + g.devices.length, 0)
+	// A pooled account leaves through the pool, not from here.
+	const hideId = devices === 0 && owner.accounts.length === 1 ? a.accountId : null
+	return (
+		<li
+			className={cn(
+				'relative flex min-w-0 flex-col gap-1.5 rounded-[12px] border px-3 py-2.5',
+				shown && switchable && 'bg-surface-muted',
+			)}
+		>
+			<div className='flex min-h-7 items-center gap-2 text-xs'>
+				{switchable ? (
+					// The stretched button makes the whole card the switch, keyboard included.
+					<button
+						type='button'
+						aria-pressed={shown}
+						onClick={() => onSelect(accountKey(owner))}
+						className='min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-[12px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
+					>
+						{accountName(a)}
+					</button>
+				) : (
+					<span className='min-w-0 truncate font-medium'>{accountName(a)}</span>
+				)}
+				{stale && <span className='size-1.5 shrink-0 rounded-full bg-warning' aria-hidden />}
+				{hideId !== null && (
+					// Above the stretched button, so the click opens the dialog, not the switch.
+					<span className='relative z-10 ml-auto'>
+						<ConfirmAction
+							action={hideClaudeAccount}
+							id={hideId}
+							title={t('hideAccountTitle', { name: accountName(a) })}
+							description={t('hideAccountDescription')}
+							confirmLabel={t('hideAccount')}
+							successMessage={t('hiddenAccount', { name: accountName(a) })}
+						>
+							<IconEyeOff aria-hidden />
+							<span className='sr-only'>{t('hideAccount')}</span>
+						</ConfirmAction>
+					</span>
+				)}
 			</div>
-			<OutsideCallout dash={dash} now={now} />
-			<GroupList dash={dash} dashes={dashes} now={now} trend={trend} />
+			{a.hasFiveHour && <AccountBar label='5h' pct={a.fiveHourPct} />}
+			<AccountBar label={t('week')} pct={a.sevenDayPct} />
+		</li>
+	)
+}
+
+function AccountBar({ label, pct }: { label: string; pct: number }) {
+	return (
+		<div className='grid grid-cols-[2.25rem_minmax(0,1fr)_3rem] items-center gap-2 text-xs'>
+			<span className='text-secondary'>{label}</span>
+			<UsageBar pct={pct} />
+			<span className={cn('text-right tabular-nums', overrun(pct))}>{formatPct(pct)}</span>
 		</div>
 	)
 }
@@ -494,13 +589,18 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 				<>
 					<span className='text-secondary'>{t('outsideQuiet')}</span>
 					<ul className='flex flex-wrap gap-1.5'>
-						{quiet.map(d => (
+						{quiet.slice(0, QUIET_SHOWN).map(d => (
 							<li key={d.id}>
 								<Badge size='sm'>
 									{d.name} · <RelativeTime date={d.lastSeenAt} />
 								</Badge>
 							</li>
 						))}
+						{quiet.length > QUIET_SHOWN && (
+							<li>
+								<Badge size='sm'>+{quiet.length - QUIET_SHOWN}</Badge>
+							</li>
+						)}
 					</ul>
 				</>
 			)}
@@ -508,368 +608,206 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 	)
 }
 
-/** The pill under the session bar: the moment the limit runs out if it comes
- *  before the reset, otherwise the next full ten on the way. */
-function sessionMark(
-	projection: NonNullable<DashboardDTO['sessionProjection']>,
-	nextLabel: string | undefined,
-	fullLabel: string | undefined,
-) {
-	if (fullLabel) {
-		return { label: fullLabel, over: true, value: 100 }
-	}
-	if (projection.next && nextLabel) {
-		return { label: nextLabel, value: projection.next.pct }
-	}
-}
-
-function AccountSwitcher({
+/** The groups with usage on this account, ranked by how much of their slice the picked window
+ *  took. A row picks the group the panel beside it shows; below xl the panel opens under the row. */
+function GroupBoard({
+	dash,
 	dashes,
-	selected,
-	onSelect,
+	windows,
 	now,
+	history,
 }: {
+	dash: StackedDashboard
 	dashes: StackedDashboard[]
-	selected: string
-	onSelect: (key: string) => void
+	windows: LimitWindow[]
 	now: number
+	history?: HistoryDTO
 }) {
 	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
+	const tGroups = useTranslations('dash.groups')
 	const accountName = useAccountName()
-	const anyFiveHour = dashes.some(d => d.hasFiveHour)
-	return (
-		<div className='overflow-x-auto'>
-			<table className='w-full min-w-[36rem] text-sm tabular-nums'>
-				<thead>
-					<tr className='border-b border-border text-left text-xs text-secondary'>
-						<th className='px-3 pb-2 font-medium'>{t('accountSwitcher')}</th>
-						{anyFiveHour && <th className='px-3 pb-2 font-medium'>{t('fiveHourSession')}</th>}
-						<th className='px-3 pb-2 font-medium'>{tUsage('weekly')}</th>
-						<th className='px-3 pb-2 text-right font-medium'>{t('devices')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					{dashes.map(d => {
-						const key = accountKey(d)
-						const on = key === selected
-						const stale =
-							now > 0 && d.reportedAt !== null && now - Date.parse(d.reportedAt) > LIMITS_STALE_MS
-						const moved = d.groups.filter(movedAway).length
-						const devices = d.groups.reduce((sum, g) => sum + g.devices.length, 0)
-						return (
-							<tr
-								key={key}
-								className={cn(
-									'relative border-b border-(--border-subtle) align-top last:border-0 hover:bg-surface-muted/60',
-									on && 'bg-surface-muted shadow-[inset_3px_0_0_var(--accent)]',
-								)}
-							>
-								<td className='px-3 py-3'>
-									{/* The stretched button makes the whole row the switcher, keyboard included. */}
-									<button
-										type='button'
-										aria-pressed={on}
-										onClick={() => onSelect(key)}
-										className='text-left font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
-									>
-										{accountName(d)}
-									</button>
-									<span className='ml-2 inline-flex items-center gap-2 text-xs text-secondary'>
-										{moved > 0 && <span>{t('movedBadge', { count: moved })}</span>}
-										{stale && <span className='size-1.5 rounded-full bg-warning' aria-hidden />}
-									</span>
-								</td>
-								{anyFiveHour && (
-									<td className='px-3 py-3'>
-										{d.hasFiveHour && (
-											<AccountWindow
-												pct={d.fiveHourPct}
-												limit={d.limit}
-												resetsAt={d.fiveHourResetsAt}
-											/>
-										)}
-									</td>
-								)}
-								<td className='px-3 py-3'>
-									<AccountWindow pct={d.sevenDayPct} limit={d.limit} resetsAt={d.sevenDayResetsAt} />
-								</td>
-								<td className='px-3 py-3 text-right text-secondary'>
-									{devices === 0 && d.accountId !== null && d.limit === 100 ? (
-										// Above the stretched row button, so the click opens the dialog, not the switch.
-										<span className='relative z-10 inline-flex items-center gap-2'>
-											{devices}
-											<ConfirmAction
-												action={hideClaudeAccount}
-												id={d.accountId}
-												title={t('hideAccountTitle', { name: accountName(d) })}
-												description={t('hideAccountDescription')}
-												confirmLabel={t('hideAccount')}
-												successMessage={t('hiddenAccount', { name: accountName(d) })}
-											>
-												<IconEyeOff aria-hidden />
-												<span className='sr-only'>{t('hideAccount')}</span>
-											</ConfirmAction>
-										</span>
-									) : (
-										devices
-									)}
-								</td>
-							</tr>
-						)
-					})}
-				</tbody>
-			</table>
-		</div>
-	)
-}
+	const headingId = useId()
+	const panelId = useId()
+	const [query, setQuery] = useState('')
+	const [filterKey, setFilterKey] = useState('all')
+	const [windowKey, setWindowKey] = useState<string | null>(null)
+	/** Key of the group detailed: null for the top row, '' for none. */
+	const [picked, setPicked] = useState<string | null>(null)
+	const w = windows.find(x => x.key === windowKey) ?? windows[0]
 
-function AccountWindow({ pct, limit, resetsAt }: { pct: number; limit: number; resetsAt: string | null }) {
-	const ofLimit = (pct / limit) * 100
-	return (
-		<div className='grid max-w-72 grid-cols-[3.5rem_1fr] items-center gap-x-3 gap-y-1'>
-			<span className={cn('text-right text-base font-medium', overrun(ofLimit))}>{formatPct(pct)}</span>
-			<UsageBar pct={ofLimit} />
-			<div className='col-start-2 text-xs text-secondary'>
-				<ResetCountdown resetsAt={resetsAt} />
-			</div>
-		</div>
-	)
-}
+	const filters = [
+		{ key: 'all', label: t('filterAll'), test: (_g: LiveGroupUsage) => true },
+		{
+			key: 'over',
+			label: t('filterOver'),
+			test: (g: LiveGroupUsage) => g.slicePct !== null && roundTenth(w.groupPct(g)) >= 100,
+		},
+		{ key: 'live', label: t('inUseNow'), test: (g: LiveGroupUsage) => inUse(lastUse(g)?.lastUsedAt ?? null, now) },
+		{ key: 'watch', label: tGroups('watchOnly'), test: (g: LiveGroupUsage) => g.watchOnly },
+	]
+	const filter = filters.find(f => f.key === filterKey) ?? filters[0]
+	const filterOptions = []
+	for (const f of filters) {
+		const count = dash.groups.filter(f.test).length
+		// An empty filter is noise, unless it is the one picked: its rows just ran out.
+		if (count > 0 || f === filter) {
+			filterOptions.push({
+				accessory: <span className='text-(--text-muted) tabular-nums'>{count}</span>,
+				label: f.label,
+				value: f.key,
+			})
+		}
+	}
+	const needle = query.trim().toLowerCase()
+	// Watch-only groups hold no slice, so they rank after every group that does.
+	const shown = dash.groups
+		.filter(g => filter.test(g) && g.name.toLowerCase().includes(needle))
+		.toSorted((a, b) => Number(a.slicePct === null) - Number(b.slicePct === null) || w.groupPct(b) - w.groupPct(a))
+	const current = picked === null ? shown[0] : shown.find(g => groupKey(g.groupId) === picked)
 
-/** One limit window: Anthropic's figure, cut into the groups' contributions.
- *  What they leave of it no collector's events explain: usage from outside the
- *  fleet (claude.ai, phone, a machine without the collector). */
-export function Meter({
-	label,
-	pct,
-	projected,
-	mark,
-	resets,
-	segments,
-	limit = 100,
-}: {
-	label: string
-	pct: number
-	projected?: number
-	mark?: ComponentProps<typeof UsageMeter>['mark']
-	resets: ReactNode
-	segments: UsageMeterSegment[]
-	/** In percent: a pool of two accounts holds 200. */
-	limit?: number
-}) {
-	const t = useTranslations('dash.usage')
-	const tMeter = useTranslations('dash.usage.meter')
-	const locale = useLocale()
-	const outside = pct - segments.reduce((sum, s) => sum + s.value, 0)
-	// The meter's headline is the segments' sum, which must stay Anthropic's
-	// number: any outside share that survives rounding to a tenth is drawn.
-	const bars =
-		roundTenth(outside) > 0
-			? [...segments, { color: 'var(--text-muted)', id: 'outside', label: t('outside'), value: outside }]
-			: segments
-	return (
-		<div className='flex flex-col gap-2 px-5 py-4'>
-			<UsageMeter
-				compact
-				label={label}
-				segments={bars}
-				limit={limit}
-				projected={projected}
-				mark={mark}
-				unit='%'
-				locale={locale}
-				legend={false}
-				messages={{
-					almostFull: tMeter('almostFull'),
-					byCategory: label => tMeter('byCategory', { label }),
-					caption: () => tMeter('caption'),
-					free: tMeter('free'),
-					freeAmount: amount => tMeter('freeAmount', { amount }),
-					freeCaption: tMeter('freeCaption'),
-					over: tMeter('over'),
-					overAmount: amount => tMeter('overAmount', { amount }),
-					overCaption: tMeter('overCaption'),
-					segmentCaption: label => tMeter('segmentCaption', { label }),
-					usedOf: used => tMeter('usedOf', { used }),
-				}}
-			/>
-			<div className='text-xs text-secondary'>{resets}</div>
-		</div>
-	)
-}
-
-/** The groups with usage on this account, one row each against its slice, one
- *  column per limit window. A row opens onto the group's machines and the models they ran. */
-function GroupList({
-	dash,
-	dashes,
-	now,
-	trend,
-}: {
-	dash: StackedDashboard
-	dashes: DashboardDTO[]
-	now: number
-	/** The period the trend above shows, for each group's own line and total. */
-	trend: TrendView | null
-}) {
+	const trend = history ? groupTrend(history) : null
+	const columns = trend ? 7 : 6
+	// Against the busiest model on the account, so bars compare across groups.
+	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	// Where a group that left this account went: the one its devices are on now.
-	const accountName = useAccountName()
 	const movedTo = (g: LiveGroupUsage) => {
 		const other = dashes.find(
 			d => d !== dash && d.groups.some(x => x.groupId === g.groupId && x.devices.length > 0),
 		)
 		return other ? accountName(other) : null
 	}
-	const t = useTranslations('dash.overview')
-	const tUsage = useTranslations('dash.usage')
-	const headingId = useId()
-	const [query, setQuery] = useState('')
-	const needle = query.trim().toLowerCase()
-	const shown = needle ? dash.groups.filter(g => g.name.toLowerCase().includes(needle)) : dash.groups
-	const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-	const toggle = (key: string) =>
-		setOpen(prev => {
-			const next = new Set(prev)
-			if (!next.delete(key)) {
-				next.add(key)
-			}
-			return next
-		})
-	// Against the busiest model on the account, so bars compare across groups.
-	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
-	const windows = [
-		...(dash.hasFiveHour
-			? [
-					{
-						key: '5h',
-						label: '5h',
-						pct: (g: LiveGroupUsage) => g.sessionBudgetPct,
-						watchPct: (watchPctOf(dash.groups, g => g.sessionAccountPct) * 100) / dash.limit,
-						cost: (g: LiveGroupUsage) => ({ limit: g.sessionCostLimitUsd, spent: g.sessionCostUsd }),
-					},
-				]
-			: []),
-		{
-			key: 'week',
-			label: t('week'),
-			pct: (g: LiveGroupUsage) => g.weeklyBudgetPct,
-			watchPct: (watchPctOf(dash.groups, g => g.weeklyAccountPct) * 100) / dash.limit,
-			cost: (g: LiveGroupUsage) => ({ limit: g.weeklyCostLimitUsd, spent: g.weeklyCostUsd }),
-		},
-		...dash.modelLimits.map(limit => ({
-			key: limit.model,
-			label: limit.label,
-			// Absent from the split means no events of this model in its window.
-			pct: (g: LiveGroupUsage) => limit.groups.find(x => x.groupId === g.groupId)?.budgetPct ?? 0,
-			watchPct: (watchPctOf(limit.groups, g => g.accountPct) * 100) / limit.limit,
-			cost: undefined,
-		})),
-	]
+	const detail = (g: LiveGroupUsage) => (
+		<GroupDetail dash={dash} group={g} window={w} windows={windows} movedTo={movedTo(g)} maxTokens={maxTokens} />
+	)
+
 	return (
-		<section aria-labelledby={headingId} className={PANEL}>
-			<div className='flex min-h-13 flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5'>
-				<h2 id={headingId} className='text-sm font-medium'>
-					<abbr title={t('sliceHint')} className='no-underline'>
-						{t('groups')}
-					</abbr>{' '}
-					<span className='font-normal text-secondary tabular-nums'>{dash.groups.length}</span>
-				</h2>
-				<ul className='ml-auto flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary'>
-					{BUCKETS.map(b => (
-						<li key={b.key} className='flex items-center gap-1.5'>
-							<span className={cn('size-2.5 rounded-[3px]', b.fill)} />
-							{t(b.key)}
-						</li>
-					))}
-				</ul>
-				{/* A handful of rows reads at a glance; the field earns its room once the table scrolls. */}
-				{dash.groups.length > GROUP_SEARCH_FROM && (
-					<div className='w-56 [&_label]:sr-only'>
-						<SearchField
-							label={t('searchGroups')}
-							placeholder={t('searchGroups')}
-							value={query}
-							onValueChange={setQuery}
-						/>
-					</div>
-				)}
-			</div>
-			{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
-			<div className='@container relative overflow-x-auto px-2'>
-				<table className='w-full min-w-[36rem] text-sm tabular-nums'>
-					<thead>
-						<tr className='border-b border-(--border-subtle) text-left text-xs text-secondary'>
-							<th className='px-3 py-2.5 font-normal'>
-								<span className='sr-only'>{t('groups')}</span>
-							</th>
-							{trend && (
-								<>
-									<th className='px-3 py-2.5 font-normal max-xl:hidden'>
-										{trend.monthly ? tUsage('trendMonthly') : tUsage('trendDaily')}
-									</th>
-									<th className='px-3 py-2.5 text-right font-normal whitespace-nowrap'>
-										{tUsage('metricBillable')}
-									</th>
-								</>
-							)}
-							{windows.map(w => (
-								<th key={w.key} className='px-3 py-2.5 font-normal'>
-									{w.label}
+		<div className='grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]'>
+			<section aria-labelledby={headingId} className={PANEL}>
+				<div className='flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-2.5'>
+					<h2 id={headingId} className='text-sm font-medium'>
+						<abbr title={t('sliceHint')} className='no-underline'>
+							{t('groups')}
+						</abbr>{' '}
+						<span className='font-normal text-secondary tabular-nums'>{dash.groups.length}</span>
+					</h2>
+					{/* A handful of rows reads at a glance; search and filters earn their room once it scrolls. */}
+					{dash.groups.length > GROUP_SEARCH_FROM && (
+						<>
+							<div className='w-48 [&_label]:sr-only'>
+								<SearchField
+									label={t('searchGroups')}
+									placeholder={t('searchGroups')}
+									value={query}
+									onValueChange={setQuery}
+								/>
+							</div>
+							<div className='min-w-0 [&_label]:sr-only'>
+								<SegmentedControlRoot
+									label={t('filter')}
+									value={filter.key}
+									onValueChange={setFilterKey}
+									options={filterOptions}
+								>
+									<SegmentedControlList />
+								</SegmentedControlRoot>
+							</div>
+						</>
+					)}
+					{windows.length > 1 && (
+						<div className='ml-auto min-w-0 [&_label]:sr-only'>
+							<SegmentedControlRoot
+								label={t('window')}
+								value={w.key}
+								onValueChange={setWindowKey}
+								options={windows.map(x => ({ label: x.label, value: x.key }))}
+							>
+								<SegmentedControlList />
+							</SegmentedControlRoot>
+						</div>
+					)}
+				</div>
+				{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
+				<div className='@container relative overflow-x-auto px-2'>
+					<table className='w-full text-sm tabular-nums'>
+						<thead>
+							<tr className='border-b border-(--border-subtle) text-left text-xs text-secondary'>
+								<th className='px-3 py-2.5 font-normal'>
+									<span className='sr-only'>{t('groups')}</span>
 								</th>
-							))}
-							<th className='px-3 py-2.5 font-normal'>{t('sliceColumn')}</th>
-							<th className='px-3 py-2.5 font-normal'>{t('lastUseColumn')}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{shown.map(g => {
-							const key = groupKey(g.groupId)
-							const moved = movedAway(g)
-							const isOpen = open.has(key)
-							const detailId = `${headingId}-${key}`
-							const usage = trend?.series.find(s => s.key === key)
-							return (
-								<Fragment key={key}>
-									<tr
-										className={cn(
-											'align-top',
-											isOpen ? 'border-0' : 'border-b border-(--border-subtle) last:border-0',
-										)}
-									>
-										<th scope='row' className='max-w-60 px-3 py-3 text-left font-normal'>
-											<span className='flex min-w-0 items-center gap-2'>
-												<button
-													type='button'
-													aria-expanded={isOpen}
-													aria-controls={detailId}
-													onClick={() => toggle(key)}
-													className='flex min-w-0 items-center gap-2 rounded-[6px] text-left outline-offset-2'
-												>
-													<IconChevronRight
-														aria-hidden
-														className={cn(
-															'size-4 shrink-0 text-secondary transition-transform duration-(--duration-fast) motion-reduce:transition-none',
-															isOpen && 'rotate-90',
-														)}
-													/>
-													<GroupDot color={g.color} />
-													<span className='truncate font-medium'>{g.name}</span>
-												</button>
-												{g.watchOnly && <WatchOnlyMark />}
-											</span>
-											<span className='mt-1 block pl-10 text-xs whitespace-nowrap text-secondary'>
-												{t('groupContents', {
-													devices: g.devices.length,
-													models: g.models.length,
-												})}
-											</span>
-											{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
-										</th>
-										{trend && (
-											<>
+								<th className='px-3 py-2.5 font-normal max-lg:hidden'>{t('sliceColumn')}</th>
+								<th className='px-3 py-2.5 font-normal'>
+									{t('sliceUsed')} · {w.label}
+								</th>
+								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>
+									{t('ofLimitColumn')}
+								</th>
+								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>{tUsage('cost')}</th>
+								{trend && (
+									<th className='px-3 py-2.5 font-normal max-lg:hidden'>{tUsage('period30d')}</th>
+								)}
+								<th className='px-3 py-2.5 font-normal max-md:hidden'>{t('lastUseColumn')}</th>
+							</tr>
+						</thead>
+						<tbody>
+							{shown.map(g => {
+								const key = groupKey(g.groupId)
+								const on = g === current
+								const detailId = `${headingId}-${key}`
+								const moved = movedAway(g)
+								const usage = trend?.series.find(s => s.key === key)
+								const cost = w.cost?.(g)
+								return (
+									<Fragment key={key}>
+										<tr
+											className={cn(
+												'relative border-b border-(--border-subtle) align-top hover:bg-surface-muted/60',
+												on && 'bg-surface-muted shadow-[inset_3px_0_0_var(--accent)]',
+											)}
+										>
+											<th scope='row' className='max-w-60 px-3 py-3 text-left font-normal'>
+												<span className='flex min-w-0 items-center gap-2'>
+													{/* The stretched button makes the whole row the pick, keyboard included. */}
+													<button
+														type='button'
+														aria-expanded={picked === key}
+														aria-controls={`${detailId} ${panelId}`}
+														onClick={() => setPicked(on ? '' : key)}
+														className='flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong focus-visible:after:ring-inset'
+													>
+														<GroupDot color={g.color} />
+														<span className='truncate font-medium'>{g.name}</span>
+													</button>
+													{g.watchOnly && <WatchOnlyMark />}
+												</span>
+												<span className='mt-1 block pl-4 text-xs whitespace-nowrap text-secondary'>
+													{t('groupContents', {
+														devices: g.devices.length,
+														models: g.models.length,
+													})}
+												</span>
+												{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
+											</th>
+											<td className='px-3 py-3 whitespace-nowrap max-lg:hidden'>
+												<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
+											</td>
+											<td className={cn('px-3 py-3 sm:min-w-44', moved && 'opacity-60')}>
+												<GroupWindow
+													pct={w.groupPct(g)}
+													color={g.color}
+													slotted={g.slicePct !== null}
+													watchPct={w.watchPct}
+												/>
+											</td>
+											<td className='px-3 py-3 text-right max-sm:hidden'>
+												{formatPct((w.points(dash, g.groupId) / w.limit) * 100)}
+											</td>
+											<td className='px-3 py-3 text-right whitespace-nowrap max-sm:hidden'>
+												{cost && <GroupCost {...cost} />}
+											</td>
+											{trend && (
 												<td
-													className='px-3 py-3 max-xl:hidden'
+													className='px-3 py-3 max-lg:hidden'
 													style={
 														{
 															'--accent': g.color,
@@ -890,50 +828,64 @@ function GroupList({
 														</SparklineRoot>
 													)}
 												</td>
-												<td className='px-3 py-3 text-right font-medium'>
-													{formatTokens(usage?.metric ?? 0)}
-													<span className='block text-xs font-normal text-secondary'>
-														{formatUsd(usage?.cost ?? 0)}
-													</span>
-												</td>
-											</>
-										)}
-										{windows.map(w => (
-											<td key={w.key} className={cn('px-3 py-3', moved && 'opacity-60')}>
-												<GroupWindow
-													pct={w.pct(g)}
-													color={g.color}
-													slotted={g.slicePct !== null}
-													watchPct={w.watchPct}
-												/>
-												{w.cost && <GroupCost {...w.cost(g)} />}
-											</td>
-										))}
-										<td className='px-3 py-3 whitespace-nowrap'>
-											<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
-										</td>
-										<td className='px-3 py-3 whitespace-nowrap'>
-											<LastUseCell group={g} now={now} />
-										</td>
-									</tr>
-									{isOpen && (
-										<tr id={detailId} className='border-b border-(--border-subtle) last:border-0'>
-											<td colSpan={windows.length + (trend ? 5 : 3)} className='px-3 pb-4'>
-												{/* Pinned to the scroller's visible width: on a phone the table scrolls sideways, the detail does not. */}
-												<div className='sticky left-3 w-[calc(100cqw-1.5rem)]'>
-													<GroupDetail group={g} maxTokens={maxTokens} />
-												</div>
+											)}
+											<td className='px-3 py-3 whitespace-nowrap max-md:hidden'>
+												<LastUseCell group={g} now={now} />
 											</td>
 										</tr>
-									)}
-								</Fragment>
-							)
-						})}
-					</tbody>
-				</table>
-			</div>
-		</section>
+										{on && picked !== null && (
+											<tr id={detailId} className='border-b border-(--border-subtle) xl:hidden'>
+												<td colSpan={columns} className='px-3 pt-2 pb-5'>
+													{/* Pinned to the scroller's visible width: on a phone the table scrolls sideways, the detail does not. */}
+													<div className='sticky left-3 w-[calc(100cqw-1.5rem)]'>
+														{detail(g)}
+													</div>
+												</td>
+											</tr>
+										)}
+									</Fragment>
+								)
+							})}
+							{shown.length === 0 && (
+								<tr>
+									<td colSpan={columns} className='px-3 py-6 text-center text-secondary'>
+										{t('noGroupMatch')}
+									</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<aside
+				id={panelId}
+				aria-label={current?.name}
+				className={cn(
+					PANEL,
+					'max-xl:hidden xl:sticky xl:top-17 xl:max-h-[calc(100dvh-5.25rem)] xl:overflow-y-auto',
+				)}
+			>
+				{current ? (
+					<>
+						<div className='flex min-h-13 items-center gap-2 border-b px-5 py-2.5'>
+							<GroupDot color={current.color} />
+							<h3 className='truncate text-sm font-medium'>{current.name}</h3>
+							{current.watchOnly && <WatchOnlyMark />}
+						</div>
+						<div className='p-5'>{detail(current)}</div>
+					</>
+				) : (
+					<p className='p-5 text-sm text-secondary'>{t('pickGroup')}</p>
+				)}
+			</aside>
+		</div>
 	)
+}
+
+/** Each group's billable tokens per day over the last 30 days. */
+function groupTrend(history: HistoryDTO) {
+	const [lo, hi] = periodBounds('30d', '', '')
+	return usageView(history.rows, { dim: 'group', hi, lo, metric: 'billable', today: utcDay(new Date()) })
 }
 
 /** Points of a window's limit the watch-only groups spent, which come off every slice. */
@@ -988,10 +940,10 @@ function GroupWindow({
 function GroupCost({ spent, limit }: { spent: number; limit: number | null }) {
 	const t = useTranslations('dash.overview')
 	if (limit === null) {
-		return <span className='mt-1.5 block text-xs text-secondary'>{formatUsd(spent)}</span>
+		return formatUsd(spent)
 	}
 	return (
-		<span className={cn('mt-1.5 block text-xs', spent >= limit ? 'text-danger' : 'text-secondary')}>
+		<span className={cn(spent >= limit && 'text-danger')}>
 			{t('costOf', { limit: formatUsd(limit), spent: formatUsd(spent) })}
 		</span>
 	)
@@ -1027,22 +979,30 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 }
 
 /** The group's device that metered last, so the table says who is spending the account now. */
-function LastUseCell({ group: g, now }: { group: LiveGroupUsage; now: number }) {
-	const t = useTranslations('dash.overview')
+function lastUse(g: LiveGroupUsage) {
 	let last: LiveGroupUsage['devices'][number] | undefined
 	for (const d of g.devices) {
 		if (d.lastUsedAt !== null && (last?.lastUsedAt ?? '') < d.lastUsedAt) {
 			last = d
 		}
 	}
+	return last
+}
+
+function inUse(lastUsedAt: string | null, now: number) {
+	return now > 0 && lastUsedAt !== null && now - Date.parse(lastUsedAt) < IN_USE_MS
+}
+
+function LastUseCell({ group: g, now }: { group: LiveGroupUsage; now: number }) {
+	const t = useTranslations('dash.overview')
+	const last = lastUse(g)
 	if (last?.lastUsedAt == null) {
 		return null
 	}
-	const live = now > 0 && now - Date.parse(last.lastUsedAt) < IN_USE_MS
 	return (
 		<>
 			<span className='flex items-center gap-2'>
-				{live && (
+				{inUse(last.lastUsedAt, now) && (
 					<span title={t('inUseNow')} className='size-2 shrink-0 rounded-full bg-success'>
 						<span className='sr-only'>{t('inUseNow')}</span>
 					</span>
@@ -1071,32 +1031,108 @@ function MovedNote({ group: g, movedTo }: { group: LiveGroupUsage; movedTo: stri
 	)
 }
 
-/** One group's machines beside the models they ran, every model a bar split into token kinds. */
-function GroupDetail({ group: g, maxTokens }: { group: LiveGroupUsage; maxTokens: number }) {
+/** One group in full: every window against its slice, the pooled accounts it spent in the picked
+ *  window, its machines, and the models they ran, every model a bar split into token kinds. */
+function GroupDetail({
+	dash,
+	group: g,
+	window: w,
+	windows,
+	movedTo,
+	maxTokens,
+}: {
+	dash: StackedDashboard
+	group: LiveGroupUsage
+	window: LimitWindow
+	windows: LimitWindow[]
+	movedTo: string | null
+	maxTokens: number
+}) {
 	const t = useTranslations('dash.overview')
+	const accountName = useAccountName()
+	const spent = []
+	if (dash.accounts.length > 1) {
+		for (const a of dash.accounts) {
+			const points = w.points(a, g.groupId)
+			if (points > 0) {
+				spent.push({ key: accountKey(a), name: accountName(a), points })
+			}
+		}
+		spent.sort((a, b) => b.points - a.points)
+	}
 	return (
-		<div className='grid gap-4 rounded-[12px] bg-background/60 px-4 py-3 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8'>
-			<div className='flex min-w-0 flex-col gap-1.5'>
-				<p className='text-xs text-secondary'>{t('devices')}</p>
-				<ul className='text-xs'>
-					{g.devices.map(d => (
-						<li key={d.id} className='flex justify-between gap-3 py-0.5'>
-							<span className='truncate'>{d.name}</span>
-							<span className='shrink-0 text-secondary'>
-								<RelativeTime date={d.lastSeenAt === null ? null : new Date(d.lastSeenAt)} />
-							</span>
-						</li>
-					))}
-				</ul>
+		<div className='@container flex flex-col gap-5'>
+			<dl className='grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4'>
+				{windows.map(x => (
+					<div key={x.key} className='min-w-0'>
+						<dt className='text-xs text-secondary'>{x.label}</dt>
+						<dd className={cn('text-lg font-medium tabular-nums', overrun(x.groupPct(g)))}>
+							{formatPct(x.groupPct(g))}
+						</dd>
+						{x.cost && (
+							<dd className='text-xs text-secondary'>
+								<GroupCost {...x.cost(g)} />
+							</dd>
+						)}
+					</div>
+				))}
+			</dl>
+			<p className='text-xs text-secondary'>
+				{t('sliceColumn')}: <SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
+			</p>
+			{movedAway(g) && <MovedNote group={g} movedTo={movedTo} />}
+			<div className='grid gap-5 @2xl:grid-cols-2'>
+				{spent.length > 0 && (
+					<div className='flex min-w-0 flex-col gap-1.5'>
+						<p className='text-xs text-secondary'>{t('accountsSpent', { window: w.label })}</p>
+						<ul className='flex flex-col gap-1.5 text-xs'>
+							{spent.map(s => (
+								<li
+									key={s.key}
+									className='grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_3rem] items-center gap-3'
+								>
+									<span className='truncate'>{s.name}</span>
+									<UsageBar pct={s.points} color={g.color} />
+									<span className='text-right tabular-nums'>{formatPct(s.points)}</span>
+								</li>
+							))}
+						</ul>
+					</div>
+				)}
+				<div className='flex min-w-0 flex-col gap-1.5'>
+					<p className='text-xs text-secondary'>{t('devices')}</p>
+					<ul className='text-xs'>
+						{g.devices.map(d => (
+							<li key={d.id} className='flex justify-between gap-3 py-0.5'>
+								<span className='truncate'>{d.name}</span>
+								<span className='shrink-0 text-secondary'>
+									<RelativeTime date={d.lastSeenAt === null ? null : new Date(d.lastSeenAt)} />
+								</span>
+							</li>
+						))}
+					</ul>
+				</div>
 			</div>
-			<div className='flex min-w-0 flex-col gap-1.5'>
-				<p className='text-xs text-secondary'>{t('models')}</p>
-				<ul className='flex flex-col gap-3'>
-					{g.models.map(m => (
-						<ModelRow key={m.model} model={m} maxTokens={maxTokens} />
-					))}
-				</ul>
-			</div>
+			{g.models.length > 0 && (
+				<div className='flex min-w-0 flex-col gap-2'>
+					<div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-1'>
+						<p className='text-xs text-secondary'>{t('models')}</p>
+						<ul className='flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary'>
+							{BUCKETS.map(b => (
+								<li key={b.key} className='flex items-center gap-1.5'>
+									<span className={cn('size-2.5 rounded-[3px]', b.fill)} />
+									{t(b.key)}
+								</li>
+							))}
+						</ul>
+					</div>
+					<ul className='flex flex-col gap-3'>
+						{g.models.map(m => (
+							<ModelRow key={m.model} model={m} maxTokens={maxTokens} />
+						))}
+					</ul>
+				</div>
+			)}
 		</div>
 	)
 }
@@ -1106,11 +1142,11 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 	const buckets = BUCKETS.map(b => ({ ...b, value: b.tokens(m.totals) })).filter(b => b.value > 0)
 	const readout = buckets.map(b => `${t(b.key)} ${formatTokens(b.value)}`).join(', ')
 	return (
-		<li className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 text-sm md:grid-cols-[9rem_minmax(0,1fr)_7rem_4.5rem]'>
+		<li className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 text-sm @md:grid-cols-[9rem_minmax(0,1fr)_7rem_4.5rem]'>
 			<span className='truncate' title={m.model}>
 				{m.label}
 			</span>
-			<div className='col-span-2 row-start-2 min-w-0 md:col-span-1 md:row-start-auto'>
+			<div className='col-span-2 row-start-2 min-w-0 @md:col-span-1 @md:row-start-auto'>
 				<TooltipRoot>
 					<TooltipTrigger>
 						<button
@@ -1140,7 +1176,7 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 					</TooltipContent>
 				</TooltipRoot>
 			</div>
-			<span className='hidden text-right whitespace-nowrap text-secondary tabular-nums md:block'>
+			<span className='hidden text-right whitespace-nowrap text-secondary tabular-nums @md:block'>
 				{t('modelRequests', { count: m.requests })}
 			</span>
 			<span className='text-right font-medium tabular-nums'>{formatUsd(m.costUsd)}</span>
@@ -1148,26 +1184,14 @@ function ModelRow({ model: m, maxTokens }: { model: ModelUsage; maxTokens: numbe
 	)
 }
 
-export function SliceBar({ label, pct, color }: { label: string; pct: number; color: string }) {
-	return (
-		<div className='flex items-center gap-2 text-xs'>
-			<span className='w-10 shrink-0 text-secondary'>{label}</span>
-			<UsageBar pct={pct} color={color} />
-			<span className={cn('w-14 shrink-0 text-right text-sm font-medium tabular-nums', overrun(pct))}>
-				{formatPct(pct)}
-			</span>
-		</div>
-	)
-}
-
-/** The last row of the limits panel: label and figure on one baseline, like a meter's head. */
+/** Beside the limits: the week's spend at list prices, its tokens and the month's spend. */
 function Spend({ dash }: { dash: DashboardDTO }) {
 	const t = useTranslations('dash.overview')
 	return (
-		<div className='flex flex-col gap-1 px-5 py-4'>
-			<p className='flex items-baseline justify-between gap-3 text-sm font-medium'>
-				{t('spendWeek')}
-				<Num value={dash.spend.week.costUsd} format={formatUsd} />
+		<div className='flex min-w-0 flex-col gap-2'>
+			<p className='flex items-baseline justify-between gap-3'>
+				<span className='text-sm text-secondary'>{t('spendWeek')}</span>
+				<Num value={dash.spend.week.costUsd} format={formatUsd} className='text-xl font-medium' />
 			</p>
 			<p className='text-xs text-secondary'>
 				{formatTokens(billableTokens(dash.spend.week.totals))} · {formatUsd(dash.spend.month.costUsd)}{' '}
