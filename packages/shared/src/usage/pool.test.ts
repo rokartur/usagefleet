@@ -122,6 +122,7 @@ describe(oauthUsageReading, () => {
 		).toStrictEqual({
 			fiveHourPct: 12.3,
 			fiveHourResetsAt: '2026-03-10T15:00:00.000Z',
+			modelLimits: [],
 			sevenDayPct: 43,
 			sevenDayResetsAt: '2026-03-14T15:00:00.000Z',
 		})
@@ -131,9 +132,29 @@ describe(oauthUsageReading, () => {
 		expect(oauthUsageReading({ five_hour: null, seven_day: { utilization: 'x' } })).toStrictEqual({
 			fiveHourPct: null,
 			fiveHourResetsAt: null,
+			modelLimits: [],
 			sevenDayPct: null,
 			sevenDayResetsAt: null,
 		})
+	})
+
+	it('reads model-scoped caps from limits[] and skips account-wide ones', () => {
+		const { modelLimits } = oauthUsageReading({
+			limits: [
+				{ group: 'weekly', percent: 44, resets_at: '2026-03-14T15:00:00Z', scope: null },
+				{
+					group: 'weekly',
+					kind: 'weekly_scoped',
+					percent: 24.56,
+					resets_at: '2026-03-14T15:00:00Z',
+					scope: { model: { display_name: 'Fable' } },
+				},
+				{ group: 'session', percent: 'x', scope: { model: { id: 'opus' } } },
+			],
+		})
+		expect(modelLimits).toStrictEqual([
+			{ model: 'fable', pct: 24.6, resetsAt: '2026-03-14T15:00:00.000Z', window: '7d' },
+		])
 	})
 })
 

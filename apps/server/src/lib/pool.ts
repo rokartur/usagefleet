@@ -20,7 +20,7 @@ import { type } from 'arktype'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '../db'
 import { claudeAccounts, deviceAccounts, devices, usageEvents, userSettings } from '../db/schema'
-import type { Device } from '../db/schema'
+import type { Device, StoredModelLimit } from '../db/schema'
 import { chatFromMessage, chatFromResponse, createChatStream } from './chat-completions'
 import { cliVersion } from './cli-version'
 import { freezeClosedWindows, recalibrateAccount, recordLimitChangePoint, recordLimitSample } from './data'
@@ -455,17 +455,35 @@ function recordReading(account: PoolAccount, device: Device, headers: Headers) {
 type Reading = NonNullable<ReturnType<typeof readingOf>>
 
 /** Stores one account's windows the way a collector's limits post does. */
-async function storeReading(account: PoolAccount, reading: Reading, now: Date) {
+async function storeReading(account: PoolAccount, reading: Reading & { modelLimits?: StoredModelLimit[] }, now: Date) {
 	const windows = reportedWindows(reading)
+	// Same keep-last-good rule as the collector's post: an empty set must not wipe the stored caps.
+	const modelLimits = reading.modelLimits?.length ? reading.modelLimits : null
 	await Promise.all([
 		db
 			.update(claudeAccounts)
-			.set({ ...windows, limitSource: 'sub', limitsReportedAt: now, updatedAt: now })
+			.set({
+				...windows,
+				...(modelLimits && { modelLimits }),
+				limitSource: 'sub',
+				limitsReportedAt: now,
+				updatedAt: now,
+			})
 			.where(eq(claudeAccounts.id, account.id)),
 		recordLimitSample(account, '5h', reading.fiveHourPct, windows.fiveHourResetsAt ?? null),
 		recordLimitSample(account, '7d', reading.sevenDayPct, windows.sevenDayResetsAt ?? null),
 		recordLimitChangePoint(account, '5h', reading.fiveHourPct, now, windows.fiveHourResetsAt ?? null),
 		recordLimitChangePoint(account, '7d', reading.sevenDayPct, now, windows.sevenDayResetsAt ?? null),
+		...(modelLimits ?? []).map(m =>
+			recordLimitChangePoint(
+				account,
+				m.window,
+				m.pct,
+				now,
+				m.resetsAt === null ? null : new Date(m.resetsAt),
+				m.model,
+			),
+		),
 		recalibrateAccount(account, now),
 		freezeClosedWindows(account, now),
 	])
