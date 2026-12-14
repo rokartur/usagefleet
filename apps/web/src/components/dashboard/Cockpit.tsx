@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
+import type { DashboardDTO, WindowHistoryDTO } from '@usagefleet/server'
 import { useTranslations } from 'use-intl'
 import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
 import { WindowHistory } from '@/components/dashboard/WindowHistory'
 import { accountKey, LiveDashboard } from '@/components/LiveDashboard'
 import type { SetupState } from '@/components/LiveDashboard'
-import type { DashboardDTO, WindowHistoryDTO } from '@/lib/data'
 
 /** The dashboard layout: the live section for one account on top, the analysis
  *  under it. The page owns which account is shown so both follow the same one.

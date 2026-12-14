@@ -1,0 +1,24 @@
+{
+	"name": "@usagefleet/shared",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./usage": "./src/usage/index.ts",
+		"./usage/*": "./src/usage/*.ts",
+		"./messages": "./src/messages/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"arktype": "^2.2.5",
+		"use-intl": "^4.14.7"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.2",
+		"typescript": "^7.0.2",
+		"vitest": "^5.0.1"
+	}
+}

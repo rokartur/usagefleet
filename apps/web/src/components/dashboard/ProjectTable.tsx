@@ -20,6 +20,9 @@ import {
 } from '@rokartur/ui/sortable-data-table'
 import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
 import { IconArrowsSplit2, IconCheck, IconEye, IconEyeOff } from '@tabler/icons-react'
+import type { ProjectUsage } from '@usagefleet/server'
+import { formatPct, formatTokens, formatUsd } from '@usagefleet/shared/format'
+import { PROJECT_DAYS } from '@usagefleet/shared/usage'
 import { type } from 'arktype'
 import { cn } from 'cn'
 import { useTranslations } from 'use-intl'
@@ -27,9 +30,6 @@ import { ActionForm } from '@/components/ActionForm'
 import { RelativeTime } from '@/components/RelativeTime'
 import { Num, Section } from '@/components/usage-ui'
 import { mergeProjects, unmergeProject } from '@/lib/actions'
-import type { ProjectUsage } from '@/lib/data'
-import { formatPct, formatTokens, formatUsd } from '@/lib/format'
-import { PROJECT_DAYS } from '@/lib/usage'
 
 /** Which projects are hidden and whether names are folded. Per browser, not per
  *  account: it is a way to mute noise in front of you, not a fleet setting. */

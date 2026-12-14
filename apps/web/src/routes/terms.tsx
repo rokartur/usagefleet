@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { SITE_NAME } from '@usagefleet/shared/site'
 import { Bullets, Clause, LegalPage } from '@/components/legal-page'
 import { CONTACT_EMAIL, OPERATOR, UPDATED } from '@/lib/legal'
-import { SITE_NAME } from '@/lib/site'
 
 const TITLE = `Terms — ${SITE_NAME}`
 

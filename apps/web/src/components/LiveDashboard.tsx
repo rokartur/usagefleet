@@ -7,6 +7,18 @@ import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segment
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
 import { IconCheck, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
+import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
+import {
+	formatPct,
+	formatPctNumber,
+	formatRelative,
+	formatTokens,
+	formatUsd,
+	roundTenth,
+} from '@usagefleet/shared/format'
+import { TOKEN_PLACEHOLDER } from '@usagefleet/shared/install-command'
+import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
+import { billableTokens, LIMITS_STALE_MS } from '@usagefleet/shared/usage'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -19,12 +31,7 @@ import { overrun, Section, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/co
 import { WindowChart } from '@/components/WindowChart'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
-import type { DashboardDTO, LiveGroupUsage } from '@/lib/data'
-import { formatPct, formatPctNumber, formatRelative, formatTokens, formatUsd, roundTenth } from '@/lib/format'
-import { TOKEN_PLACEHOLDER } from '@/lib/install-command'
 import { buttonClassName } from '@/lib/link-button'
-import type { ModelUsage, TokenTotals } from '@/lib/usage'
-import { billableTokens, LIMITS_STALE_MS } from '@/lib/usage'
 
 const POLL_MS = 5000
 const FIVE_H_MS = 5 * 60 * 60 * 1000

@@ -52,7 +52,7 @@ await admin.unsafe(`CREATE DATABASE ${name}`)
 await admin.end()
 
 const sql = postgres(cellUrl(dimension, scale), { max: 1, onnotice: () => null })
-await migrate(drizzle(sql), { migrationsFolder: new URL('../apps/web/drizzle', import.meta.url).pathname })
+await migrate(drizzle(sql), { migrationsFolder: new URL('../apps/server/drizzle', import.meta.url).pathname })
 
 const started = Date.now()
 const step = async (label: string, query: string) => {

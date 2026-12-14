@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { ProgressRoot, ProgressTrack } from '@rokartur/ui/progress'
 import { IconEye } from '@tabler/icons-react'
+import { formatPctNumber, roundTenth } from '@usagefleet/shared/format'
 import { cn } from 'cn'
 import { animate, useReducedMotion } from 'motion/react'
 import { useTranslations } from 'use-intl'
-import { formatPctNumber, roundTenth } from '@/lib/format'
 
 /**
  * A number that counts to its new value instead of jumping, so a background

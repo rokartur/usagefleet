@@ -1,9 +1,16 @@
 // Invented dashboard data for the README screenshots (/shots) and the product
 // videos (apps/videos): the real components on numbers that are nobody's, so a
 // capture can never show someone's actual usage.
-import type { DashboardDTO, HistoryDTO, HistoryRow, LiveGroupUsage, ProjectUsage, WindowHistoryDTO } from '@/lib/data'
-import type { ModelUsage, TokenTotals } from '@/lib/usage'
-import { PROJECT_DAYS } from '@/lib/usage'
+import type {
+	DashboardDTO,
+	HistoryDTO,
+	HistoryRow,
+	LiveGroupUsage,
+	ProjectUsage,
+	WindowHistoryDTO,
+} from '@usagefleet/server'
+import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
+import { PROJECT_DAYS } from '@usagefleet/shared/usage'
 
 const MIN = 60_000
 const HOUR = 60 * MIN

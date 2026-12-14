@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { SITE_NAME } from '@usagefleet/shared/site'
 import { Bullets, Clause, LegalPage } from '@/components/legal-page'
 import { CONTACT_EMAIL, OPERATOR, UPDATED } from '@/lib/legal'
-import { SITE_NAME } from '@/lib/site'
 
 const TITLE = `Privacy — ${SITE_NAME}`
 
@@ -11,7 +11,7 @@ export const Route = createFileRoute('/privacy')({
 })
 
 // The field lists here are the ones in apps/cli/src/types.ts and
-// apps/web/src/db/schema.ts. Change either and this page is wrong.
+// apps/server/src/db/schema.ts. Change either and this page is wrong.
 function Privacy() {
 	return (
 		<LegalPage title='Privacy' updated={UPDATED}>

@@ -1,5 +1,5 @@
+import type { ProjectUsage } from '@usagefleet/server'
 import { describe, expect, it } from 'vitest'
-import type { ProjectUsage } from '@/lib/data'
 import { splitPath, toRows } from './ProjectTable'
 
 const project = (

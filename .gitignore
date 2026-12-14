@@ -6,9 +6,9 @@ node_modules
 # testing
 /coverage
 
-# vite / tanstack start build output
-apps/web/.output/
-apps/web/.nitro/
+# build output
+apps/web/dist/
+apps/server/dist/
 apps/web/.tanstack/
 apps/web/src/routeTree.gen.ts
 
@@ -32,9 +32,6 @@ apps/cli/dist
 
 # rendered marketing videos
 apps/videos/out
-
-# bundled migrator (built inside the Docker image)
-apps/web/migrate.cjs
 
 # vercel
 .vercel

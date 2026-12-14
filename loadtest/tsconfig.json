@@ -1,8 +1,8 @@
 {
-	"extends": "../apps/web/tsconfig.json",
+	"extends": "../apps/server/tsconfig.json",
 	"compilerOptions": {
-		"types": ["node", "vite/client"],
-		"paths": { "@/*": ["../apps/web/src/*"] }
+		"types": ["bun", "node", "vite/client"],
+		"paths": { "@/*": ["../apps/server/src/*"] }
 	},
 	"include": ["*.ts"]
 }

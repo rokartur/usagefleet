@@ -11,54 +11,15 @@ import {
 } from '@rokartur/ui/password-field'
 import { useToastStack } from '@rokartur/ui/toast-stack'
 import { createFileRoute } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
 import { useTranslations } from 'use-intl'
 import { PoolAccounts } from '@/components/PoolAccounts'
-import type { PoolView } from '@/components/PoolAccounts'
 import { ResetPushToggle } from '@/components/ResetPushToggle'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { api, unwrap } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
-import { ensureSettings } from '@/lib/data'
-import { isAdminEmail } from '@/lib/flags'
-import { poolAccounts } from '@/lib/pool'
-import { pushPublicKey, RESET_PUSH_MIN_PCT } from '@/lib/reset-push'
-import { requireUser } from '@/lib/session'
-import { siteUrl } from '@/lib/site'
-import { poolUsed } from '@/lib/usage/pool'
-
-/** Null hides the section: the pool is off and holds no account the user could still disconnect. */
-async function poolView(userId: string): Promise<PoolView | null> {
-	const [settings, accounts] = await Promise.all([ensureSettings(userId), poolAccounts(userId)])
-	if (!settings.poolEnabled && accounts.length === 0) {
-		return null
-	}
-	const now = new Date()
-	return {
-		accounts: accounts.map(a => ({
-			id: a.id,
-			name: a.email ?? a.orgName ?? a.id,
-			resetsAt: a.fiveHourResetsAt && a.fiveHourResetsAt > now ? a.fiveHourResetsAt.toISOString() : null,
-			...poolUsed([a], now),
-		})),
-		canAdd: settings.poolEnabled,
-		used: poolUsed(accounts, now),
-	}
-}
-
-const accountData = createServerFn().handler(async () => {
-	const user = await requireUser()
-	return {
-		email: user.email,
-		isAdmin: isAdminEmail(user.email),
-		pushKey: pushPublicKey(),
-		pushMinPct: RESET_PUSH_MIN_PCT,
-		pool: await poolView(user.id),
-		siteUrl: siteUrl(),
-	}
-})
 
 export const Route = createFileRoute('/_dash/account')({
-	loader: () => accountData(),
+	loader: () => unwrap(api.account.get()),
 	component: AccountPage,
 })
 

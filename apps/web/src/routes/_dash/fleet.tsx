@@ -11,7 +11,7 @@ import {
 } from '@rokartur/ui/empty-state'
 import { IconDevices, IconTrash } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
+import { OS_LABEL } from '@usagefleet/shared/format'
 import { useTranslations } from 'use-intl'
 import { AddDeviceForm } from '@/components/AddDeviceForm'
 import { AutoRefresh } from '@/components/AutoRefresh'
@@ -25,59 +25,10 @@ import {
 import { GroupFormDialog } from '@/components/groups/GroupFormDialog'
 import { RelativeTime } from '@/components/RelativeTime'
 import { deleteGroup } from '@/lib/actions'
-import {
-	backfillUngroupedDevices,
-	enforceGroup,
-	ensureSettings,
-	listDevices,
-	listGroups,
-	loadDevicesWithAccounts,
-	slottedGroups,
-} from '@/lib/data'
-import { deviceLimit } from '@/lib/device-limit'
-import { OS_LABEL } from '@/lib/format'
-import { requireUser } from '@/lib/session'
-
-const fleetData = createServerFn().handler(async () => {
-	const user = await requireUser()
-	// Enforce the "every device is grouped" invariant before listing.
-	await backfillUngroupedDevices(user.id)
-	const [devices, storedGroups, limit, settings, slotDevices] = await Promise.all([
-		listDevices(user.id),
-		listGroups(user.id),
-		deviceLimit(user.id),
-		ensureSettings(user.id),
-		loadDevicesWithAccounts(user.id),
-	])
-	// An admin enforced blocking: show every group and device the way the split and GET /api/v1/limits read them.
-	const enforced = settings.enforcedBlocking
-	const groups = enforced ? storedGroups.map(g => enforceGroup(g)) : storedGroups
-	// Groups with a live device on an account split that account by weight. Stated
-	// only when every account splits the same way, otherwise the dashboard names the
-	// slice per account and one number here would contradict it.
-	const accounts = new Set(slotDevices.filter(d => !d.revoked).flatMap(d => d.accountIds))
-	const shares = new Set<number>()
-	for (const account of accounts) {
-		const onAccount = slotDevices.filter(d => d.accountIds.includes(account))
-		const slotted = slottedGroups(onAccount, groups)
-		shares.add(groups.filter(g => slotted.has(g.id)).reduce((parts, g) => parts + g.sliceWeight, 0))
-	}
-	return {
-		devices: enforced
-			? devices.map(d => ({
-					...d,
-					blockingEnabled: d.blockingEnabled || !groups.some(g => g.id === d.groupId && g.watchOnly),
-				}))
-			: devices,
-		enforced,
-		groups,
-		limit,
-		sliceShare: shares.size <= 1 ? Math.max(1, ...shares) : null,
-	}
-})
+import { api, unwrap } from '@/lib/api'
 
 export const Route = createFileRoute('/_dash/fleet')({
-	loader: () => fleetData(),
+	loader: () => unwrap(api.fleet.get()),
 	component: FleetPage,
 })
 

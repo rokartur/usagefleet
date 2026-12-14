@@ -6,8 +6,11 @@ collector tails local Claude JSONL logs and reports both raw token usage and
 Anthropic's own rate-limit utilization; the web app splits those official
 percentages across device groups.
 
-Two workspaces, one lockfile: `apps/web` (TanStack Start + better-auth + Drizzle
-+ Postgres) and `apps/cli` (`@usagefleet/cli`, zero runtime deps, Node ≥ 20).
+Workspaces, one lockfile: `apps/server` (Elysia API + better-auth + Drizzle +
+Postgres; also serves the web build in production), `apps/web` (browser client only:
+Vite, React 19 + React Compiler, TanStack Router), `packages/shared` (usage math,
+messages, formatting) and `apps/cli` (`@usagefleet/cli`, zero runtime deps, Node ≥ 20).
+Server paths below are under `apps/server/src/`, `lib/usage/` is `packages/shared/src/usage/`.
 
 ## Read next
 
@@ -105,11 +108,13 @@ Break one of these and the product silently reports wrong numbers or leaks acces
 
 ## Conventions
 
-- Usage math lives in `apps/web/src/lib/usage/` as pure functions with vitest
+- Usage math lives in `packages/shared/src/usage/` as pure functions with vitest
   cover. Routes and components read it, never reimplement it.
-- Data loading: `createServerFn` in the route file (dashboard-style) or
-  `lib/actions.ts` for mutations; both go through `requireUser()`/`requireAdmin()`.
-  Query bodies live in `lib/data.ts`.
+- Data loading: a route in `apps/server/src/modules/web.ts` (`userModule`) or
+  `modules/admin.ts` (`adminModule`), called from the web route's loader through the
+  Eden client (`apps/web/src/lib/api.ts`); mutations are functions in the server's
+  `lib/actions.ts`, exposed the same way and wrapped in `apps/web/src/lib/actions.ts`.
+  Query bodies live in `lib/data.ts`. The web client imports only types from the server.
 - UI controls come from `@rokartur/ui` (private, GitHub Packages): import `@rokartur/ui/<id>`
   and add `@import '@rokartur/ui/sources/<id>.css'` to `styles/globals.css`, or it renders
   unstyled. Docs per item: `node_modules/@rokartur/ui/components/ui/<id>.md`. Two controls the
@@ -120,8 +125,8 @@ Break one of these and the product silently reports wrong numbers or leaks acces
   `docker-compose.yml` pulls the image `.github/workflows/image.yml` publishes.
 - Style is enforced, not debated: tabs, single quotes, no semicolons, 120 cols,
   layered import groups. Run `bun run format` and `bun run lint`.
-- Schema change: edit `apps/web/src/db/schema.ts` → `bun run db:generate` → commit
-  the SQL under `apps/web/drizzle/`. `web` applies migrations at boot; keep them
+- Schema change: edit `apps/server/src/db/schema.ts` → `bun run db:generate` → commit
+  the SQL under `apps/server/drizzle/`. The container applies migrations at boot; keep them
   idempotent-safe. better-auth tables are generated into `db/auth-schema.ts`.
 - The codebase comments *why*, not *what*. Keep that when you edit — a comment
   that no longer matches its code is worse than none.

@@ -3,23 +3,22 @@ import { AlertContent, AlertIcon, AlertRoot, AlertTitle } from '@rokartur/ui/ale
 import { Button } from '@rokartur/ui/button'
 import { CardBody, CardDescription, CardRoot, CardSurface, CardTitle } from '@rokartur/ui/card'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
+import { detectLocale } from '@usagefleet/shared/i18n'
+import { MESSAGES } from '@usagefleet/shared/messages'
+import { SITE_NAME } from '@usagefleet/shared/site'
 import { useTranslations } from 'use-intl'
 import { AuthForm } from '@/components/AuthForm'
-import { signupEnabled } from '@/lib/flags'
-import { detectLocale } from '@/lib/i18n'
-import { getSession } from '@/lib/session'
-import { SITE_NAME } from '@/lib/site'
-import { MESSAGES } from '@/messages'
+import { api, unwrap } from '@/lib/api'
 
 /** Signed-in visitors skip the form. ALLOW_SIGNUP is a server-side fact, so
  *  whether the form offers sign-up is resolved on the server too. */
-const loginPage = createServerFn().handler(async () => {
-	if (await getSession()) {
+async function loginPage() {
+	const { signedIn, signupEnabled } = await unwrap(api.session.get())
+	if (signedIn) {
 		throw redirect({ to: '/dashboard' })
 	}
-	return { signupEnabled: signupEnabled() }
-})
+	return { signupEnabled }
+}
 
 /** `error` comes from a URL, so it is not trusted. It is only ever tested for
  *  presence, never rendered: better-auth picks the code and that list is not ours.

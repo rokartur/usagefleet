@@ -1,6 +1,6 @@
+import { formatRelative } from '@usagefleet/shared/format'
 import { useLocale, useTranslations } from 'use-intl'
 import { useMounted } from '@/hooks/use-mounted'
-import { formatRelative } from '@/lib/format'
 
 /** "42m ago", rendered only once the client owns the tree.
  *

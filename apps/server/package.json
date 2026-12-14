@@ -1,0 +1,39 @@
+{
+	"name": "@usagefleet/server",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"dev": "PORT=3001 bun run --watch src/index.ts",
+		"build": "bun build src/index.ts src/scripts/migrate.ts --root src --outdir dist --target bun --production --sourcemap=linked",
+		"start": "bun dist/index.js",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit",
+		"db:generate": "drizzle-kit generate",
+		"db:studio": "drizzle-kit studio",
+		"db:migrate": "bun run src/scripts/migrate.ts"
+	},
+	"dependencies": {
+		"@usagefleet/shared": "workspace:*",
+		"arktype": "^2.2.5",
+		"better-auth": "^1.7.6",
+		"drizzle-orm": "^0.45.3",
+		"elysia": "2.0.0-rc.9",
+		"exact-mirror": "^1.2.8",
+		"postgres": "^3.4.9",
+		"seroval": "^1.9.4",
+		"typebox": "^1.4.7",
+		"use-intl": "^4.14.7",
+		"web-push": "^4.0.0"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.3.14",
+		"@types/web-push": "^3.6.4",
+		"drizzle-kit": "^0.31.11",
+		"typescript": "^7.0.2",
+		"vitest": "^5.0.1"
+	}
+}

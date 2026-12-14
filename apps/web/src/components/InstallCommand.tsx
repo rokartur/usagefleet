@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { CopyButton } from '@rokartur/ui/copy-button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@rokartur/ui/tabs'
+import { installCommands } from '@usagefleet/shared/install-command'
 import { useTranslations } from 'use-intl'
-import { installCommands } from '@/lib/install-command'
 
 /** The one command that turns a device token into a reporting machine, per
  *  shell, with a copy button. Used on the token dialog (real token) and on the

@@ -1,7 +1,7 @@
 # Usage math
 
-Everything numeric on the dashboard comes from `apps/web/src/lib/usage/` (pure,
-vitest-covered) plus the split in `lib/data.ts`. Read this before changing a
+Everything numeric on the dashboard comes from `packages/shared/src/usage/` (pure,
+vitest-covered) plus the split in `apps/server/src/lib/data.ts`. Read this before changing a
 number; the failure mode is silent and plausible-looking.
 
 ## Fold before you sum
@@ -318,5 +318,5 @@ table is tokens and estimated cost, per user, across every account.
 (rise-per-interval, leaving unexplained rises out, the reading merge, the no-points fallback)
 and the cost weighting that feeds it, including the window bounds, the fold
 and the zero-cost case. Run
-`bun run test` in `apps/web`. Keep new math in `lib/usage/` as a pure function
+`bun run test` in `packages/shared`. Keep new math in `lib/usage/` as a pure function
 with a test; routes and components consume it.

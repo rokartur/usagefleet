@@ -28,48 +28,74 @@ over two Claude subscriptions gets two independent budgets, and each device
 counts against every one it reports: Claude Code's login plus the ones pi, jcode
 or agent on the same machine sign into.
 
-## Web app (`apps/web`)
+## Workspaces
 
-TanStack Start (SSR + server functions), React 19, Tailwind v4, `@rokartur/ui`, Drizzle
-+ Postgres, better-auth (email/password always; Google and GitHub where configured).
+- `apps/server` (`@usagefleet/server`): Elysia on Bun, Drizzle + Postgres, better-auth
+  (email/password always; Google and GitHub where configured). Owns every byte of data.
+  In production it also serves the web client's static build (`modules/spa.ts`), so the
+  app still ships as one Docker image.
+- `apps/web` (`@usagefleet/web`): the browser client only. Vite SPA, React 19 with the
+  React Compiler, TanStack Router, Tailwind v4, `@rokartur/ui`. It imports nothing at
+  runtime from the server, only types (`App` for the Eden client, the DTOs).
+- `packages/shared` (`@usagefleet/shared`): code both sides run: the usage math
+  (`usage/*`), messages and locale resolution, formatting, `install-command.ts`, `site.ts`.
 
-Routing is file-based under `src/routes`:
+In development `bun run dev` starts both: Vite on :3000 proxies `/api` to the API server
+on :3001.
 
-- `_dash.tsx` — authenticated layout; its loader's server fn calls
-  `requireUser()` (redirecting to `/login`) to guard the shell. Every child
-  route's own server fns still call `requireUser()` themselves — loaders run
-  independently, so the layout guard is UX, not the security boundary.
-- `_dash/{dashboard,fleet,account,admin}.tsx` — the app.
-  `admin.tsx` re-checks `requireAdmin()` server-side.
-- `_dash/api-keys.tsx` — Anthropic Console API-key spend (last 30 days), read live from
-  Anthropic's analytics cost endpoint with the user's Admin API key (`lib/anthropic-admin.ts`).
-  Nothing is stored but the sealed key; results are cached in-process for 5 minutes.
-  Without a key (individual Console accounts cannot create one) it shows the last report
-  `apps/extension` posted to `api/v1/console-spend.ts`: the same endpoint read by the Chrome
-  extension with the user's Console cookie, posted with their UsageFleet session cookie.
-- `api/v1/{usage,limits}.ts` — the collector's ingest API (device-token auth).
-- `api/v1/pool/v1/{messages,models}.ts` — the account pool: Anthropic's Messages API over the
+## API server (`apps/server/src`)
+
+`index.ts` composes every route and exports `type App`:
+
+- `/api/auth/*`: better-auth's handler.
+- `/api/v1/{usage,limits}` (`modules/v1/`): the collector's ingest API (device-token auth).
+- `/api/v1/pool/v1/{messages,models}`: the account pool: Anthropic's Messages API over the
   Claude subscriptions a user connected on `/account` (`lib/pool.ts`, `lib/claude-oauth.ts`,
-  routing math in `lib/usage/pool.ts`). See "Account pool" below.
-- `api/dashboard.ts` — the browser's live poll; returns `toDashboardDTO(...)`.
-- `api/auth/$.ts` — better-auth handler. `index.tsx`, `login.tsx`,
-  `privacy.tsx`, `terms.tsx` — public surface.
+  routing math in `packages/shared/src/usage/pool.ts`). See "Account pool" below.
+- `/api/v1/console-spend`: the last report `apps/extension` read from the Anthropic Console
+  with the user's Console cookie, posted with their UsageFleet session cookie.
+- `/api/dashboard` (`modules/dashboard.ts`): the browser's live poll; returns `toDashboardDTO(...)`.
+- `/api/web/*` (`modules/web.ts`, `modules/admin.ts`): what the web client's loaders and
+  forms call. Built with `webModule`/`userModule`/`adminModule` (`lib/web-module.ts`):
+  same-origin only (`Sec-Fetch-Site`, else `Origin`), a session for every route of
+  `userModule` (401) and `ADMIN_EMAILS` for `adminModule` (403). Responses are encoded
+  with seroval so a `Date` or `undefined` reaches the browser as itself; form posts are
+  read with `request.formData()` (`parse: 'none'`), JSON bodies are validated by arktype.
+- The SPA fallback (`modules/spa.ts`): the web build's files, `index.html` for every other path.
 
-Data access is layered so pages stay thin:
+Errors: an `httpError(status, message)` (`lib/session.ts`) answers `{ error: message }`
+with its status; anything else is a 500 `Internal error`, its detail only in the server log.
+
+Data access is layered so routes stay thin:
 
 | Layer | File | Job |
 | --- | --- | --- |
 | session | `lib/session.ts` | `requireUser()` / `requireAdmin()` (env `ADMIN_EMAILS`) |
 | reads | `lib/data.ts` | every dashboard/history query + the group split |
-| writes | `lib/actions.ts` | `createServerFn` mutations (groups, devices, settings) |
-| math | `lib/usage/*` | pure, unit-tested — see [`usage-math.md`](usage-math.md) |
+| writes | `lib/actions.ts` | mutations (groups, devices, settings) |
+| math | `packages/shared/src/usage/*` | pure, unit-tested — see [`usage-math.md`](usage-math.md) |
 | limits | `lib/device-limit.ts` | the per-account device limit |
 | guards | `lib/rate-limit.ts`, `lib/device-auth.ts`, `lib/device-token.ts` | trust boundary |
 
 `lib/promise-cache.ts` collapses concurrent identical loads (in-process only).
 `lib/flags.ts` reads the env switches: `ALLOW_SIGNUP` and the `ADMIN_EMAILS` list.
 
-## Data model (`src/db/schema.ts`)
+## Web client (`apps/web/src`)
+
+Routing is file-based under `routes/`; loaders call the API through the Eden client in
+`lib/api.ts` (`unwrap()` turns a 401 into a redirect to `/login`, a 403 into one to
+`/dashboard`, a 404 into `notFound()`), forms through `lib/actions.ts`.
+
+- `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/shell`. The API
+  checks the session on every route, so the layout guard is UX, not the security boundary.
+- `_dash/{dashboard,fleet,account,admin,api-keys}.tsx`: the app. `api-keys` shows
+  Anthropic Console API-key spend (last 30 days), read live from Anthropic's analytics cost
+  endpoint with the user's Admin API key (`apps/server/src/lib/anthropic-admin.ts`); nothing
+  is stored but the sealed key, and results are cached in-process for 5 minutes. Without a
+  key (individual Console accounts cannot create one) it shows the last `/api/v1/console-spend` report.
+- `index.tsx` (redirects to `/login`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
+
+## Data model (`apps/server/src/db/schema.ts`)
 
 - `user` / `session` / `account` / `verification` — better-auth
   generated (`db/auth-schema.ts`), regenerate rather than hand-edit.

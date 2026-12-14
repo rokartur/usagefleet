@@ -22,13 +22,21 @@ import {
 } from '@rokartur/ui/select'
 import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
 import { SplitBarHeader, SplitBarLabels, SplitBarLegend, SplitBarRoot, SplitBarTrack } from '@rokartur/ui/split-bar'
+import type { HistoryDTO, HistoryRow } from '@usagefleet/server'
+import { formatPct, formatTokens, formatUsd } from '@usagefleet/shared/format'
+import {
+	billableTokens,
+	bucketKeys,
+	bucketLabel,
+	daySpan,
+	modelLabel,
+	recordTotal,
+	utcDay,
+} from '@usagefleet/shared/usage'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ActivityHeatmap } from '@/components/activity-heatmap'
 import { Section } from '@/components/usage-ui'
-import type { HistoryDTO, HistoryRow } from '@/lib/data'
-import { formatPct, formatTokens, formatUsd } from '@/lib/format'
-import { billableTokens, bucketKeys, bucketLabel, daySpan, modelLabel, recordTotal, utcDay } from '@/lib/usage'
 
 const DAY_MS = 864e5
 /** Above this many days the trend switches from daily to monthly points. */

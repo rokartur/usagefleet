@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-	// LT_SRC points the after phase at a worktree's apps/web/src.
-	resolve: { alias: { '@': process.env.LT_SRC ?? fileURLToPath(new URL('../apps/web/src', import.meta.url)) } },
+	// LT_SRC points the after phase at a worktree's apps/server/src.
+	resolve: { alias: { '@': process.env.LT_SRC ?? fileURLToPath(new URL('../apps/server/src', import.meta.url)) } },
 	test: {
 		environment: 'node',
 		include: ['loadtest/bench.test.ts'],

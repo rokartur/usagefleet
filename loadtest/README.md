@@ -16,7 +16,7 @@ docker run -d --name usagefleet-loadtest-db -p 127.0.0.1:5434:5432 -e POSTGRES_P
   -c auto_explain.log_nested_statements=on -c logging_collector=on -c log_destination=jsonlog -c log_directory=log \
   -c max_wal_size=8GB -c checkpoint_timeout=30min
 loadtest/run.sh before                       # seeds and benches every cell
-LT_SRC=<tree>/apps/web/src loadtest/run.sh after   # benches the same cells against another tree
+LT_SRC=<tree>/apps/server/src loadtest/run.sh after   # benches the same cells against another tree
 bun loadtest/analyze.ts                      # results/summary.json: medians, p95, exponents, speedups
 ```
 
@@ -68,9 +68,9 @@ loaders 1 s; jobs 1 s.
 
 | case | path | app code |
 | --- | --- | --- |
-| guard GET /api/v1/limits | every prompt on every device | `routes/api/v1/limits.ts` |
-| report POST /api/v1/limits | collector, every few minutes | `routes/api/v1/limits.ts` |
-| ingest POST /api/v1/usage (100 records) | collector upload | `routes/api/v1/usage.ts` |
+| guard GET /api/v1/limits | every prompt on every device | `modules/v1/limits.ts` |
+| report POST /api/v1/limits | collector, every few minutes | `modules/v1/limits.ts` |
+| ingest POST /api/v1/usage (100 records) | collector upload | `modules/v1/usage.ts` |
 | dashboard getDashboardOverview | dashboard loader, every 60 s per tab | `lib/data.ts` |
 | getLiveDashboards | 5 s poll | `lib/data.ts` |
 | getHistory | dashboard loader | `lib/data.ts` |
