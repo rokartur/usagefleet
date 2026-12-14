@@ -337,7 +337,13 @@ export function LiveDashboard({
 						limit={dash.limit}
 						projected={dash.sessionProjection?.pct}
 						mark={projection ? sessionMark(projection, nextLabel, fullLabel) : undefined}
-						resets={<ResetCountdown resetsAt={dash.fiveHourResetsAt} projection={dash.sessionProjection} />}
+						resets={
+							<ResetCountdown
+								resetsAt={dash.fiveHourResetsAt}
+								projection={dash.sessionProjection}
+								steps={dash.fiveHourResets}
+							/>
+						}
 						segments={dash.groups.map(g => ({
 							color: g.color,
 							id: groupKey(g.groupId),
@@ -350,7 +356,7 @@ export function LiveDashboard({
 					label={tUsage('weekly')}
 					pct={dash.sevenDayPct}
 					limit={dash.limit}
-					resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} />}
+					resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} steps={dash.sevenDayResets} />}
 					segments={dash.groups.map(g => ({
 						color: g.color,
 						id: groupKey(g.groupId),
@@ -364,7 +370,7 @@ export function LiveDashboard({
 						label={limit.label}
 						pct={limit.pct}
 						limit={limit.limit}
-						resets={<ResetCountdown resetsAt={limit.resetsAt} />}
+						resets={<ResetCountdown resetsAt={limit.resetsAt} steps={limit.resets} />}
 						segments={limit.groups.map(g => ({
 							color: g.color,
 							id: groupKey(g.groupId),

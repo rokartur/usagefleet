@@ -346,6 +346,7 @@ const en = {
 		windows: '5h {fiveHour} · 7d {sevenDay}',
 	},
 	reset: {
+		back: '+{pct} back',
 		fullAt: '100% at {clock}',
 		in: 'in {left}',
 		pace: 'At this pace',
@@ -820,6 +821,7 @@ const pl: typeof en = {
 		windows: '5h {fiveHour} · 7d {sevenDay}',
 	},
 	reset: {
+		back: '+{pct} wraca',
 		fullAt: '100% o {clock}',
 		in: 'za {left}',
 		pace: 'Przy tym tempie',

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { formatPct } from '@usagefleet/shared/format'
 import { useLocale, useTranslations } from 'use-intl'
 import { useMounted } from '@/hooks/use-mounted'
+import type { ResetStep } from '@/lib/stack-pool'
 
 /** "3d 4h 5m" of remaining time, or '' when there is nothing to count down to.
  *  The d/h/m/s suffixes are left untranslated: they are unit symbols, and every
@@ -56,9 +58,12 @@ export function clockLabel(resetsAt: string | null, locale: string): string | nu
 export function ResetCountdown({
 	resetsAt,
 	projection = null,
+	steps,
 }: {
 	resetsAt: string | null
 	projection?: { pct: number; fullAt: string | null } | null
+	/** A pool resets one account at a time, so it lists what comes back when; the meter above says what is left. */
+	steps?: ResetStep[]
 }) {
 	// Single state bumped each second; both labels recompute from `resetsAt` and
 	// the current time, so the weekday prefix stays correct across the 24h boundary.
@@ -78,6 +83,9 @@ export function ResetCountdown({
 	const left = mounted ? remaining(resetsAt) : null
 	if (left === null) {
 		return null
+	}
+	if (steps?.length) {
+		return <PoolResets steps={steps} />
 	}
 	const clock = clockLabel(resetsAt, locale)
 	return (
@@ -107,6 +115,29 @@ export function ResetCountdown({
 					)}
 				</>
 			)}
+		</dl>
+	)
+}
+
+function PoolResets({ steps }: { steps: ResetStep[] }) {
+	const locale = useLocale()
+	const t = useTranslations('dash.reset')
+	return (
+		<dl className='grid grid-cols-[auto_1fr_auto] gap-x-3 gap-y-0.5 tabular-nums'>
+			{steps.map(step => {
+				const stepLeft = remaining(step.at)
+				// Gone past: the next poll drops it, until then it would read "in 0m".
+				if (!stepLeft) {
+					return null
+				}
+				return (
+					<div key={step.at} className='contents'>
+						<dt>{clockLabel(step.at, locale)}</dt>
+						<dd className='text-success'>{t('back', { pct: formatPct(step.pct) })}</dd>
+						<dd className='text-right text-muted'>{t('in', { left: stepLeft })}</dd>
+					</div>
+				)
+			})}
 		</dl>
 	)
 }
