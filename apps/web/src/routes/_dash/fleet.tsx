@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Badge } from '@rokartur/ui/badge'
 import { Button } from '@rokartur/ui/button'
+import { Checkbox } from '@rokartur/ui/checkbox'
 import {
 	EmptyStateActions,
 	EmptyStateBody,
@@ -19,7 +20,7 @@ import { AutoRefresh } from '@/components/AutoRefresh'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import {
 	DeviceBlockingToggle,
-	DeviceGroupSelect,
+	DeviceBulkBar,
 	DeviceNotifySelect,
 	RevokeDeviceButton,
 } from '@/components/devices/DeviceActions'
@@ -47,9 +48,23 @@ function FleetPage() {
 	const tGroups = useTranslations('dash.groups')
 	const { devices, enforced, groups, limit } = Route.useLoaderData()
 	const [showRevoked, setShowRevoked] = useState(false)
+	const [selected, setSelected] = useState(new Set<string>())
 	// Revoked devices don't hold a slot — must match createDevice's count.
 	const activeDevices = devices.filter(d => !d.revoked)
 	const active = activeDevices.length
+	// A revoked or reloaded-away device drops out of the selection here.
+	const selectedIds = activeDevices.filter(d => selected.has(d.id)).map(d => d.id)
+	function updateSelection(ids: string[], on: boolean) {
+		const next = new Set(selected)
+		for (const id of ids) {
+			if (on) {
+				next.add(id)
+			} else {
+				next.delete(id)
+			}
+		}
+		setSelected(next)
+	}
 	// Null is no limit: an account is capped only once an admin sets one.
 	const atCap = limit !== null && active >= limit
 	// One group per device slot of a limited account.
@@ -119,143 +134,192 @@ function FleetPage() {
 				</div>
 			</div>
 
-			{sections.map(({ group: g, items, key }) => (
-				<section key={key} className={PANEL}>
-					<div className='flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5'>
-						<h2 className='flex items-center gap-2 text-sm font-medium'>
-							<span
-								className='size-2 rounded-full'
-								style={{ backgroundColor: g?.color ?? '#94a3b8' }}
-								aria-hidden
-							/>
-							{g?.name ?? t('ungrouped')}
-						</h2>
-						<span className='text-xs text-secondary'>
-							{/* Counts active devices only, like the page header — revoked
+			<div className={cn(PANEL, 'overflow-x-auto')}>
+				{/* Below md each row wraps like a card instead of scrolling sideways. */}
+				<table className='w-full text-sm max-md:block'>
+					{sections.map(({ group: g, items, key }) => {
+						const selectable = items.filter(d => !d.revoked).map(d => d.id)
+						const picked = selectable.filter(id => selected.has(id)).length
+						return (
+							<tbody key={key} className='border-t first:border-t-0 max-md:block'>
+								<tr className='bg-surface-muted max-md:flex max-md:items-center'>
+									<td className='w-10 py-2.5 pl-5 align-middle max-md:w-12 max-md:shrink-0'>
+										<Checkbox
+											aria-label={t('selectGroup', { name: g?.name ?? t('ungrouped') })}
+											checked={picked > 0 && picked === selectable.length}
+											indeterminate={picked > 0 && picked < selectable.length}
+											disabled={selectable.length === 0}
+											onCheckedChange={on => updateSelection(selectable, on)}
+										/>
+									</td>
+									<td colSpan={5} className='py-2.5 pr-5 pl-3 max-md:flex-1'>
+										<div className='flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1'>
+											<h2 className='flex items-center gap-2 text-sm font-medium'>
+												<span
+													className='size-2 rounded-full'
+													style={{ backgroundColor: g?.color ?? '#94a3b8' }}
+													aria-hidden
+												/>
+												{g?.name ?? t('ungrouped')}
+											</h2>
+											<span className='text-xs text-secondary'>
+												{/* Counts active devices only, like the page header — revoked
                   ones don't hold a slot, and are hidden unless asked for. */}
-							{[
-								t('active', { count: items.filter(d => !d.revoked).length }),
-								g?.watchOnly && tGroups('watchOnly'),
-								g && !g.watchOnly && tGroups('share', { pct: formatPctNumber(g.slicePct) }),
-								g?.sessionCostLimitUsd != null &&
-									tGroups('costLimitChip', { limit: formatUsd(g.sessionCostLimitUsd), window: '5h' }),
-								g?.weeklyCostLimitUsd != null &&
-									tGroups('costLimitChip', {
-										limit: formatUsd(g.weeklyCostLimitUsd),
-										window: tGroups('blocksWeekly'),
-									}),
-								(g?.blockOnSessionLimit || g?.blockOnWeeklyLimit) &&
-									tGroups('blocksAt', {
-										windows: [
-											g.blockOnSessionLimit && tGroups('blocksSession'),
-											g.blockOnWeeklyLimit && tGroups('blocksWeekly'),
-										]
-											.filter(Boolean)
-											.join(' + '),
-									}),
-							]
-								.filter(Boolean)
-								.join(' · ')}
-						</span>
-						{g && (
-							<div className='ml-auto flex gap-1'>
-								<GroupFormDialog
-									group={{
-										blockOnSessionLimit: g.blockOnSessionLimit,
-										blockOnWeeklyLimit: g.blockOnWeeklyLimit,
-										color: g.color,
-										id: g.id,
-										name: g.name,
-										slicePct: g.slicePct,
-										sessionCostLimitUsd: g.sessionCostLimitUsd,
-										weeklyCostLimitUsd: g.weeklyCostLimitUsd,
-										watchOnly: g.watchOnly,
-									}}
-									enforced={enforced}
-								/>
-								<ConfirmAction
-									action={deleteGroup}
-									id={g.id}
-									title={tGroups('deleteTitle', { name: g.name })}
-									description={tGroups('deleteDescription')}
-									confirmLabel={tGroups('delete')}
-									successMessage={tGroups('deleted', { name: g.name })}
-								>
-									<IconTrash />
-									{tGroups('delete')}
-								</ConfirmAction>
-							</div>
-						)}
-					</div>
-					{items.length === 0 ? (
-						<p className='border-t px-5 py-4 text-sm text-secondary'>{t('noneInGroup')}</p>
-					) : (
-						<ul>
-							{items.map(d => (
-								<li
-									key={d.id}
-									className='flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-5 py-3.5 not-first:border-(--border-subtle)'
-								>
-									<div className='min-w-40 flex-1'>
-										<div className='flex flex-wrap items-center gap-2'>
-											<span className='text-sm font-medium'>{d.name}</span>
-											{d.os && <Badge size='sm'>{OS_LABEL[d.os] ?? d.os}</Badge>}
-											{d.revoked && (
-												<Badge tone='danger' size='sm'>
-													{t('revoked')}
-												</Badge>
-											)}
-											{parked.has(d.id) && (
-												<Badge tone='danger' size='sm'>
-													{t('overLimit')}
-												</Badge>
+												{[
+													t('active', { count: selectable.length }),
+													g?.watchOnly && tGroups('watchOnly'),
+													g &&
+														!g.watchOnly &&
+														tGroups('share', { pct: formatPctNumber(g.slicePct) }),
+													g?.sessionCostLimitUsd != null &&
+														tGroups('costLimitChip', {
+															limit: formatUsd(g.sessionCostLimitUsd),
+															window: '5h',
+														}),
+													g?.weeklyCostLimitUsd != null &&
+														tGroups('costLimitChip', {
+															limit: formatUsd(g.weeklyCostLimitUsd),
+															window: tGroups('blocksWeekly'),
+														}),
+													(g?.blockOnSessionLimit || g?.blockOnWeeklyLimit) &&
+														tGroups('blocksAt', {
+															windows: [
+																g.blockOnSessionLimit && tGroups('blocksSession'),
+																g.blockOnWeeklyLimit && tGroups('blocksWeekly'),
+															]
+																.filter(Boolean)
+																.join(' + '),
+														}),
+												]
+													.filter(Boolean)
+													.join(' · ')}
+											</span>
+											{g && (
+												<div className='ml-auto flex gap-1'>
+													<GroupFormDialog
+														group={{
+															blockOnSessionLimit: g.blockOnSessionLimit,
+															blockOnWeeklyLimit: g.blockOnWeeklyLimit,
+															color: g.color,
+															id: g.id,
+															name: g.name,
+															slicePct: g.slicePct,
+															sessionCostLimitUsd: g.sessionCostLimitUsd,
+															weeklyCostLimitUsd: g.weeklyCostLimitUsd,
+															watchOnly: g.watchOnly,
+														}}
+														enforced={enforced}
+													/>
+													<ConfirmAction
+														action={deleteGroup}
+														id={g.id}
+														title={tGroups('deleteTitle', { name: g.name })}
+														description={tGroups('deleteDescription')}
+														confirmLabel={tGroups('delete')}
+														successMessage={tGroups('deleted', { name: g.name })}
+													>
+														<IconTrash />
+														{tGroups('delete')}
+													</ConfirmAction>
+												</div>
 											)}
 										</div>
-										<p className='mt-0.5 text-xs text-secondary'>
-											{d.hostname ? `${d.hostname} · ` : ''}
-											{t('token', { prefix: d.tokenPrefix })}
-											{d.collectorVersion ? ` · v${d.collectorVersion}` : ''}
-										</p>
-										{multiAccount && d.accountLabel && (
-											<p className='mt-0.5 text-xs'>
-												{t('signedInto', { account: d.accountLabel })}
-											</p>
-										)}
-									</div>
-									{/* Never seen means the installer hasn't run yet on that
-                      machine — worth spotting from across the list. */}
-									<span
-										className={cn(
-											'min-w-28 text-right text-sm',
-											d.lastSeenAt ? 'text-secondary' : 'text-warning',
-										)}
+									</td>
+								</tr>
+								{items.length === 0 && (
+									<tr className='border-t border-(--border-subtle)'>
+										<td colSpan={6} className='px-5 py-4 text-secondary'>
+											{t('noneInGroup')}
+										</td>
+									</tr>
+								)}
+								{items.map(d => (
+									<tr
+										key={d.id}
+										className='border-t border-(--border-subtle) max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-y-2 max-md:pb-3'
 									>
-										<RelativeTime date={d.lastSeenAt} />
-									</span>
-									{!d.revoked && (
-										<DeviceBlockingToggle
-											deviceId={d.id}
-											deviceName={d.name}
-											enabled={d.blockingEnabled}
-											disabled={enforced && !groups.some(g => g.id === d.groupId && g.watchOnly)}
-										/>
-									)}
-									{!d.revoked && (
-										<DeviceNotifySelect deviceId={d.id} deviceName={d.name} mode={d.notifyMode} />
-									)}
-									<DeviceGroupSelect
-										deviceId={d.id}
-										deviceName={d.name}
-										groupId={d.groupId}
-										groups={groupOptions}
-									/>
-									{!d.revoked && <RevokeDeviceButton id={d.id} name={d.name} />}
-								</li>
-							))}
-						</ul>
-					)}
-				</section>
-			))}
+										<td className='py-3 pl-5 align-middle max-md:w-12 max-md:shrink-0'>
+											{!d.revoked && (
+												<Checkbox
+													aria-label={t('select', { name: d.name })}
+													checked={selected.has(d.id)}
+													onCheckedChange={on => updateSelection([d.id], on)}
+												/>
+											)}
+										</td>
+										<td className='w-full min-w-56 py-3 pr-4 pl-3 max-md:w-[calc(100%-3rem)] max-md:min-w-0'>
+											<div className='flex flex-wrap items-center gap-2'>
+												<span className='font-medium'>{d.name}</span>
+												{d.os && <Badge size='sm'>{OS_LABEL[d.os] ?? d.os}</Badge>}
+												{d.revoked && (
+													<Badge tone='danger' size='sm'>
+														{t('revoked')}
+													</Badge>
+												)}
+												{parked.has(d.id) && (
+													<Badge tone='danger' size='sm'>
+														{t('overLimit')}
+													</Badge>
+												)}
+											</div>
+											<p className='mt-0.5 text-xs text-secondary'>
+												{d.hostname ? `${d.hostname} · ` : ''}
+												{t('token', { prefix: d.tokenPrefix })}
+												{d.collectorVersion ? ` · v${d.collectorVersion}` : ''}
+											</p>
+											{multiAccount && d.accountLabel && (
+												<p className='mt-0.5 text-xs'>
+													{t('signedInto', { account: d.accountLabel })}
+												</p>
+											)}
+										</td>
+										{/* Never seen means the installer hasn't run yet on that
+                      machine — worth spotting from across the list. */}
+										<td
+											className={cn(
+												'py-3 pr-4 text-right whitespace-nowrap max-md:py-0 max-md:pl-12',
+												d.lastSeenAt ? 'text-secondary' : 'text-warning',
+											)}
+										>
+											<RelativeTime date={d.lastSeenAt} />
+										</td>
+										<td className='py-3 pr-4 max-md:py-0'>
+											{!d.revoked && (
+												<DeviceBlockingToggle
+													deviceId={d.id}
+													deviceName={d.name}
+													enabled={d.blockingEnabled}
+													disabled={
+														enforced && !groups.some(g => g.id === d.groupId && g.watchOnly)
+													}
+												/>
+											)}
+										</td>
+										<td className='min-w-52 py-3 pr-4 max-md:py-0 max-md:pl-12'>
+											{!d.revoked && (
+												<DeviceNotifySelect
+													deviceId={d.id}
+													deviceName={d.name}
+													mode={d.notifyMode}
+												/>
+											)}
+										</td>
+										<td className='py-3 pr-5 text-right max-md:py-0'>
+											{!d.revoked && <RevokeDeviceButton id={d.id} name={d.name} />}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						)
+					})}
+				</table>
+			</div>
+			<DeviceBulkBar
+				ids={selectedIds}
+				groups={groupOptions}
+				enforced={enforced}
+				onClear={() => setSelected(new Set())}
+			/>
 		</>
 	)
 }
