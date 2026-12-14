@@ -10,8 +10,6 @@ export const setDeviceBlocking = formAction('/api/web/devices/blocking')
 export const setDeviceNotifyMode = formAction('/api/web/devices/notify')
 export const revokeDevice = formAction('/api/web/devices/revoke')
 export const hideClaudeAccount = formAction('/api/web/accounts/hide')
-export const mergeProjects = formAction('/api/web/projects/merge')
-export const unmergeProject = formAction('/api/web/projects/unmerge')
 export const connectPoolAccount = formAction('/api/web/pool/connect')
 export const disconnectPoolAccount = formAction('/api/web/pool/disconnect')
 

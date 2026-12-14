@@ -17,7 +17,6 @@ import {
 	modelBreakdown,
 	modelLabel,
 	monthKey,
-	PROJECT_DAYS,
 	projectSession,
 	refreshPrices,
 	sinceEarlyReset,
@@ -48,7 +47,6 @@ import {
 	groups,
 	limitChangePoints,
 	limitSamples,
-	projectMerges,
 	usageEvents,
 	userSettings,
 } from '../db/schema'
@@ -2029,155 +2027,6 @@ export async function getHistory(userId: string): Promise<HistoryDTO> {
 		groups: groupRows.map(g => ({ color: g.color, id: g.id, name: g.name })),
 		rows: rows.map(r => ({ ...r, costUsd: costForTokens(r, r.model) })),
 	}
-}
-
-/** One project's usage over the {@link PROJECT_DAYS} window. The "project" is
- *  the working directory Claude Code recorded on the message, since that is the
- *  only project identity the JSONL logs carry. */
-export interface ProjectUsage {
-	/** Absolute cwd as reported, or null when the log had none. */
-	path: string | null
-	/** Name of the hand-made project this path was merged into, if any. */
-	mergedAs: string | null
-	/** Groups whose devices produced this usage, costliest first — a checkout
-	 *  cloned on two machines shows up under both. */
-	groups: { name: string; color: string; costUsd: number }[]
-	billableTokens: number
-	totalTokens: number
-	costUsd: number
-	/** Cost per rolling 24h slice of the window, oldest first, {@link PROJECT_DAYS} long. */
-	daily: number[]
-	/** Cost over the {@link PROJECT_DAYS} days before the window. */
-	prevCostUsd: number
-	/** Newest event in the window, ISO. */
-	lastActive: string
-}
-
-/**
- * Per-project token totals and cost for the last {@link PROJECT_DAYS} days,
- * costliest first.
- *
- * Same in-SQL fold as {@link loadDailyAggregates} (streamed segments collapse to
- * the largest row per logical message), grouped by (cwd × model × group) because
- * pricing is per model, and by days ago for the sparkline; both are summed away
- * per project here. It reads two windows back so each project can compare
- * against the one before.
- */
-export async function getProjectUsage(userId: string, now = new Date()): Promise<ProjectUsage[]> {
-	const since = new Date(now.getTime() - 2 * PROJECT_DAYS * 24 * 60 * 60 * 1000)
-	await refreshPrices()
-	const [groupRows, mergeRows] = await Promise.all([
-		db.select().from(groups).where(eq(groups.ownerId, userId)),
-		db.select().from(projectMerges).where(eq(projectMerges.userId, userId)),
-	])
-	const mergedAs = new Map(mergeRows.map(m => [m.path, m.name]))
-	const result = await db.execute(sql`
-    WITH folded AS (
-      SELECT DISTINCT ON (${FOLD_KEY})
-        ${usageEvents.ts} AS ts,
-        ${usageEvents.cwd} AS cwd,
-        ${GROUP_ID} AS group_id,
-        ${usageEvents.model} AS model,
-        ${usageEvents.inputTokens} AS input_tokens,
-        ${usageEvents.outputTokens} AS output_tokens,
-        ${usageEvents.cacheCreationTokens} AS cache_creation_tokens,
-        ${usageEvents.cacheCreation5mTokens} AS cache_creation_5m,
-        ${usageEvents.cacheCreation1hTokens} AS cache_creation_1h,
-        ${usageEvents.cacheReadTokens} AS cache_read_tokens
-      FROM ${usageEvents}
-      JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
-      WHERE ${usageEvents.userId} = ${userId}
-        AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz
-      ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
-    )
-    SELECT
-      folded.cwd AS cwd,
-      folded.group_id AS group_id,
-      folded.model AS model,
-      greatest(0, floor(extract(epoch FROM ${now.toISOString()}::timestamptz - folded.ts) / 86400))::int AS days_ago,
-      max(folded.ts) AS last_ts,
-      sum(folded.input_tokens)::bigint AS input,
-      sum(folded.output_tokens)::bigint AS output,
-      sum(folded.cache_creation_tokens)::bigint AS cache_creation,
-      sum(coalesce(folded.cache_creation_5m, 0))::bigint AS cache_creation_5m,
-      sum(coalesce(folded.cache_creation_1h, 0))::bigint AS cache_creation_1h,
-      sum(folded.cache_read_tokens)::bigint AS cache_read
-    FROM folded
-    GROUP BY 1, 2, 3, 4
-    HAVING (
-      sum(folded.input_tokens) + sum(folded.output_tokens) +
-      sum(folded.cache_creation_tokens) + sum(folded.cache_read_tokens)
-    ) > 0
-  `)
-
-	const rows = result as unknown as {
-		cwd: string | null
-		group_id: string | null
-		model: string | null
-		days_ago: number
-		last_ts: string | Date
-		input: string
-		output: string
-		cache_creation: string
-		cache_creation_5m: string
-		cache_creation_1h: string
-		cache_read: string
-	}[]
-	const byPath = new Map<string, ProjectUsage>()
-	const groupCost = new Map<string, Map<string | null, number>>()
-	const prevCost = new Map<string, number>()
-	for (const r of rows) {
-		const totals = {
-			cacheCreation1hTokens: Number(r.cache_creation_1h),
-			cacheCreation5mTokens: Number(r.cache_creation_5m),
-			cacheCreationTokens: Number(r.cache_creation),
-			cacheReadTokens: Number(r.cache_read),
-			inputTokens: Number(r.input),
-			outputTokens: Number(r.output),
-			totalTokens: Number(r.input) + Number(r.output) + Number(r.cache_creation) + Number(r.cache_read),
-		}
-		const lastActive = new Date(r.last_ts).toISOString()
-		const key = r.cwd ?? ''
-		const cost = costForTokens(totals, r.model)
-		if (r.days_ago >= PROJECT_DAYS) {
-			prevCost.set(key, (prevCost.get(key) ?? 0) + cost)
-			continue
-		}
-		const cur = byPath.get(key) ?? {
-			billableTokens: 0,
-			costUsd: 0,
-			daily: Array.from({ length: PROJECT_DAYS }, () => 0),
-			groups: [],
-			lastActive,
-			mergedAs: mergedAs.get(key) ?? null,
-			path: r.cwd,
-			prevCostUsd: 0,
-			totalTokens: 0,
-		}
-		cur.billableTokens += billableTokens(totals)
-		cur.totalTokens += totals.totalTokens
-		cur.costUsd += cost
-		cur.daily[PROJECT_DAYS - 1 - r.days_ago] += cost
-		cur.lastActive = lastActive > cur.lastActive ? lastActive : cur.lastActive
-		byPath.set(key, cur)
-		const byGroup = groupCost.get(key) ?? new Map<string | null, number>()
-		byGroup.set(r.group_id, (byGroup.get(r.group_id) ?? 0) + cost)
-		groupCost.set(key, byGroup)
-	}
-	for (const [key, project] of byPath) {
-		project.prevCostUsd = prevCost.get(key) ?? 0
-		project.groups = [...(groupCost.get(key) ?? [])]
-			.toSorted((a, b) => b[1] - a[1])
-			.map(([id, costUsd]) => {
-				const g = id === null ? undefined : groupRows.find(x => x.id === id)
-				return {
-					color: g?.color ?? '#94a3b8',
-					costUsd,
-					name: id === null ? 'Ungrouped' : (g?.name ?? 'Unknown'),
-				}
-			})
-	}
-	return [...byPath.values()].toSorted((a, b) => b.costUsd - a.costUsd)
 }
 
 /** DTO form of a per-model limit (resetsAt → ISO). */

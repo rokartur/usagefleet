@@ -52,8 +52,8 @@ function Privacy() {
 				</p>
 				<p>
 					The working directory and branch are the exception worth naming twice: a path can carry a client or
-					project name. They are stored so the dashboard can attribute spend to a project, and they are
-					deleted with the device.
+					project name. The server discards the path on arrival. The branch is stored and deleted with the
+					device.
 				</p>
 			</Clause>
 

@@ -149,9 +149,6 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
   can walk the same series. Pruned past the longest window on write. The live
   group split attributes each rise to the groups active in its interval (delta
   attribution — see `usage-math.md`). Identified accounts only.
-- `project_merge` — `(user_id, path) → name`: cwds a user folded by hand into one
-  row of the projects table (`''` is usage logged without a cwd). Display only;
-  `usage_event.cwd` is never rewritten.
 - `push_subscription` — one browser's Web Push subscription, keyed by its
   endpoint, which must be on a known push service host (`isPushEndpoint`, the
   server POSTs to it). A once-a-minute in-process sweep (`sendDueResetPushes()` in
