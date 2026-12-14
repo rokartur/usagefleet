@@ -44,6 +44,22 @@ describe(stackPool, () => {
 		expect(stacked.groups).toHaveLength(2)
 	})
 
+	it('lists what each pooled account gives back at its reset, soonest first, skipping an unused one', () => {
+		const late = { ...b, sevenDayResetsAt: '2026-01-09T10:00:00.000Z' }
+		const soon = { ...account('c', 30, []), sevenDayResetsAt: '2026-01-05T10:00:00.000Z' }
+		const [stacked] = stackPool([a, late, soon], [...pool, { id: 'c', provider: 'claude' }])
+		expect(stacked.sevenDayResets).toStrictEqual([
+			{ at: '2026-01-05T10:00:00.000Z', pct: 30 },
+			{ at: '2026-01-09T10:00:00.000Z', pct: 44 },
+		])
+	})
+
+	it('sums accounts that reset at the same time into one step', () => {
+		const twin = { ...account('c', 30, []), sevenDayResetsAt: b.sevenDayResetsAt }
+		const [stacked] = stackPool([b, twin], [...pool, { id: 'c', provider: 'claude' }])
+		expect(stacked.sevenDayResets).toStrictEqual([{ at: b.sevenDayResetsAt, pct: 74 }])
+	})
+
 	it('leaves accounts outside the pool and a lone pooled account as they are', () => {
 		const other = account('c', 10, [])
 		const stacked = stackPool([a, other], [pool[0]])

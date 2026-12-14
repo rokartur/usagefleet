@@ -225,7 +225,6 @@ const en = {
 		accountLimit: 'Account limit',
 		addDevice: 'Add device',
 		averagePeak: 'Average peak {pct}',
-		collectorOffline: 'collector offline',
 		deviceAdded: 'Device added: {name}',
 		devices: 'Devices',
 		done: 'done',
@@ -347,6 +346,7 @@ const en = {
 		windows: '5h {fiveHour} · 7d {sevenDay}',
 	},
 	reset: {
+		back: '+{pct} back',
 		fullAt: '100% at {clock}',
 		in: 'in {left}',
 		pace: 'At this pace',
@@ -699,7 +699,6 @@ const pl: typeof en = {
 		accountLimit: 'Limit konta',
 		addDevice: 'Dodaj urządzenie',
 		averagePeak: 'Średni szczyt {pct}',
-		collectorOffline: 'kolektor offline',
 		deviceAdded: 'Urządzenie dodane: {name}',
 		devices: 'Urządzenia',
 		done: 'gotowe',
@@ -822,6 +821,7 @@ const pl: typeof en = {
 		windows: '5h {fiveHour} · 7d {sevenDay}',
 	},
 	reset: {
+		back: '+{pct} wraca',
 		fullAt: '100% o {clock}',
 		in: 'za {left}',
 		pace: 'Przy tym tempie',

@@ -6,10 +6,18 @@ import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 
 type ModelLimitDTO = DashboardDTO['modelLimits'][number]
 
-/** `limit` in percent: one account holds 100, a pool of two 200. */
+/** One pooled account's window reset: the points of the pool it gives back. */
+export interface ResetStep {
+	at: string
+	pct: number
+}
+
+/** `limit` in percent: one account holds 100, a pool of two 200. The reset steps are empty outside a pool. */
 export type StackedDashboard = Omit<DashboardDTO, 'modelLimits'> & {
 	limit: number
-	modelLimits: (ModelLimitDTO & { limit: number })[]
+	fiveHourResets: ResetStep[]
+	sevenDayResets: ResetStep[]
+	modelLimits: (ModelLimitDTO & { limit: number; resets: ResetStep[] })[]
 }
 
 /**
@@ -21,7 +29,9 @@ export function stackPool(dashes: DashboardDTO[], pool: { id: string; provider: 
 	const single = (d: DashboardDTO): StackedDashboard => ({
 		...d,
 		limit: 100,
-		modelLimits: d.modelLimits.map(m => ({ ...m, limit: 100 })),
+		fiveHourResets: [],
+		sevenDayResets: [],
+		modelLimits: d.modelLimits.map(m => ({ ...m, limit: 100, resets: [] })),
 	})
 	const out: StackedDashboard[] = []
 	const stacked = new Set<string>()
@@ -59,6 +69,8 @@ function stackDashboards(own: DashboardDTO[], provider: PoolProvider): StackedDa
 		sevenDayPct: sum(own, d => d.sevenDayPct),
 		fiveHourResetsAt: earliest(own.map(d => d.fiveHourResetsAt)),
 		sevenDayResetsAt: earliest(own.map(d => d.sevenDayResetsAt)),
+		fiveHourResets: resetSteps(own.map(d => ({ at: d.fiveHourResetsAt, pct: d.fiveHourPct }))),
+		sevenDayResets: resetSteps(own.map(d => ({ at: d.sevenDayResetsAt, pct: d.sevenDayPct }))),
 		// shortcut: one account's projection and change points do not add up across accounts, so the pool draws bars only.
 		sessionProjection: null,
 		fiveHourPoints: [],
@@ -159,7 +171,7 @@ function stackModelLimits(own: DashboardDTO[], groups: LiveGroupUsage[]) {
 		own.flatMap(d => d.modelLimits),
 		m => m.model,
 	)
-	const out: (ModelLimitDTO & { limit: number })[] = []
+	const out: StackedDashboard['modelLimits'] = []
 	for (const limits of byModel.values()) {
 		const n = limits.length
 		const rows = limits.flatMap(m => m.groups)
@@ -175,6 +187,7 @@ function stackModelLimits(own: DashboardDTO[], groups: LiveGroupUsage[]) {
 			weeklyContributionPct: sum(limits, m => m.weeklyContributionPct),
 			weeklyCostPct: sum(limits, m => m.weeklyCostPct),
 			resetsAt: earliest(limits.map(m => m.resetsAt)),
+			resets: resetSteps(limits.map(m => ({ at: m.resetsAt, pct: m.pct }))),
 			groups: merged.map(g => ({
 				...g,
 				budgetPct: poolBudgetPct(g.accountPct, sliceOf.get(g.groupId), watchPoints, n),
@@ -236,6 +249,21 @@ function latest(at: (string | null)[]) {
 			.toSorted()
 			.at(-1) ?? null
 	)
+}
+
+/** The points the pool gets back, soonest first, accounts resetting together summed: an unused account frees nothing. */
+function resetSteps(windows: { at: string | null; pct: number }[]): ResetStep[] {
+	const steps: ResetStep[] = []
+	for (const w of windows) {
+		if (w.at !== null && w.pct > 0) {
+			steps.push({ at: w.at, pct: w.pct })
+		}
+	}
+	return mergeBy(
+		steps,
+		s => s.at,
+		(a, b) => ({ at: a.at, pct: a.pct + b.pct }),
+	).toSorted((a, b) => a.at.localeCompare(b.at))
 }
 
 function earliest(at: (string | null)[]) {
