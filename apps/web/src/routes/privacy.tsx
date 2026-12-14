@@ -1,25 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Bullets, Clause, LegalPage } from '@/components/legal-page'
 import { CONTACT_EMAIL, OPERATOR, UPDATED } from '@/lib/legal'
-import { SITE_NAME, siteUrl } from '@/lib/site'
+import { SITE_NAME } from '@/lib/site'
 
 const TITLE = `Privacy — ${SITE_NAME}`
-const DESCRIPTION = `What the ${SITE_NAME} collector sends, what the account stores, and how to get rid of both.`
 
 export const Route = createFileRoute('/privacy')({
-	head: () => {
-		const url = `${siteUrl()}/privacy`
-		return {
-			meta: [
-				{ title: TITLE },
-				{ name: 'description', content: DESCRIPTION },
-				{ property: 'og:title', content: TITLE },
-				{ property: 'og:description', content: DESCRIPTION },
-				{ property: 'og:url', content: url },
-			],
-			links: [{ rel: 'canonical', href: url }],
-		}
-	},
+	head: () => ({ meta: [{ title: TITLE }] }),
 	component: Privacy,
 })
 

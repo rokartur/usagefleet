@@ -1,9 +1,8 @@
 /** Canonical origin of this deployment, without a trailing slash.
  *
  *  On the server it comes from BETTER_AUTH_URL, the same value OAuth callbacks
- *  are built from, so SEO URLs can't drift from the domain the app actually
- *  answers on. In the browser the current origin is already the truth, which
- *  also keeps `head()` producing the same markup on both sides of hydration.
+ *  are built from, so links can't drift from the domain the app actually
+ *  answers on. In the browser the current origin is already the truth.
  */
 export function siteUrl(): string {
 	const origin =
@@ -15,8 +14,7 @@ export function siteUrl(): string {
 
 export const SITE_NAME = 'UsageFleet'
 
-/** Where the project lives in public. Fed to the footer and to the sameAs of
- *  the structured data, which is how a crawler ties the three together. */
+/** Where the project lives in public. */
 export const REPO_URL = 'https://github.com/rokartur/usagefleet'
 
 export const PACKAGE_URL = 'https://www.npmjs.com/package/@usagefleet/cli'

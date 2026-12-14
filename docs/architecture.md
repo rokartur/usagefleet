@@ -53,8 +53,7 @@ Routing is file-based under `src/routes`:
   routing math in `lib/usage/pool.ts`). See "Account pool" below.
 - `api/dashboard.ts` — the browser's live poll; returns `toDashboardDTO(...)`.
 - `api/auth/$.ts` — better-auth handler. `index.tsx`, `login.tsx`,
-  `privacy.tsx`, `terms.tsx`, `robots[.]txt.ts`,
-  `sitemap[.]xml.ts` — public surface.
+  `privacy.tsx`, `terms.tsx` — public surface.
 
 Data access is layered so pages stay thin:
 

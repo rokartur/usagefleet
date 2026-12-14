@@ -34,14 +34,7 @@ function validateSearch(search: Record<string, unknown>): { error?: string } {
 export const Route = createFileRoute('/login')({
 	validateSearch,
 	loader: () => loginPage(),
-	// robots.txt keeps crawlers off the app itself, but this page answers 200 to
-	// anyone, and a sign-in form is not a search result worth having.
-	head: () => ({
-		meta: [
-			{ title: `${MESSAGES[detectLocale()].auth.title.login} — ${SITE_NAME}` },
-			{ name: 'robots', content: 'noindex, nofollow' },
-		],
-	}),
+	head: () => ({ meta: [{ title: `${MESSAGES[detectLocale()].auth.title.login} — ${SITE_NAME}` }] }),
 	component: LoginPage,
 })
 
