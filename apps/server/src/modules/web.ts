@@ -12,7 +12,6 @@ import {
 	disconnectPoolAccount,
 	grokPollInput,
 	hideClaudeAccount,
-	mergeProjects,
 	pollGrokPoolLogin,
 	poolLoginInput,
 	pushEndpointInput,
@@ -23,7 +22,6 @@ import {
 	setDeviceNotifyMode,
 	startGrokPoolLogin,
 	startPoolLogin,
-	unmergeProject,
 	updateGroup,
 } from '../lib/actions'
 import {
@@ -86,8 +84,6 @@ export const userWebRoutes = userModule('/api/web')
 	.post('/devices/notify', FORM, async ({ user, request }) => setDeviceNotifyMode(user, await request.formData()))
 	.post('/devices/revoke', FORM, async ({ user, request }) => revokeDevice(user, await request.formData()))
 	.post('/accounts/hide', FORM, async ({ user, request }) => hideClaudeAccount(user, await request.formData()))
-	.post('/projects/merge', FORM, async ({ user, request }) => mergeProjects(user, await request.formData()))
-	.post('/projects/unmerge', FORM, async ({ user, request }) => unmergeProject(user, await request.formData()))
 	.post('/push/save', { body: pushInput }, ({ user, body, request }) =>
 		savePushSubscription(user, body, requestLocale(request.headers)),
 	)

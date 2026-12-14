@@ -6,7 +6,7 @@ import { type } from 'arktype'
 import { and, asc, eq, ne, sql } from 'drizzle-orm'
 import { createTranslator } from 'use-intl'
 import { db } from '../db'
-import { claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '../db/schema'
+import { claudeAccounts, devices, groups, pushSubscriptions } from '../db/schema'
 import { ensureDefaultGroup, ensureSettings } from './data'
 import { deviceLimit } from './device-limit'
 import { generateDeviceToken } from './device-token'
@@ -57,10 +57,6 @@ function safeName(value: unknown): string | null {
  *  and `ownedGroupId`, not what the server reads off the wire — this runs after
  *  the body has been received and parsed. */
 export const deviceInput = type({ groupId: 'string <= 64 | null', name: 'string <= 256' })
-
-/** Payload for {@link mergeProjects}. Paths are cwds the dashboard echoes back,
- *  so they share ingest's 512 ceiling; the count caps one oversized insert. */
-const mergeInput = type({ name: 'string <= 256', paths: '(string <= 512)[] <= 1000' })
 
 interface User {
 	id: string
@@ -286,30 +282,6 @@ export async function hideClaudeAccount(user: User, formData: FormData) {
 		.update(claudeAccounts)
 		.set({ hiddenAt: new Date() })
 		.where(and(eq(claudeAccounts.id, id), eq(claudeAccounts.userId, user.id)))
-}
-
-/** Fold project paths into one hand-named project. A path already merged
- *  elsewhere moves here, so re-merging a merged row renames or extends it. */
-export async function mergeProjects(user: User, formData: FormData) {
-	const data = mergeInput({ name: formData.get('name'), paths: formData.getAll('path') })
-	if (data instanceof type.errors) {
-		throw httpError(400, data.summary)
-	}
-	const name = safeName(data.name)
-	const paths = [...new Set(data.paths)]
-	if (!name || paths.length === 0) {
-		return
-	}
-	await db
-		.insert(projectMerges)
-		.values(paths.map(path => ({ name, path, userId: user.id })))
-		.onConflictDoUpdate({ set: { name }, target: [projectMerges.userId, projectMerges.path] })
-}
-
-/** Split a hand-made project back into its paths. */
-export async function unmergeProject(user: User, formData: FormData) {
-	const name = String(formData.get('name'))
-	await db.delete(projectMerges).where(and(eq(projectMerges.userId, user.id), eq(projectMerges.name, name)))
 }
 
 /** A browser's PushSubscription.toJSON(). p256dh is a 65-byte key and auth 16 bytes, both base64url. */

@@ -35,7 +35,6 @@ PostgreSQL 18.6, `shared_buffers` 128 MB, `work_mem` 4 MB, `effective_cache_size
 | usage_event | 1,932,843 (1.6 GB) | per user up to 456k; 114 days on the largest |
 | limit_change_point | 5,404 | up to ~800 per account |
 | limit_sample | 1,735 | ~100 per account |
-| project_merge | 169 | up to 164 per user |
 | claude_account | 18 | 1 to 6 per user |
 | devices | 52 | 2 to 15 per user |
 | groups | 14 | 1 to 3 per user |
@@ -57,7 +56,6 @@ The seed (`seed.ts`) mirrors the six largest users, two small ones and one with 
 | accounts | Claude accounts per user | 10, 100, 1000 |
 | change_points | limit_change_point per account | 10, 100, 1000 |
 | limit_samples | limit_sample per account | 10, 100, 1000 |
-| project_merges | project_merge per user | 10, 100, 1000 |
 
 Not run: row-heavy dimensions at 100x (110 GB, over 2 h of seeding per cell) and 1000x (1.1 TB).
 

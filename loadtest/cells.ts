@@ -16,7 +16,6 @@ export const DIMENSIONS = [
 	'accounts',
 	'change_points',
 	'limit_samples',
-	'project_merges',
 ]
 
 export const cellDb = (dimension: string, scale: number) => `lt_${dimension}_${scale}`

@@ -14,15 +14,15 @@ if (!DIMENSIONS.includes(dimension) || !(scale >= 1)) {
 // One row per production user, largest first. u0 is the fat tenant every query targets.
 // events/days from usage_event per user; msg_ratio = distinct messages / rows.
 const PROFILES = [
-	{ events: 456_000, days: 114, devices: 15, groups: 3, accounts: 6, cwds: 1444, msgRatio: 0.99, merges: 164 },
-	{ events: 422_000, days: 66, devices: 8, groups: 2, accounts: 3, cwds: 900, msgRatio: 0.67, merges: 5 },
-	{ events: 343_000, days: 75, devices: 6, groups: 2, accounts: 3, cwds: 600, msgRatio: 0.56, merges: 0 },
-	{ events: 305_000, days: 62, devices: 5, groups: 1, accounts: 2, cwds: 500, msgRatio: 0.68, merges: 0 },
-	{ events: 204_000, days: 290, devices: 4, groups: 1, accounts: 1, cwds: 400, msgRatio: 0.48, merges: 0 },
-	{ events: 200_000, days: 51, devices: 4, groups: 1, accounts: 1, cwds: 275, msgRatio: 0.81, merges: 0 },
-	{ events: 1000, days: 30, devices: 3, groups: 1, accounts: 1, cwds: 20, msgRatio: 0.7, merges: 0 },
-	{ events: 1000, days: 30, devices: 2, groups: 1, accounts: 1, cwds: 20, msgRatio: 0.7, merges: 0 },
-	{ events: 0, days: 1, devices: 1, groups: 1, accounts: 0, cwds: 1, msgRatio: 1, merges: 0 },
+	{ events: 456_000, days: 114, devices: 15, groups: 3, accounts: 6, cwds: 1444, msgRatio: 0.99 },
+	{ events: 422_000, days: 66, devices: 8, groups: 2, accounts: 3, cwds: 900, msgRatio: 0.67 },
+	{ events: 343_000, days: 75, devices: 6, groups: 2, accounts: 3, cwds: 600, msgRatio: 0.56 },
+	{ events: 305_000, days: 62, devices: 5, groups: 1, accounts: 2, cwds: 500, msgRatio: 0.68 },
+	{ events: 204_000, days: 290, devices: 4, groups: 1, accounts: 1, cwds: 400, msgRatio: 0.48 },
+	{ events: 200_000, days: 51, devices: 4, groups: 1, accounts: 1, cwds: 275, msgRatio: 0.81 },
+	{ events: 1000, days: 30, devices: 3, groups: 1, accounts: 1, cwds: 20, msgRatio: 0.7 },
+	{ events: 1000, days: 30, devices: 2, groups: 1, accounts: 1, cwds: 20, msgRatio: 0.7 },
+	{ events: 0, days: 1, devices: 1, groups: 1, accounts: 0, cwds: 1, msgRatio: 1 },
 ]
 // Production: 5404 change points over 18 accounts, up to ~800 on a busy one (8-day retention), ~100 limit samples per account.
 const POINTS_PER_ACCOUNT = 300
@@ -40,7 +40,6 @@ const users = PROFILES.flatMap((p, i) =>
 			devices: Math.max(p.devices * s('devices'), p.accounts * s('accounts')),
 			groups: p.groups * s('groups'),
 			accounts: p.accounts * s('accounts'),
-			merges: p.merges * s('project_merges'),
 		}
 	}),
 )
@@ -62,7 +61,7 @@ const step = async (label: string, query: string) => {
 }
 
 await sql.unsafe(
-	`CREATE UNLOGGED TABLE lt_user (u int PRIMARY KEY, id text, events bigint, days numeric, devices int, groups int, accounts int, cwds int, msg_ratio float8, merges int)`,
+	`CREATE UNLOGGED TABLE lt_user (u int PRIMARY KEY, id text, events bigint, days numeric, devices int, groups int, accounts int, cwds int, msg_ratio float8)`,
 )
 await sql`INSERT INTO lt_user ${sql(
 	users.map(x => ({
@@ -73,7 +72,6 @@ await sql`INSERT INTO lt_user ${sql(
 		events: x.events,
 		groups: x.groups,
 		id: `user_${x.u}`,
-		merges: x.merges,
 		msg_ratio: x.msgRatio,
 		u: x.u,
 	})),
@@ -103,8 +101,6 @@ await step(
 	    'Device ' || d, encode(sha256(convert_to('lt-token-' || u || '-' || d, 'UTF8')), 'hex'), 'lt-token-' || u,
 	    now() - interval '2000 days' + d * interval '1 second', now(), d % 10 = 9, 'mac', 'host-' || d
 	  FROM lt_user, generate_series(0, devices - 1) d;
-	INSERT INTO project_merge (user_id, path, name)
-	  SELECT id, '/Users/developer/Developer/clients/project-' || k, 'merged-' || k / 8 FROM lt_user, generate_series(0, merges - 1) k;
 	INSERT INTO push_subscription (endpoint, user_id, auth, p256dh, locale)
 	  SELECT 'https://fcm.googleapis.com/lt/' || u || '/' || k, id, 'auth', 'p256dh', 'en' FROM lt_user, generate_series(1, 2) k WHERE u = 0;
 `,

@@ -221,6 +221,7 @@ export const usageEvents = pgTable(
 		cacheCreation1hTokens: integer('cache_creation_1h_tokens'),
 		cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
 		serviceTier: text('service_tier'),
+		// Unwritten since the projects table went; drop it one release later (docs/recipes.md, "Change the schema").
 		cwd: text('cwd'),
 		gitBranch: text('git_branch'),
 		claudeVersion: text('claude_version'),
@@ -382,21 +383,6 @@ export const pushSubscriptions = pgTable(
 			.references(() => user.id, { onDelete: 'cascade' }),
 	},
 	t => [index('push_subscription_user_idx').on(t.userId)],
-)
-
-// A project merged by hand: every path listed under one name reads as a single
-// row in the projects table. Display only, usage_event keeps the raw cwd.
-export const projectMerges = pgTable(
-	'project_merge',
-	{
-		name: text('name').notNull(),
-		// The cwd as reported; '' is usage logged without one.
-		path: text('path').notNull(),
-		userId: text('user_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
-	},
-	t => [primaryKey({ columns: [t.userId, t.path] })],
 )
 
 export const groupsRelations = relations(groups, ({ many, one }) => ({
