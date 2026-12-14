@@ -12,8 +12,6 @@ export const revokeDevice = formAction('/api/web/devices/revoke')
 export const hideClaudeAccount = formAction('/api/web/accounts/hide')
 export const mergeProjects = formAction('/api/web/projects/merge')
 export const unmergeProject = formAction('/api/web/projects/unmerge')
-export const saveAdminKey = formAction('/api/web/admin-key/save')
-export const removeAdminKey = formAction('/api/web/admin-key/remove')
 export const connectPoolAccount = formAction('/api/web/pool/connect')
 export const disconnectPoolAccount = formAction('/api/web/pool/disconnect')
 

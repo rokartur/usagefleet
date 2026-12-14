@@ -14,7 +14,7 @@ import {
 	UserMenuTrigger,
 	useUserMenu,
 } from '@rokartur/ui/user-menu'
-import { IconDevices, IconKey, IconLayoutDashboard, IconShieldCheck, IconUser } from '@tabler/icons-react'
+import { IconDevices, IconLayoutDashboard, IconShieldCheck, IconUser } from '@tabler/icons-react'
 import type { Icon as TablerIcon } from '@tabler/icons-react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useTheme } from 'next-themes'
@@ -28,7 +28,6 @@ import { toastPromise } from '@/lib/toast'
 const NAV = [
 	{ href: '/dashboard', key: 'dashboard', Icon: IconLayoutDashboard },
 	{ href: '/fleet', key: 'fleet', Icon: IconDevices },
-	{ href: '/api-keys', key: 'apiKeys', Icon: IconKey },
 	{ href: '/account', key: 'account', Icon: IconUser },
 	// Rendered only for ADMIN_EMAILS accounts, but listed here unconditionally so
 	// the breadcrumb can name the page it is on.
