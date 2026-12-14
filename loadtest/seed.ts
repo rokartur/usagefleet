@@ -90,8 +90,6 @@ await step(
 	INSERT INTO session (id, token, expires_at, user_id, created_at, updated_at)
 	  SELECT 'ses_' || u || '_' || k, md5(u || '-' || k), now() + interval '7 days', id, now(), now()
 	  FROM lt_user, generate_series(1, 10) k;
-	INSERT INTO subscription (id, plan, reference_id, status, period_start, period_end)
-	  SELECT 'sub_' || u, 'fleet', id, 'active', now() - interval '10 days', now() + interval '20 days' FROM lt_user WHERE u % 9 IN (0, 1);
 	INSERT INTO groups (id, owner_id, name, color, watch_only, slice_weight, created_at)
 	  SELECT 'g_' || u || '_' || g, id, 'Group ' || g, '#6366f1', g = 2, 1 + g % 2, now() - interval '400 days' + g * interval '1 second'
 	  FROM lt_user, generate_series(0, groups - 1) g;
