@@ -5,7 +5,6 @@ import { useEffect } from 'react'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
 import { Cockpit } from '@/components/dashboard/Cockpit'
-import { RecentUsage } from '@/components/dashboard/RecentUsage'
 import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
 import { PastWindows } from '@/components/dashboard/WindowHistory'
 import { dashboard, history, windows } from '@/lib/shots-fixture'
@@ -58,9 +57,5 @@ function ShotsPageBody({ page }: { page: 'history' | 'windows' | undefined }) {
 	if (page === 'windows') {
 		return <PastWindows accounts={[dashboard]} windows={[{ accountId: dashboard.accountId, windows }]} />
 	}
-	return (
-		<Cockpit accounts={[dashboard]} setup={null}>
-			<RecentUsage history={history} />
-		</Cockpit>
-	)
+	return <Cockpit accounts={[dashboard]} setup={null} />
 }
