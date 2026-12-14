@@ -27,6 +27,7 @@ export const Route = createFileRoute('/_dash/account')({
 function AccountPage() {
 	const t = useTranslations('dash.settings')
 	const { email, isAdmin, pushKey, pushMinPct, pool, siteUrl } = Route.useLoaderData()
+	const { viewer } = Route.useRouteContext()
 	const tPool = useTranslations('dash.pool')
 	const tPush = useTranslations('dash.resetPush')
 
@@ -61,19 +62,23 @@ function AccountPage() {
 				</Section>
 			)}
 
-			<Section
-				title={t('password')}
-				description={t.rich('passwordDescription', {
-					email,
-					mark: chunks => <span className='text-foreground'>{chunks}</span>,
-				})}
-			>
-				<ChangePassword />
-			</Section>
+			{!viewer && (
+				<>
+					<Section
+						title={t('password')}
+						description={t.rich('passwordDescription', {
+							email,
+							mark: chunks => <span className='text-foreground'>{chunks}</span>,
+						})}
+					>
+						<ChangePassword />
+					</Section>
 
-			<Section title={t('delete.title')} description={t('delete.description')}>
-				<DeleteAccount isAdmin={isAdmin} />
-			</Section>
+					<Section title={t('delete.title')} description={t('delete.description')}>
+						<DeleteAccount isAdmin={isAdmin} />
+					</Section>
+				</>
+			)}
 		</div>
 	)
 }

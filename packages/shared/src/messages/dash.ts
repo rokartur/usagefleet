@@ -142,6 +142,8 @@ const en = {
 		ungrouped: 'Ungrouped',
 		updateFailed: "Couldn't update {name}. Please try again.",
 		updating: 'Updating {name}…',
+		viewerSummary:
+			'{count, plural, one {# device} other {# devices}} · {recent} reported in the last hour · view only',
 	},
 	groups: {
 		atCap: ' · group limit reached, delete one to add another',
@@ -605,6 +607,8 @@ const pl: typeof en = {
 		ungrouped: 'Bez grupy',
 		updateFailed: 'Nie udało się zaktualizować {name}. Spróbuj ponownie.',
 		updating: 'Aktualizowanie {name}…',
+		viewerSummary:
+			'{count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}} · {recent} raportowało w ostatniej godzinie · tylko podgląd',
 	},
 	groups: {
 		atCap: ' · limit grup osiągnięty, usuń jedną, żeby dodać kolejną',

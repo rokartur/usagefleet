@@ -32,14 +32,10 @@ export const Route = createFileRoute('/_dash/fleet')({
 	component: FleetRoute,
 })
 
-/** A viewer reads the fleet with every control off; the server refuses its posts too. */
+/** A viewer gets a status-only view; the server refuses its posts too. */
 function FleetRoute() {
 	const { viewer } = Route.useRouteContext()
-	return (
-		<fieldset disabled={viewer} className='contents'>
-			<FleetPage />
-		</fieldset>
-	)
+	return viewer ? <ViewerFleet /> : <FleetPage />
 }
 
 /** Groups and their devices on one page: a group is a heading with its
@@ -247,4 +243,69 @@ function FleetPage() {
 			))}
 		</>
 	)
+}
+
+const HOUR_MS = 60 * 60 * 1000
+
+/** Who reports and who is silent, per group, without device settings. */
+function ViewerFleet() {
+	const t = useTranslations('dash.devices')
+	const { devices, groups } = Route.useLoaderData()
+	const active = devices.filter(d => !d.revoked)
+	// When the loader last ran: AutoRefresh moves it every 10 s, and render stays pure.
+	const now = Route.useMatch({ select: m => m.updatedAt })
+	const recent = active.filter(d => d.lastSeenAt && now - d.lastSeenAt.getTime() < HOUR_MS).length
+	const sections = [
+		...groups.map(g => ({
+			key: g.id,
+			name: g.name,
+			color: g.color,
+			items: active.filter(d => d.groupId === g.id),
+		})),
+		{
+			key: 'ungrouped',
+			name: t('ungrouped'),
+			color: '#94a3b8',
+			items: active.filter(d => !groups.some(g => g.id === d.groupId)),
+		},
+	].filter(s => s.items.length > 0)
+
+	return (
+		<>
+			<AutoRefresh />
+			<p className='text-sm text-secondary'>{t('viewerSummary', { count: active.length, recent })}</p>
+			{sections.map(s => (
+				<section key={s.key}>
+					<h2 className='mb-2.5 flex items-center gap-2 text-sm font-medium'>
+						<span className='size-2 rounded-full' style={{ backgroundColor: s.color }} aria-hidden />
+						{s.name}
+					</h2>
+					<ul className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+						{s.items.map(d => (
+							<li key={d.id} className='rounded-(--radius-surface) border bg-surface p-4'>
+								<span className='flex items-center gap-2 text-sm font-medium'>
+									<span
+										className={`size-2 shrink-0 rounded-full ${statusDot(d.lastSeenAt, now)}`}
+										aria-hidden
+									/>
+									<span className='truncate'>{d.name}</span>
+								</span>
+								<p className='mt-1.5 text-xs text-secondary'>
+									{d.os ? `${OS_LABEL[d.os] ?? d.os} · ` : ''}
+									<RelativeTime date={d.lastSeenAt} />
+								</p>
+							</li>
+						))}
+					</ul>
+				</section>
+			))}
+		</>
+	)
+}
+
+function statusDot(lastSeenAt: Date | null, now: number) {
+	if (!lastSeenAt) {
+		return 'bg-warning'
+	}
+	return now - lastSeenAt.getTime() < HOUR_MS ? 'bg-success' : 'bg-secondary'
 }
