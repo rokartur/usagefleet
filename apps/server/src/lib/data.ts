@@ -1112,8 +1112,8 @@ async function loadLiveDashboard(
 	// (day × group × model) cell the same way.
 	const weeklyFolded = foldEvents(filterByWindow(events, weekStart, now))
 	const monthK = monthKey(now)
-	// Redundant while the shared load bounds aggRows to the same month, and kept
-	// so this stays correct if that bound is ever widened.
+	// Not redundant: the rows are cached a minute, so across a month boundary
+	// they can still be last month's.
 	const monthRows = aggRows.filter(r => r.day.startsWith(monthK))
 	const spend: Spend = {
 		month: {
@@ -1177,23 +1177,33 @@ function limitWindows(acct: ClaudeAccountRow, now: Date) {
 }
 
 /**
- * One flight's user-scoped loads, shared by every account view: the two
- * whole-user scans (recent events + current-month daily aggregates) plus the
- * group and device lists are identical per view, so a fleet split over two
- * subscriptions pays the biggest hot-path scan once, not once per account.
- * The aggregate scan is bounded to the current month — the only thing spend
- * takes from it — and both sides bucket in UTC, so the bound is exact.
+ * This UTC month's daily aggregates, cached per user for a minute. Month spend
+ * is their only reader: a figure that moves by cents, so it does not ride the 5s
+ * live flight, where it was a second scan (the whole month against the flight's
+ * week at most) on every poll and every collector guard. Both sides bucket in
+ * UTC, so the bound is exact; a flight in the first minute of a month may still
+ * hold last month's rows, which loadLiveDashboard filters out.
+ */
+const cachedMonthRows = createPromiseCache(60_000, (userId: string) =>
+	loadDailyAggregates(userId, new Date(`${monthKey(new Date())}-01T00:00:00.000Z`)),
+)
+
+/**
+ * One flight's user-scoped loads, shared by every account view: the whole-user
+ * scan of recent events, the month's daily aggregates and the group and device
+ * lists are identical per view, so a fleet split over two subscriptions pays
+ * the biggest hot-path scan once, not once per account.
  *
  * refreshPrices rides along because it has to finish BEFORE splitByShare: that
  * split is cost-weighted, so pricing every event off the fallback tiers would
  * hand the first dashboard of a cold process a different answer than the next
  * poll gives. It is a no-op after the first call.
  */
-function loadSharedRows(userId: string, earliest: Date, monthStart: Date) {
+function loadSharedRows(userId: string, earliest: Date) {
 	return Promise.all([
 		loadRecentEvents(userId, earliest),
 		loadSplitGroups(userId),
-		loadDailyAggregates(userId, monthStart),
+		cachedMonthRows(userId),
 		loadDevicesWithAccounts(userId),
 		refreshPrices(),
 	])
@@ -1219,9 +1229,8 @@ export const getLiveDashboards = createPromiseCache(5000, async (userId: string)
 	// a message still streaming across that start.
 	const starts = views.flatMap(v => (v.account ? [limitWindows(v.account, now).earliestStart.getTime()] : []))
 	const earliest = new Date(Math.min(now.getTime(), ...starts) - 5 * 60 * 1000)
-	const monthStart = new Date(`${monthKey(now)}-01T00:00:00.000Z`)
 	let flight: ReturnType<typeof loadSharedRows> | null = null
-	const shared = () => (flight ??= loadSharedRows(userId, earliest, monthStart))
+	const shared = () => (flight ??= loadSharedRows(userId, earliest))
 	return Promise.all(views.map(view => loadLiveDashboard(view, now, shared)))
 })
 
