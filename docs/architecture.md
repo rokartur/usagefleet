@@ -64,7 +64,7 @@ on :3001.
   `webModule` itself: no proxy in front compresses that content type. Form posts are
   read with `request.formData()` (`parse: 'none'`), JSON bodies are validated by arktype.
   The dashboard's loader reads `/api/web/dashboard/live`, the live cards only; the history
-  and the past windows are `/api/web/dashboard/analysis`, which the page fetches after it
+  and the past windows are `/api/web/dashboard/analysis`, which a page fetches after it
   renders. `/api/web/dashboard` answers both at once, for a tab opened before that split.
 - The SPA fallback (`modules/spa.ts`): the web build's files, `index.html` for every other path.
 
@@ -93,7 +93,11 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 
 - `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/shell`. The API
   checks the session on every route, so the layout guard is UX, not the security boundary.
-- `_dash/{dashboard,fleet,account,admin}.tsx`: the app.
+- `_dash/{dashboard,history,windows,fleet,account,admin}.tsx`: the app. `components/app-shell.tsx`
+  is its sidebar from 1024px up and a top bar of icons below it. The overview
+  (`dashboard`) shows the live cards and a 30-day summary; the explorer and the past
+  windows have their own pages, which read `/api/web/dashboard/analysis` through
+  `hooks/use-analysis.ts::useAnalysis`. The admin's view of a user stacks all three.
 - `index.tsx` (redirects to `/login`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
 
 ## Data model (`apps/server/src/db/schema.ts`)

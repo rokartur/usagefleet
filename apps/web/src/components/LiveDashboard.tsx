@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react
 import { AccordionList, AccordionRoot } from '@rokartur/ui/accordion'
 import { AnimatedCounter } from '@rokartur/ui/animated-counter'
 import { Badge } from '@rokartur/ui/badge'
+import { SearchField } from '@rokartur/ui/search-field'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
 import { IconCheck, IconEyeOff } from '@tabler/icons-react'
@@ -27,7 +28,7 @@ import { RelativeTime } from '@/components/RelativeTime'
 import { clockLabel, ResetCountdown } from '@/components/ResetCountdown'
 import type { UsageMeterSegment } from '@/components/usage-meter'
 import { UsageMeter } from '@/components/usage-meter'
-import { overrun, Section, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
+import { overrun, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
 import { WindowChart } from '@/components/WindowChart'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
@@ -41,26 +42,10 @@ const FIVE_H_MS = 5 * 60 * 60 * 1000
 const SEVEN_D_MS = 7 * 24 * 60 * 60 * 1000
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
 const IN_USE_MS = 5 * 60 * 1000
-const VIEW_KEY = 'usagefleet:meter-view'
-
-type MeterView = 'bar' | 'chart'
-
-/** Bar or whole-window chart, remembered per browser. The server cannot know the
- *  choice, so the first paint is the bar and a stored chart lands after mount. */
-function useMeterView() {
-	const [view, setView] = useState<MeterView>('bar')
-	useEffect(() => {
-		if (localStorage.getItem(VIEW_KEY) === 'chart') {
-			// oxlint-disable-next-line react/react-compiler -- storage is only readable after mount
-			setView('chart')
-		}
-	}, [])
-	const pickView = (next: MeterView) => {
-		setView(next)
-		localStorage.setItem(VIEW_KEY, next)
-	}
-	return { view, pickView }
-}
+const DEVICE_ROWS = 6
+const GROUP_SEARCH_FROM = 6
+/** Each of the overview's panels: Arc's surface, tighter than a Section. */
+const TILE = 'min-w-0 rounded-(--radius-surface) border bg-surface p-4'
 
 /** Colored dot used for a group's identity across cards and tables. */
 export function GroupDot({ color }: { color: string }) {
@@ -230,22 +215,18 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 export function LiveDashboard({
 	initial,
 	setup,
-	selected,
-	onSelect,
 	poll = true,
 	pool = NO_POOL,
 }: {
 	initial: DashboardDTO[]
 	setup: SetupState | null
-	/** Key of the account shown (see {@link accountKey}), null for the first; the
-	 *  page owns it so the past-windows chart follows the same account. */
-	selected: string | null
-	onSelect: (key: string) => void
 	poll?: boolean
 	pool?: Parameters<typeof stackPool>[1]
 }) {
 	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
+	/** Key of the account shown (see {@link accountKey}), null for the first. */
+	const [selected, setSelected] = useState<string | null>(null)
 	const [polled, setPolled] = useState<DashboardDTO[]>(initial)
 	const dashes = stackPool(poll ? polled : initial, pool)
 	const [lastOk, setLastOk] = useState(() => Date.now())
@@ -326,7 +307,6 @@ export function LiveDashboard({
 
 	const pollDown = poll && now - lastOk > 3 * POLL_MS
 	const dash = dashes.find(d => accountKey(d) === selected) ?? dashes[0]
-	const { view, pickView } = useMeterView()
 	const locale = useLocale()
 
 	if (!dash?.connected) {
@@ -338,111 +318,178 @@ export function LiveDashboard({
 	const fullLabel = projection?.fullAt
 		? t('fullMark', { clock: clockLabel(projection.fullAt, locale) ?? '' })
 		: undefined
-	// Drawn only once the client owns the tree: where "now" sits on the axis is the viewer's clock.
-	const chart = (
-		resetsAt: string | null,
-		windowMs: number,
-		points: DashboardDTO['fiveHourPoints'],
-		pct: number,
-		forecast: boolean,
-	) => {
-		if (view !== 'chart' || now === 0 || !resetsAt || dash.limit > 100) {
-			return null
-		}
-		const end = Date.parse(resetsAt)
-		return (
-			<WindowChart
-				points={points}
-				pct={pct}
-				start={end - windowMs}
-				end={end}
-				now={now}
-				projection={forecast ? projection : null}
-				nextLabel={forecast ? nextLabel : undefined}
-			/>
-		)
-	}
 
 	return (
-		<Section
-			title={t('currentUsage')}
-			actions={
-				<div className='flex flex-wrap items-center gap-x-4 gap-y-2'>
-					<StatusLine dash={dash} now={now} pollDown={pollDown} />
-					<SegmentedControlRoot
-						label={t('meterView')}
-						value={view}
-						onValueChange={next => pickView(next as MeterView)}
-						options={[
-							{ label: t('meterViewBar'), value: 'bar' },
-							{ label: t('meterViewChart'), value: 'chart' },
-						]}
-					>
-						<SegmentedControlList />
-					</SegmentedControlRoot>
+		<div className='flex flex-col gap-4'>
+			<StatusLine dash={dash} now={now} pollDown={pollDown} />
+			{dashes.length > 1 && (
+				<div className={TILE}>
+					<AccountSwitcher dashes={dashes} selected={accountKey(dash)} onSelect={setSelected} now={now} />
 				</div>
-			}
-		>
-			<div className='flex flex-col gap-8'>
-				{dashes.length > 1 && (
-					<AccountSwitcher dashes={dashes} selected={accountKey(dash)} onSelect={onSelect} now={now} />
-				)}
-				<div className='grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-x-8 gap-y-6'>
-					{dash.hasFiveHour && (
-						<Meter
-							label={t('fiveHourSession')}
-							pct={dash.fiveHourPct}
-							limit={dash.limit}
-							projected={dash.sessionProjection?.pct}
-							mark={
-								view === 'bar' && projection ? sessionMark(projection, nextLabel, fullLabel) : undefined
-							}
-							chart={chart(dash.fiveHourResetsAt, FIVE_H_MS, dash.fiveHourPoints, dash.fiveHourPct, true)}
-							resets={
-								<ResetCountdown resetsAt={dash.fiveHourResetsAt} projection={dash.sessionProjection} />
-							}
-							segments={dash.groups.map(g => ({
-								color: g.color,
-								id: groupKey(g.groupId),
-								label: g.name,
-								value: g.sessionAccountPct,
-							}))}
-						/>
-					)}
+			)}
+			<div className='grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-4'>
+				{dash.hasFiveHour && (
 					<Meter
-						label={tUsage('weekly')}
-						pct={dash.sevenDayPct}
+						label={t('fiveHourSession')}
+						pct={dash.fiveHourPct}
 						limit={dash.limit}
-						chart={chart(dash.sevenDayResetsAt, SEVEN_D_MS, dash.sevenDayPoints, dash.sevenDayPct, false)}
-						resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} />}
+						projected={dash.sessionProjection?.pct}
+						mark={projection ? sessionMark(projection, nextLabel, fullLabel) : undefined}
+						resets={<ResetCountdown resetsAt={dash.fiveHourResetsAt} projection={dash.sessionProjection} />}
 						segments={dash.groups.map(g => ({
 							color: g.color,
 							id: groupKey(g.groupId),
 							label: g.name,
-							value: g.weeklyAccountPct,
+							value: g.sessionAccountPct,
 						}))}
 					/>
-					{dash.modelLimits.map(limit => (
-						<Meter
-							key={limit.model}
-							label={limit.label}
-							pct={limit.pct}
-							limit={limit.limit}
-							resets={<ResetCountdown resetsAt={limit.resetsAt} />}
-							segments={limit.groups.map(g => ({
-								color: g.color,
-								id: groupKey(g.groupId),
-								label: g.name,
-								value: g.accountPct,
-							}))}
-						/>
-					))}
-					<Spend dash={dash} />
-				</div>
-				<OutsideCallout dash={dash} now={now} />
-				<GroupList dash={dash} dashes={dashes} now={now} />
+				)}
+				<Meter
+					label={tUsage('weekly')}
+					pct={dash.sevenDayPct}
+					limit={dash.limit}
+					resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} />}
+					segments={dash.groups.map(g => ({
+						color: g.color,
+						id: groupKey(g.groupId),
+						label: g.name,
+						value: g.weeklyAccountPct,
+					}))}
+				/>
+				{dash.modelLimits.map(limit => (
+					<Meter
+						key={limit.model}
+						label={limit.label}
+						pct={limit.pct}
+						limit={limit.limit}
+						resets={<ResetCountdown resetsAt={limit.resetsAt} />}
+						segments={limit.groups.map(g => ({
+							color: g.color,
+							id: groupKey(g.groupId),
+							label: g.name,
+							value: g.accountPct,
+						}))}
+					/>
+				))}
+				<Spend dash={dash} />
 			</div>
-		</Section>
+			<div className='grid gap-4 xl:grid-cols-3'>
+				{/* A pool of several accounts has no single window to draw. */}
+				{dash.limit <= 100 && (
+					<WindowCard dash={dash} now={now} nextLabel={nextLabel} className='xl:col-span-2' />
+				)}
+				<DeviceList dash={dash} now={now} />
+			</div>
+			<OutsideCallout dash={dash} now={now} />
+			<GroupList dash={dash} dashes={dashes} now={now} />
+		</div>
+	)
+}
+
+/** One limit window drawn whole: the session with its forecast, or the week. */
+function WindowCard({
+	dash,
+	now,
+	nextLabel,
+	className,
+}: {
+	dash: DashboardDTO
+	now: number
+	nextLabel: string | undefined
+	className: string
+}) {
+	const t = useTranslations('dash.overview')
+	const [picked, setPicked] = useState<'session' | 'week'>('session')
+	const session = dash.hasFiveHour && picked === 'session'
+	const resetsAt = session ? dash.fiveHourResetsAt : dash.sevenDayResetsAt
+	const end = resetsAt ? Date.parse(resetsAt) : 0
+	return (
+		<section className={cn(TILE, 'flex flex-col gap-3', className)}>
+			<div className='flex flex-wrap items-center justify-between gap-2'>
+				<h2 className='text-sm font-medium'>{session ? t('fiveHourSession') : t('weekChart')}</h2>
+				{dash.hasFiveHour && (
+					<SegmentedControlRoot
+						label={t('chartWindow')}
+						value={picked}
+						onValueChange={next => setPicked(next as 'session' | 'week')}
+						options={[
+							{ label: t('fiveHour'), value: 'session' },
+							{ label: t('weekChart'), value: 'week' },
+						]}
+					>
+						<SegmentedControlList />
+					</SegmentedControlRoot>
+				)}
+			</div>
+			{/* Drawn only once the client owns the tree: where "now" sits on the axis is the viewer's clock. */}
+			{now > 0 && end > 0 ? (
+				<WindowChart
+					points={session ? dash.fiveHourPoints : dash.sevenDayPoints}
+					pct={session ? dash.fiveHourPct : dash.sevenDayPct}
+					start={end - (session ? FIVE_H_MS : SEVEN_D_MS)}
+					end={end}
+					now={now}
+					projection={session ? dash.sessionProjection : null}
+					nextLabel={session ? nextLabel : undefined}
+				/>
+			) : (
+				<p className='text-sm text-secondary'>{t('noWindow')}</p>
+			)}
+		</section>
+	)
+}
+
+/** The account's machines, the one that metered last on top, so the panel says who is spending now. */
+function DeviceList({ dash, now }: { dash: DashboardDTO; now: number }) {
+	const t = useTranslations('dash.overview')
+	const headingId = useId()
+	const devices = dash.groups
+		.flatMap(g => g.devices.map(d => ({ ...d, group: g })))
+		.toSorted((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''))
+	const inUse = (lastUsedAt: string | null) =>
+		now > 0 && lastUsedAt !== null && now - Date.parse(lastUsedAt) < IN_USE_MS
+	const active = devices.filter(d => inUse(d.lastUsedAt)).length
+	return (
+		<section aria-labelledby={headingId} className={cn(TILE, 'flex flex-col gap-3')}>
+			<div className='flex items-baseline justify-between gap-2'>
+				<h2 id={headingId} className='text-sm font-medium'>
+					{t('devices')}
+				</h2>
+				<span className='text-xs text-secondary'>{t('inUseCount', { active, count: devices.length })}</span>
+			</div>
+			<ul className='flex flex-col text-sm'>
+				{devices.slice(0, DEVICE_ROWS).map(d => (
+					<li
+						key={d.id}
+						className='flex items-center gap-2 border-t border-(--border-subtle) py-2 first:border-0'
+					>
+						<span
+							title={inUse(d.lastUsedAt) ? t('inUseNow') : undefined}
+							className={cn(
+								'size-2 shrink-0 rounded-full',
+								inUse(d.lastUsedAt) ? 'bg-success' : 'bg-(--surface-muted)',
+							)}
+						/>
+						<span className='min-w-0 flex-1 truncate'>{d.name}</span>
+						<span className='flex min-w-0 items-center gap-1.5 text-xs text-secondary'>
+							<GroupDot color={d.group.color} />
+							<span className='max-w-28 truncate'>{d.group.name}</span>
+						</span>
+						<span className='shrink-0 text-right text-xs whitespace-nowrap text-secondary'>
+							<RelativeTime date={d.lastUsedAt === null ? null : new Date(d.lastUsedAt)} />
+						</span>
+					</li>
+				))}
+			</ul>
+			<Link
+				to='/fleet'
+				className='text-xs text-secondary underline-offset-2 hover:text-foreground hover:underline'
+			>
+				{devices.length > DEVICE_ROWS
+					? t('devicesMore', { count: devices.length - DEVICE_ROWS })
+					: t('devicesAll')}
+			</Link>
+		</section>
 	)
 }
 /** What the meters' grey share was and where to look for it: Anthropic's own
@@ -637,7 +684,6 @@ export function Meter({
 	pct,
 	projected,
 	mark,
-	chart,
 	resets,
 	segments,
 	limit = 100,
@@ -646,7 +692,6 @@ export function Meter({
 	pct: number
 	projected?: number
 	mark?: ComponentProps<typeof UsageMeter>['mark']
-	chart?: ReactNode
 	resets: ReactNode
 	segments: UsageMeterSegment[]
 	/** In percent: a pool of two accounts holds 200. */
@@ -663,14 +708,13 @@ export function Meter({
 			? [...segments, { color: 'var(--text-muted)', id: 'outside', label: t('outside'), value: outside }]
 			: segments
 	return (
-		<div className='flex min-w-0 flex-col gap-3'>
+		<div className={cn(TILE, 'flex flex-col gap-3')}>
 			<UsageMeter
 				label={label}
 				segments={bars}
 				limit={limit}
 				projected={projected}
 				mark={mark}
-				chart={chart}
 				unit='%'
 				locale={locale}
 				legend={false}
@@ -706,6 +750,9 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 	}
 	const t = useTranslations('dash.overview')
 	const headingId = useId()
+	const [query, setQuery] = useState('')
+	const needle = query.trim().toLowerCase()
+	const shown = needle ? dash.groups.filter(g => g.name.toLowerCase().includes(needle)) : dash.groups
 	const windows = [
 		...(dash.hasFiveHour
 			? [
@@ -735,13 +782,28 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 		})),
 	]
 	return (
-		<section aria-labelledby={headingId} className='flex flex-col gap-3'>
-			<h3 id={headingId} className='text-sm font-medium'>
-				<abbr title={t('sliceHint')} className='no-underline'>
-					{t('groups')}
-				</abbr>
-			</h3>
-			<div className='overflow-x-auto'>
+		<section aria-labelledby={headingId} className={cn(TILE, 'flex flex-col gap-3')}>
+			<div className='flex flex-wrap items-center justify-between gap-2'>
+				<h2 id={headingId} className='text-sm font-medium'>
+					<abbr title={t('sliceHint')} className='no-underline'>
+						{t('groups')}
+					</abbr>{' '}
+					<span className='font-normal text-secondary tabular-nums'>{dash.groups.length}</span>
+				</h2>
+				{/* A handful of rows reads at a glance; the field earns its room once the table scrolls. */}
+				{dash.groups.length > GROUP_SEARCH_FROM && (
+					<div className='w-56 [&_label]:sr-only'>
+						<SearchField
+							label={t('searchGroups')}
+							placeholder={t('searchGroups')}
+							value={query}
+							onValueChange={setQuery}
+						/>
+					</div>
+				)}
+			</div>
+			{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
+			<div className='relative overflow-x-auto'>
 				<table className='w-full min-w-[36rem] text-sm tabular-nums'>
 					<thead>
 						<tr className='border-b border-border text-left text-xs text-secondary'>
@@ -758,7 +820,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 						</tr>
 					</thead>
 					<tbody>
-						{dash.groups.map(g => {
+						{shown.map(g => {
 							const moved = movedAway(g)
 							return (
 								<tr
@@ -1061,7 +1123,7 @@ export function SliceBar({ label, pct, color }: { label: string; pct: number; co
 function Spend({ dash }: { dash: DashboardDTO }) {
 	const t = useTranslations('dash.overview')
 	return (
-		<div className='flex min-w-0 flex-col gap-4'>
+		<div className={cn(TILE, 'flex flex-col gap-4')}>
 			<p className='flex min-h-7 items-center text-base font-medium'>{t('spendWeek')}</p>
 			<AnimatedCounter value={dash.spend.week.costUsd} prefix='$' decimals={2} locale='en-US' animateOnView />
 			<p className='text-xs text-secondary'>

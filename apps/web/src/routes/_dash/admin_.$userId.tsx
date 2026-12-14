@@ -2,6 +2,8 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
 import { AutoRefresh } from '@/components/AutoRefresh'
 import { Cockpit } from '@/components/dashboard/Cockpit'
+import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
+import { PastWindows } from '@/components/dashboard/WindowHistory'
 import { api, unwrap } from '@/lib/api'
 
 /** `?compare=<userId>` puts a second user's dashboard beside the first. */
@@ -43,14 +45,17 @@ function AdminUserPage() {
 						{/* poll off: /api/dashboard answers for the viewer, not this user. */}
 						<Cockpit
 							accounts={accounts.map(a => a.dash)}
-							analysis={{
-								history,
-								windows: accounts.map(a => ({ accountId: a.dash.accountId, windows: a.windows })),
-							}}
 							setup={null}
 							poll={false}
 							notConnected={<p className='text-sm text-secondary'>{t('noUsage')}</p>}
-						/>
+						>
+							{/* One page here, not three: the history and the windows sit under the live cards. */}
+							{history.rows.length > 0 && <UsageExplorer history={history} />}
+							<PastWindows
+								accounts={accounts.map(a => a.dash)}
+								windows={accounts.map(a => ({ accountId: a.dash.accountId, windows: a.windows }))}
+							/>
+						</Cockpit>
 					</section>
 				))}
 			</div>

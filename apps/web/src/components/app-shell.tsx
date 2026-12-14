@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react'
-import { BreadcrumbList, BreadcrumbRoot } from '@rokartur/ui/breadcrumb'
 import { useToastStack } from '@rokartur/ui/toast-stack'
-import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
 import {
 	UserMenuHeader,
 	UserMenuItemIcon,
@@ -14,7 +12,14 @@ import {
 	UserMenuTrigger,
 	useUserMenu,
 } from '@rokartur/ui/user-menu'
-import { IconDevices, IconLayoutDashboard, IconShieldCheck, IconUser } from '@tabler/icons-react'
+import {
+	IconChartBar,
+	IconDevices,
+	IconHistory,
+	IconLayoutDashboard,
+	IconShieldCheck,
+	IconUser,
+} from '@tabler/icons-react'
 import type { Icon as TablerIcon } from '@tabler/icons-react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useTheme } from 'next-themes'
@@ -27,17 +32,19 @@ import { toastPromise } from '@/lib/toast'
 // (no widening annotation) so a typo fails the `t()` call at compile time.
 const NAV = [
 	{ href: '/dashboard', key: 'dashboard', Icon: IconLayoutDashboard },
+	{ href: '/history', key: 'history', Icon: IconChartBar },
+	{ href: '/windows', key: 'windows', Icon: IconHistory },
 	{ href: '/fleet', key: 'fleet', Icon: IconDevices },
 	{ href: '/account', key: 'account', Icon: IconUser },
 	// Rendered only for ADMIN_EMAILS accounts, but listed here unconditionally so
-	// the breadcrumb can name the page it is on.
+	// the page title can name the page it is on.
 	{ href: '/admin', key: 'admin', Icon: IconShieldCheck },
 ] as const satisfies { href: string; key: string; Icon: TablerIcon }[]
 
-const railLink =
-	'grid size-[32px] place-items-center rounded-[8px] text-(--text-muted) transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-(--surface-muted) hover:text-foreground data-[status=active]:bg-(--surface-muted) data-[status=active]:text-foreground motion-reduce:transition-none'
+const navLink =
+	'flex h-8 shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-sm text-(--text-muted) transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-(--surface-muted) hover:text-foreground data-[status=active]:bg-(--surface-muted) data-[status=active]:text-foreground motion-reduce:transition-none'
 
-/** Arc's app rail laid along the top bar: the mark and breadcrumb on the left, the icon links and account on the right. */
+/** A sidebar from 1024px up; below it the same column lies down as a top bar of icons. */
 export function AppShell({
 	email,
 	isAdmin,
@@ -56,36 +63,34 @@ export function AppShell({
 	const page = t(`nav.${NAV.find(n => pathname.startsWith(n.href))?.key ?? 'dashboard'}`)
 
 	return (
-		<>
-			<header className='sticky top-0 z-20 flex h-13 items-center gap-[12px] border-b bg-background/85 px-4 backdrop-blur md:px-6'>
-				<Link
-					to='/dashboard'
-					aria-label='UsageFleet'
-					className='grid size-[32px] shrink-0 place-items-center rounded-[8px] bg-foreground text-background'
-				>
-					<UsageFleetMark className='size-[16px]' />
+		<div className='min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]'>
+			<aside className='sticky top-0 z-20 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur md:px-4 lg:h-dvh lg:flex-col lg:items-stretch lg:gap-4 lg:border-r lg:border-b-0 lg:bg-background lg:px-3 lg:py-4 lg:backdrop-blur-none'>
+				<Link to='/dashboard' className='font-semibold flex shrink-0 items-center gap-2.5 px-1 text-sm'>
+					<span className='grid size-[28px] place-items-center rounded-[8px] bg-foreground text-background'>
+						<UsageFleetMark className='size-[14px]' />
+					</span>
+					<span className='max-sm:sr-only'>UsageFleet</span>
 				</Link>
-				<h1 className='sr-only'>{page}</h1>
-				<BreadcrumbRoot aria-label={t('nav.breadcrumb')} className='hidden min-w-0 sm:block'>
-					<BreadcrumbList items={[{ label: 'UsageFleet', href: '/dashboard' }, { label: page }]} />
-				</BreadcrumbRoot>
-				<nav aria-label={t('nav.label')} className='ml-auto flex gap-[4px]'>
+				<nav
+					aria-label={t('nav.label')}
+					className='flex min-w-0 flex-1 gap-0.5 overflow-x-auto lg:flex-none lg:flex-col'
+				>
 					{links.map(({ href, key, Icon }) => (
-						<TooltipRoot key={href}>
-							<TooltipTrigger>
-								<Link to={href} aria-label={t(`nav.${key}`)} className={railLink}>
-									<Icon size={16} stroke={1.75} aria-hidden />
-								</Link>
-							</TooltipTrigger>
-							<TooltipContent side='bottom'>{t(`nav.${key}`)}</TooltipContent>
-						</TooltipRoot>
+						<Link key={href} to={href} className={navLink} title={t(`nav.${key}`)}>
+							<Icon size={16} stroke={1.75} aria-hidden className='shrink-0' />
+							<span className='max-lg:sr-only'>{t(`nav.${key}`)}</span>
+						</Link>
 					))}
 				</nav>
-				<span className='h-[24px] w-px bg-(--border)' aria-hidden />
-				<AccountMenu email={email} />
-			</header>
-			<main className='flex flex-col gap-6 p-4 md:p-6'>{children}</main>
-		</>
+				<div className='shrink-0 lg:mt-auto lg:border-t lg:pt-3'>
+					<AccountMenu email={email} />
+				</div>
+			</aside>
+			<main className='flex min-w-0 flex-col gap-4 p-4 md:p-6'>
+				<h1 className='font-semibold text-xl tracking-tight'>{page}</h1>
+				{children}
+			</main>
+		</div>
 	)
 }
 
@@ -123,7 +128,7 @@ function AccountMenu({ email }: { email: string }) {
 			onThemeChange={setTheme}
 			onSignOut={signOutAndLeave}
 		>
-			<UserMenuTrigger />
+			<UserMenuTrigger showName />
 			<UserMenuPanel>
 				<UserMenuHeader />
 				<UserMenuPreferences />
