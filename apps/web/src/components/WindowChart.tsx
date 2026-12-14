@@ -51,7 +51,7 @@ export function WindowChart({
 		)
 
 	return (
-		<div className='grid gap-1' aria-hidden>
+		<div className='grid min-h-40 flex-1 grid-rows-[auto_minmax(4rem,1fr)_auto] gap-1' aria-hidden>
 			<div className='relative h-5 text-xs text-foreground tabular-nums'>
 				{next && nextLabel && (
 					// Sliding the label back by its own share of the way keeps it inside the card at either end.
@@ -63,7 +63,7 @@ export function WindowChart({
 					</span>
 				)}
 			</div>
-			<div className='relative h-16'>
+			<div className='relative'>
 				<svg
 					className='absolute inset-0 size-full overflow-visible'
 					viewBox='0 0 100 100'

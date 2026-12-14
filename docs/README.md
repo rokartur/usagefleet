@@ -82,6 +82,7 @@ already does the thing; a second copy drifts from the first. A row reads
 | A confirm-then-run button for an irreversible action | `components/ConfirmAction.tsx::ConfirmAction` |
 | A toast around a promise | `lib/toast.ts::toastPromise` |
 | Re-run the route's loaders on a timer | `components/AutoRefresh.tsx::AutoRefresh` |
+| The usage history and past windows, loaded after the page | `hooks/use-analysis.ts::useAnalysis` |
 | A number, a panel, a group's bar | `components/usage-ui.tsx::Num`, `components/usage-ui.tsx::Section`, `components/usage-ui.tsx::UsageBar` |
 | A meter with a forecast and marks | `components/usage-meter.tsx` |
 | "42m ago", a countdown to a reset | `components/RelativeTime.tsx::RelativeTime`, `components/ResetCountdown.tsx` |

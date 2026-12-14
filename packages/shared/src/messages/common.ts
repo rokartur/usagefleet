@@ -14,10 +14,11 @@ const en = {
 	nav: {
 		account: 'Account',
 		admin: 'Admin',
-		breadcrumb: 'Breadcrumb',
-		dashboard: 'Dashboard',
+		dashboard: 'Overview',
 		fleet: 'Fleet',
+		history: 'History',
 		label: 'Main',
+		windows: 'Past windows',
 	},
 	notFound: {
 		devices: 'reporting, unaffected',
@@ -59,10 +60,11 @@ const pl: typeof en = {
 	nav: {
 		account: 'Konto',
 		admin: 'Administracja',
-		breadcrumb: 'Ścieżka',
-		dashboard: 'Pulpit',
+		dashboard: 'Przegląd',
 		fleet: 'Flota',
+		history: 'Historia',
 		label: 'Główna',
+		windows: 'Minione okna',
 	},
 	notFound: {
 		devices: 'raportują, bez zmian',

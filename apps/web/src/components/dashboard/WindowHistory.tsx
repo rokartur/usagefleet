@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { EmptyStateBody, EmptyStateDescription, EmptyStateRoot, EmptyStateTitle } from '@rokartur/ui/empty-state'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
-import type { PastWindow, WindowHistoryDTO } from '@usagefleet/server'
+import type { DashboardAnalysis, DashboardDTO, PastWindow, WindowHistoryDTO } from '@usagefleet/server'
 import { formatPct, formatTokens } from '@usagefleet/shared/format'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
@@ -70,6 +70,32 @@ function groupsOf(windows: PastWindow[]) {
 		}
 	}
 	return [...groups.values()].toSorted((a, b) => b.tokens - a.tokens)
+}
+
+/** Every account's past windows, each named once the fleet reports on more than one. */
+export function PastWindows({
+	accounts,
+	windows,
+}: {
+	accounts: DashboardDTO[]
+	windows: DashboardAnalysis['windows']
+}) {
+	const t = useTranslations('dash.overview')
+	const shown = accounts.flatMap(a => {
+		const history = windows.find(w => w.accountId === a.accountId)?.windows
+		return history ? [{ account: a, history }] : []
+	})
+	if (shown.length === 0) {
+		return <p className='text-sm text-secondary'>{t('historyEmptyTitle')}</p>
+	}
+	return shown.map(({ account, history }) => (
+		<WindowHistory
+			key={account.accountId ?? 'unidentified'}
+			history={history}
+			hasFiveHour={account.hasFiveHour}
+			account={shown.length > 1 ? (account.accountLabel ?? t('unidentifiedAccount')) : undefined}
+		/>
+	))
 }
 
 /**

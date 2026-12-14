@@ -5,9 +5,18 @@ import { useEffect } from 'react'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { AppShell } from '@/components/app-shell'
 import { Cockpit } from '@/components/dashboard/Cockpit'
+import { RecentUsage } from '@/components/dashboard/RecentUsage'
+import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
+import { PastWindows } from '@/components/dashboard/WindowHistory'
 import { dashboard, history, windows } from '@/lib/shots-fixture'
 
+/** `?page=history` and `?page=windows` capture the other two dashboard pages. */
+function validateSearch(search: Record<string, unknown>): { page?: 'history' | 'windows' } {
+	return { page: search.page === 'history' || search.page === 'windows' ? search.page : undefined }
+}
+
 export const Route = createFileRoute('/shots')({
+	validateSearch,
 	// A deployment must not serve a page of made-up numbers under its own domain.
 	beforeLoad: () => {
 		if (!import.meta.env.DEV) {
@@ -33,14 +42,25 @@ function ShotsPage() {
 		}
 	}, [])
 
+	const { page } = Route.useSearch()
 	// Same shell as _dash.tsx, or the screenshots stop matching the app.
 	return (
 		<AppShell email='you@example.com' isAdmin={false} viewer={false}>
-			<Cockpit
-				accounts={[dashboard]}
-				analysis={{ history, windows: [{ accountId: dashboard.accountId, windows }] }}
-				setup={null}
-			/>
+			<ShotsPageBody page={page} />
 		</AppShell>
+	)
+}
+
+function ShotsPageBody({ page }: { page: 'history' | 'windows' | undefined }) {
+	if (page === 'history') {
+		return <UsageExplorer history={history} />
+	}
+	if (page === 'windows') {
+		return <PastWindows accounts={[dashboard]} windows={[{ accountId: dashboard.accountId, windows }]} />
+	}
+	return (
+		<Cockpit accounts={[dashboard]} setup={null}>
+			<RecentUsage history={history} />
+		</Cockpit>
 	)
 }

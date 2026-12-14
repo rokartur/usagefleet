@@ -6,7 +6,6 @@
 @import '@rokartur/ui/sources/animated-counter.css';
 @import '@rokartur/ui/sources/badge.css';
 @import '@rokartur/ui/sources/bar-chart.css';
-@import '@rokartur/ui/sources/breadcrumb.css';
 @import '@rokartur/ui/sources/button.css';
 @import '@rokartur/ui/sources/card.css';
 @import '@rokartur/ui/sources/checkbox.css';
@@ -19,6 +18,7 @@
 @import '@rokartur/ui/sources/multi-select.css';
 @import '@rokartur/ui/sources/number-field.css';
 @import '@rokartur/ui/sources/password-field.css';
+@import '@rokartur/ui/sources/search-field.css';
 @import '@rokartur/ui/sources/progress.css';
 @import '@rokartur/ui/sources/segmented-control.css';
 @import '@rokartur/ui/sources/select.css';
