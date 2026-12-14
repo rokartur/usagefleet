@@ -1,6 +1,5 @@
-// Invented dashboard data for the README screenshots (/shots) and the product
-// videos (apps/videos): the real components on numbers that are nobody's, so a
-// capture can never show someone's actual usage.
+// Invented dashboard data for the README screenshots (/shots): the real components
+// on numbers that are nobody's, so a capture can never show someone's actual usage.
 import type {
 	DashboardDTO,
 	HistoryDTO,

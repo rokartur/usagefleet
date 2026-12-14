@@ -40,9 +40,8 @@ const houseOverrides = defineConfig({
 export default defineConfig({
 	extends: [core, react, tanstack, vitest, houseOverrides],
 	// drizzle/ holds drizzle-kit generated migrations and is committed, so it is
-	// not covered by the preset's build-artifact ignores. The .js scripts in
-	// apps/videos run inside the playwriter sandbox, which only offers CommonJS `require`.
-	ignorePatterns: [...(core.ignorePatterns ?? []), '**/drizzle', 'apps/videos/scripts/*.js'],
+	// not covered by the preset's build-artifact ignores.
+	ignorePatterns: [...(core.ignorePatterns ?? []), '**/drizzle'],
 	// Ultracite opts out rather than in, so a handful of its rules only exist to
 	// rewrite style this codebase already settled on. Everything still enabled is
 	// a bug check or something worth converging on.

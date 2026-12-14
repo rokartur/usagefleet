@@ -1,4 +1,0 @@
-/* The web app's stylesheet scans only web/src (source(none)), so this app's own tree
-   has to be declared as a class source. */
-@import '../../../web/src/styles/globals.css';
-@source '../';
