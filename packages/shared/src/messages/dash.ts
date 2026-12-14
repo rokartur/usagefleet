@@ -68,9 +68,14 @@ const en = {
 	devices: {
 		active: '{count} active',
 		addDevice: 'Add device',
+		alerts: 'Alerts',
 		atCap: ' · limit reached, revoke one to add another',
 		blocking: 'blocking',
 		blockingLabel: 'Blocking for {name}',
+		blockingMany: 'Blocking',
+		blockingOff: 'Exempt from blocking',
+		blockingOn: 'Can be blocked',
+		clearSelection: 'Clear selection',
 		cancel: 'Cancel',
 		canBeBlocked: '{name} can be blocked',
 		// {name} is the shell the tab is showing, e.g. "macOS / Linux".
@@ -92,19 +97,16 @@ const en = {
 		group: 'Group',
 		groupDescription: 'The group whose limit share this device counts against.',
 		groupFallback: 'Default (created automatically)',
-		groupLabel: 'Group for {name}',
 		// Whole sentence per state: the verb and the count decline together.
 		hideRevoked: 'Hide {count, plural, one {# revoked} other {# revoked}}',
 		showRevoked: 'Show {count, plural, one {# revoked} other {# revoked}}',
 		hide: 'Hide',
-		moveFailed: "Couldn't move {name}. Please try again.",
-		moved: '{name} moved',
-		moving: 'Moving {name}…',
+		moveTo: 'Move to group',
 		name: 'Device name',
 		never: 'never',
 		nameDescription: 'Just a label, so you recognise the machine in these lists.',
 		namePlaceholder: 'e.g. work-macbook',
-		noneInGroup: 'No devices in this group. Move one here with the group picker on any row.',
+		noneInGroup: 'No devices in this group. Select devices in another group and move them here.',
 		notBlocked: '{name} exempt from blocking',
 		// Desktop alert presets, keyed by NOTIFY_MODES[]; the numbers are the % of a window that fire an alert.
 		notify: {
@@ -126,6 +128,13 @@ const en = {
 		revoked: 'revoked',
 		revokedCount: '{count, plural, one {# revoked} other {# revoked}}',
 		revokedDevice: '{name} revoked',
+		revokedMany: '{count, plural, one {# device} other {# devices}} revoked',
+		revokeManyDescription:
+			'Their tokens stop working immediately and the collectors on those machines can no longer report usage. Past usage is kept.',
+		revokeManyTitle: 'Revoke {count, plural, one {# device} other {# devices}}?',
+		select: 'Select {name}',
+		selectGroup: 'Select every device in {name}',
+		selected: '{count, plural, one {# device} other {# devices}} selected',
 		show: 'Show',
 		// The count renders next to this, so the sentence only inflects around it.
 		slots: '{count, plural, one {active device} other {active devices}}',
@@ -142,6 +151,8 @@ const en = {
 		ungrouped: 'Ungrouped',
 		updateFailed: "Couldn't update {name}. Please try again.",
 		updating: 'Updating {name}…',
+		updatedMany: '{count, plural, one {# device} other {# devices}} updated',
+		updatingMany: 'Updating {count, plural, one {# device} other {# devices}}…',
 		viewerSummary:
 			'{count, plural, one {# device} other {# devices}} · {recent} reported in the last hour · view only',
 	},
@@ -528,9 +539,14 @@ const pl: typeof en = {
 	devices: {
 		active: '{count} aktywnych',
 		addDevice: 'Dodaj urządzenie',
+		alerts: 'Alerty',
 		atCap: ' · limit osiągnięty, odwołaj jedno, żeby dodać kolejne',
 		blocking: 'blokowanie',
 		blockingLabel: 'Blokowanie dla {name}',
+		blockingMany: 'Blokowanie',
+		blockingOff: 'Zwolnione z blokowania',
+		blockingOn: 'Może być blokowane',
+		clearSelection: 'Wyczyść zaznaczenie',
 		cancel: 'Anuluj',
 		canBeBlocked: '{name} może być blokowane',
 		// {name} is the shell the tab is showing, e.g. "macOS / Linux".
@@ -552,21 +568,18 @@ const pl: typeof en = {
 		group: 'Grupa',
 		groupDescription: 'Grupa, na której udział w limicie liczy się to urządzenie.',
 		groupFallback: 'Domyślna (tworzona automatycznie)',
-		groupLabel: 'Grupa dla {name}',
 		// Whole sentence per state: the verb and the count decline together.
 		hideRevoked:
 			'Ukryj {count, plural, one {# odwołane} few {# odwołane} many {# odwołanych} other {# odwołanych}}',
 		showRevoked:
 			'Pokaż {count, plural, one {# odwołane} few {# odwołane} many {# odwołanych} other {# odwołanych}}',
 		hide: 'Ukryj',
-		moveFailed: 'Nie udało się przenieść {name}. Spróbuj ponownie.',
-		moved: 'Przeniesiono {name}',
-		moving: 'Przenoszenie {name}…',
+		moveTo: 'Przenieś do grupy',
 		name: 'Nazwa urządzenia',
 		never: 'nigdy',
 		nameDescription: 'To tylko etykieta, żebyś rozpoznał maszynę na tych listach.',
 		namePlaceholder: 'np. work-macbook',
-		noneInGroup: 'Brak urządzeń w tej grupie. Przenieś tu jedno wybierakiem grupy w dowolnym wierszu.',
+		noneInGroup: 'Brak urządzeń w tej grupie. Zaznacz urządzenia w innej grupie i przenieś je tutaj.',
 		notBlocked: '{name} zwolnione z blokowania',
 		// Presety alertów na pulpicie, wg NOTIFY_MODES[]; liczby to % okna, przy których pojawia się alert.
 		notify: {
@@ -588,6 +601,16 @@ const pl: typeof en = {
 		revoked: 'odwołane',
 		revokedCount: '{count, plural, one {# odwołane} few {# odwołane} many {# odwołanych} other {# odwołanych}}',
 		revokedDevice: 'Odwołano {name}',
+		revokedMany:
+			'Odwołano {count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}}',
+		revokeManyDescription:
+			'Ich tokeny natychmiast przestają działać, a kolektory na tych maszynach nie mogą już raportować zużycia. Dotychczasowe zużycie zostaje zachowane.',
+		revokeManyTitle:
+			'Odwołać {count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}}?',
+		select: 'Zaznacz {name}',
+		selectGroup: 'Zaznacz wszystkie urządzenia w {name}',
+		selected:
+			'Zaznaczono {count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}}',
 		show: 'Pokaż',
 		// The count renders next to this, so the sentence only inflects around it.
 		slots: '{count, plural, one {aktywne urządzenie} few {aktywne urządzenia} many {aktywnych urządzeń} other {aktywnych urządzeń}}',
@@ -604,6 +627,10 @@ const pl: typeof en = {
 		ungrouped: 'Bez grupy',
 		updateFailed: 'Nie udało się zaktualizować {name}. Spróbuj ponownie.',
 		updating: 'Aktualizowanie {name}…',
+		updatedMany:
+			'Zaktualizowano {count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}}',
+		updatingMany:
+			'Aktualizowanie {count, plural, one {# urządzenia} few {# urządzeń} many {# urządzeń} other {# urządzeń}}…',
 		viewerSummary:
 			'{count, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzeń}} · {recent} raportowało w ostatniej godzinie · tylko podgląd',
 	},

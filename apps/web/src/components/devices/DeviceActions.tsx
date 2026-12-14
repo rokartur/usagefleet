@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DropdownMenuPanel, DropdownMenuRoot, DropdownMenuTrigger } from '@rokartur/ui/dropdown-menu'
 import {
 	SelectControl,
 	SelectDescription,
@@ -7,66 +8,115 @@ import {
 	SelectRoot,
 	SelectTrigger,
 } from '@rokartur/ui/select'
+import { SelectionToolbarClear, SelectionToolbarCount, SelectionToolbarRoot } from '@rokartur/ui/selection-toolbar'
 import { Switch } from '@rokartur/ui/switch'
+import { useToastStack } from '@rokartur/ui/toast-stack'
 import { IconBan } from '@tabler/icons-react'
+import { useRouter } from '@tanstack/react-router'
 import { NOTIFY_MODES } from '@usagefleet/shared/notify-modes'
 import type { NotifyMode } from '@usagefleet/shared/notify-modes'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
+import type { FormAction } from '@/components/ActionForm'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { assignDeviceGroup, revokeDevice, setDeviceBlocking, setDeviceNotifyMode } from '@/lib/actions'
+import { toastPromise } from '@/lib/toast'
 
-/** Moves a device between groups on change — no separate Save button. */
-export function DeviceGroupSelect({
-	deviceId,
-	deviceName,
-	groupId,
+/** Bulk edits on the checked rows: each pick posts the one-device action once per device. */
+export function DeviceBulkBar({
+	ids,
 	groups,
+	enforced,
+	onClear,
 }: {
-	deviceId: string
-	deviceName: string
-	groupId: string | null
+	ids: string[]
 	groups: { id: string; name: string }[]
+	enforced: boolean
+	onClear: () => void
 }) {
 	const t = useTranslations('dash.devices')
-	const form = useRef<HTMLFormElement>(null)
-	const [selected, setSelected] = useState(groupId ?? '')
+	const tActions = useTranslations('dash.actions')
+	const router = useRouter()
+	const toast = useToastStack()
+	const count = ids.length
 
-	// Submit once the pick has landed in the select's hidden input: during
-	// onValueChange the form still holds the previous group.
-	useEffect(() => {
-		if (selected !== (groupId ?? '')) {
-			form.current?.requestSubmit()
+	async function applyToEach(action: FormAction, fields: Record<string, string>) {
+		const posts = ids.map(deviceId => {
+			const data = new FormData()
+			data.set('deviceId', deviceId)
+			for (const [key, value] of Object.entries(fields)) {
+				data.set(key, value)
+			}
+			return action({ data })
+		})
+		try {
+			await toastPromise(
+				toast,
+				Promise.all(posts).then(() => router.invalidate()),
+				{
+					error: { description: tActions('retry'), title: tActions('failedTitle') },
+					loading: { title: t('updatingMany', { count }) },
+					success: { title: t('updatedMany', { count }) },
+				},
+			)
+			onClear()
+		} catch {
+			// The toast reports the error; the selection stays for a retry.
 		}
-	}, [selected, groupId])
+	}
 
 	return (
-		<ActionForm
-			ref={form}
-			action={assignDeviceGroup}
-			loadingMessage={t('moving', { name: deviceName })}
-			successMessage={t('moved', { name: deviceName })}
-			errorMessage={t('moveFailed', { name: deviceName })}
-		>
-			<input type='hidden' name='deviceId' value={deviceId} />
-			{/* The row already names the device; the label stays for screen readers. */}
-			<div className='[&_label]:sr-only'>
-				<SelectRoot
-					label={t('groupLabel', { name: deviceName })}
-					placeholder={t('ungrouped')}
-					value={selected}
-					onValueChange={setSelected}
-					options={groups.map(g => ({ label: g.name, value: g.id }))}
+		<div className='pointer-events-none sticky bottom-4 z-10 flex justify-center'>
+			<SelectionToolbarRoot count={count} onClear={onClear} className='pointer-events-auto'>
+				<SelectionToolbarCount>{t('selected', { count })}</SelectionToolbarCount>
+				<DropdownMenuRoot>
+					<DropdownMenuTrigger label={t('moveTo')} />
+					<DropdownMenuPanel
+						items={groups.map(g => ({
+							label: g.name,
+							onSelect: () => applyToEach(assignDeviceGroup, { groupId: g.id }),
+						}))}
+					/>
+				</DropdownMenuRoot>
+				<DropdownMenuRoot>
+					<DropdownMenuTrigger label={t('alerts')} />
+					<DropdownMenuPanel
+						items={NOTIFY_MODES.map(mode => ({
+							label: t(`notify.${mode}`),
+							onSelect: () => applyToEach(setDeviceNotifyMode, { notifyMode: mode }),
+						}))}
+					/>
+				</DropdownMenuRoot>
+				{/* Enforced blocking ignores the device switch outside watch-only groups; those rows keep their own. */}
+				{!enforced && (
+					<DropdownMenuRoot>
+						<DropdownMenuTrigger label={t('blockingMany')} />
+						<DropdownMenuPanel
+							items={[
+								// The server reads an absent `enabled` as off.
+								{
+									label: t('blockingOn'),
+									onSelect: () => applyToEach(setDeviceBlocking, { enabled: 'on' }),
+								},
+								{ label: t('blockingOff'), onSelect: () => applyToEach(setDeviceBlocking, {}) },
+							]}
+						/>
+					</DropdownMenuRoot>
+				)}
+				<ConfirmAction
+					action={revokeDevice}
+					id={ids}
+					title={t('revokeManyTitle', { count })}
+					description={t('revokeManyDescription')}
+					confirmLabel={t('revoke')}
+					successMessage={t('revokedMany', { count })}
 				>
-					<SelectLabel />
-					<SelectControl name='groupId'>
-						<SelectTrigger />
-						<SelectPopup />
-					</SelectControl>
-					<SelectDescription />
-				</SelectRoot>
-			</div>
-		</ActionForm>
+					<IconBan />
+					{t('revoke')}
+				</ConfirmAction>
+				<SelectionToolbarClear aria-label={t('clearSelection')} />
+			</SelectionToolbarRoot>
+		</div>
 	)
 }
 
@@ -86,8 +136,14 @@ export function DeviceBlockingToggle({
 	const t = useTranslations('dash.devices')
 	const form = useRef<HTMLFormElement>(null)
 	const [checked, setChecked] = useState(enabled)
+	// A bulk edit or a refresh moved the value: adopt it, or the effect below posts the old one back.
+	const [loaded, setLoaded] = useState(enabled)
+	if (enabled !== loaded) {
+		setLoaded(enabled)
+		setChecked(enabled)
+	}
 
-	// Submit after the state lands in the hidden input, same as the group select.
+	// Submit after the state lands in the hidden input.
 	useEffect(() => {
 		if (checked !== enabled) {
 			form.current?.requestSubmit()
@@ -132,6 +188,12 @@ export function DeviceNotifySelect({
 	const t = useTranslations('dash.devices')
 	const form = useRef<HTMLFormElement>(null)
 	const [selected, setSelected] = useState(mode)
+	// Same as the blocking toggle: adopt a value changed elsewhere.
+	const [loaded, setLoaded] = useState(mode)
+	if (mode !== loaded) {
+		setLoaded(mode)
+		setSelected(mode)
+	}
 
 	// Submit once the pick has landed in the select's hidden input.
 	useEffect(() => {

@@ -19,9 +19,9 @@ export function ConfirmAction({
 	successMessage,
 	children,
 }: {
-	/** Action taking a FormData with a single `id` field. */
+	/** Action taking a FormData with a single `id` field; an array of ids posts it once per id. */
 	action: FormAction
-	id: string
+	id: string | string[]
 	title: string
 	description: string
 	confirmLabel: string
@@ -46,12 +46,15 @@ export function ConfirmAction({
 						loading={pending}
 						onClick={() =>
 							startTransition(async () => {
-								const fd = new FormData()
-								fd.set('id', id)
+								const posts = [id].flat().map(one => {
+									const fd = new FormData()
+									fd.set('id', one)
+									return action({ data: fd })
+								})
 								try {
 									await toastPromise(
 										toast,
-										action({ data: fd }).then(() => router.invalidate()),
+										Promise.all(posts).then(() => router.invalidate()),
 										{
 											error: { description: t('retry'), title: t('failedTitle') },
 											loading: { title: t('working') },
