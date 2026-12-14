@@ -54,8 +54,7 @@ line is the rule; the reason and the detail are in the document its heading name
    one (`deviceLimit()`).
 10. Pool tokens never leave the server. `claude_account.oauth_sealed` is read only in
     `lib/pool-oauth.ts`, and a loader maps `poolAccounts()` rows to plain fields before
-    it returns them. Every pool path checks `providerAllowed()`: the hosted origin holds
-    no ChatGPT or Grok token.
+    it returns them.
 11. One server instance. Rate limits, the promise cache, the reset push sweep and the
     pool's pins and token refreshes live in the process. Add a shared store before a
     second replica.

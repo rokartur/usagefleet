@@ -184,7 +184,7 @@ _Avoid_: tokens (bare, for a sum)
 ### Pool
 
 **Pool**:
-The **Anthropic accounts**, and on a self-hosted server the ChatGPT and Grok accounts,
+The **Anthropic accounts**, ChatGPT accounts and Grok accounts
 that a **User** connected so the server can answer model requests with them.
 _Avoid_: proxy, gateway, router
 

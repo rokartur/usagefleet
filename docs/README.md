@@ -53,7 +53,6 @@ already does the thing; a second copy drifts from the first. A row reads
 | A user's device cap | `lib/device-limit.ts::deviceLimit` |
 | Collapse concurrent identical loads | `lib/promise-cache.ts::createPromiseCache` |
 | Is this address an admin, is sign-up open | `lib/flags.ts::isAdminEmail`, `lib/flags.ts::signupEnabled` |
-| May this origin pool that provider | `lib/pool.ts::providerAllowed` |
 | A fresh access token of a pooled account | `lib/pool-oauth.ts::poolAccessToken` |
 
 ### Shared, under `packages/shared/src/`
