@@ -2,7 +2,8 @@
 
 Everything numeric on the dashboard comes from `packages/shared/src/usage/` (pure,
 vitest-covered) plus the split in `apps/server/src/lib/data.ts`. Read this before changing a
-number; the failure mode is silent and plausible-looking.
+number; the failure mode is silent and plausible-looking. Below, `usage/fold.ts` is
+under `packages/shared/src/` and `lib/data.ts` under `apps/server/src/`.
 
 ## Fold before you sum
 
@@ -96,7 +97,8 @@ migration 0038 the split read the device's current group, so a move rewrote the
 open week: under enforced blocking a group over its slice could move its
 heaviest machine away and hand the whole week to another group. 0038 stamped only
 the last 8 days: older rows still follow their device, but only the history
-explorer and never-frozen past windows read them, not a live split.
+explorer and never-frozen past windows read them, not a live split. A read takes
+`lib/data.ts::GROUP_ID`, never `devices.group_id` alone.
 
 `splitByShare()` (`lib/data.ts`) apportions one official percentage across
 groups by **delta attribution**: every limits post that moved a window's pct
@@ -128,7 +130,7 @@ in the morning. Details that matter:
   unattributed while the old peak's rises, scaled down, still split the headline.
 - Event timestamps come off the device's clock, change points off ours. Ingest
   measures the difference from the `sentAt` the collector stamps at upload and
-  shifts the batch onto server time (`lib/usage/clock.ts`), so a drifting
+  shifts the batch onto server time (`usage/clock.ts`), so a drifting
   machine's rows land in the interval that actually caused the rise instead of
   handing it to a neighbour. A single reading is drift *plus* transport, and the
   collector stamps `sentAt` once per batch and reuses it across retries, so a
@@ -178,7 +180,7 @@ in the morning. Details that matter:
 
 The cost that weighs an interval is API list prices, which are only a proxy for
 Anthropic's limit meter — and a measurably biased one. An account with enough
-recorded history fits its own weights instead (`lib/usage/calibration.ts`,
+recorded history fits its own weights instead (`usage/calibration.ts`,
 stored on `claude_account.calibration`, refit at most daily off the back of a
 limits post — there is no scheduler, and reports arrive every minute anyway).
 
@@ -214,6 +216,10 @@ What keeps this honest:
   the same climb seconds apart leave sub-poll intervals in the raw log — fitting
   on those would certify a sampling production never sees, and the held-out gate
   could not catch it because train and test would share the bias.
+- Every consumer of a split reads the same weights: the live cards and the
+  past-windows card both price with the account's calibration and place events
+  with `anchorTs()` and its `lagMs`, as the fit did. A reader on other weights
+  makes one window read two ways, and the held-out gate certified neither.
 - Only ratios between buckets reach the split, since each rise is divided by
   cost share inside its interval like any other cost. The absolute scale (pct per dollar) is
   fitted too, and is what a forecast would need, but nothing reads it yet.
@@ -253,11 +259,20 @@ window — without it a device uploading a backlog could rewrite a model's entir
 window on cost alone. The window length is parsed from the header key (`5h`,
 `7d`, …). Cost share remains the fallback when a model's series has no rises.
 
+## Pooled accounts on one card
+
+A device that logs in through the pool spends the pool, not one account, so the web
+client folds each provider's pooled accounts into one live dashboard (`stackPool()` in
+`apps/web/src/lib/stack-pool.ts`). Percentages stay in points of one account and sum:
+two accounts at 44 and 0 read 44 of 200. A group's slice is of the whole pool
+(`poolBudgetPct()`, `groupBudgetPct()` over the pool's account count). The server
+still splits per account; nothing here is stored.
+
 ## Past windows card
 
 Claude reports only the currently open window, so `recordLimitSample()` upserts
 the running peak per `(claude_account, window, window_start)` on every limits post.
-`getWindowHistory()` turns those samples into real window boundaries
+`getWindowHistories()` turns those samples into real window boundaries
 (`windowSpans`, see above), aggregates tokens between them in SQL, and splits
 each closed window across groups — real recorded utilization on real
 boundaries, not a reconstruction from token counts. Windows nobody sampled
@@ -294,7 +309,7 @@ The explorer (`UsageExplorer.tsx`) is a client-side pivot over the same all-time
 billable, total, input, output, cache read) and a dimension (group, model,
 device, source), and it buckets by day or by month once the span passes
 `MAX_DAILY_COLUMNS`. It adds no math of its own — token metrics come from
-`billableTokens`/`recordTotal` in `lib/usage/fold.ts`, cost is the per-cell
+`billableTokens`/`recordTotal` in `usage/fold.ts`, cost is the per-cell
 `costUsd` the server already priced. Nothing here is limit-shaped either.
 
 ## Projects table
@@ -311,13 +326,16 @@ reads per file (`piSessionCwd`) — rows ingested before that landed in "Unknown
 and stay there, since ingest dedups on uuid. Nothing here is limit-shaped: the
 table is tokens and estimated cost, per user, across every account.
 
-## When you change any of this
+## Check a change
 
-`usage.test.ts` and `daily-agg.test.ts` pin the fold and the aggregate sums;
-`data.test.ts` pins the past-window construction, `groupBudgetPct` and
-`splitByShare` — i.e. the budget-slice rule above, the delta attribution
-(rise-per-interval, leaving unexplained rises out, the reading merge, the no-points fallback)
-and the cost weighting that feeds it, including the window bounds, the fold
-and the zero-cost case. Run
-`bun run test` in `packages/shared`. Keep new math in `lib/usage/` as a pure function
-with a test; routes and components consume it.
+New math is a pure function in `packages/shared/src/usage/` with a test; routes and
+components consume it. Run the file that pins what you touched:
+
+- `bunx vitest run usage.test daily-agg` in `packages/shared`: the fold and the aggregate sums.
+- `bunx vitest run limits calibration clock` in `packages/shared`: the reading merge, the
+  early reset, the fit with its held-out gate, the clock offset.
+- `bunx vitest run data` in `apps/server`: the past-window construction, `groupBudgetPct()`
+  and `splitByShare()`, i.e. the budget-slice rule, the delta attribution (rise per
+  interval, unexplained rises left out, the no-points fallback) and the cost weighting
+  that feeds it, including the window bounds and the zero-cost case.
+- `bunx vitest run stack-pool` in `apps/web`: the pooled card.

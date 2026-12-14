@@ -1,7 +1,8 @@
 # Architecture
 
 How a token counted on a laptop becomes a percentage on the dashboard, and which
-file owns each hop.
+file owns each hop. A path with no workspace in front is under the workspace its
+section names: `lib/data.ts` in a server section is `apps/server/src/lib/data.ts`.
 
 ## End-to-end flow
 
@@ -115,7 +116,8 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
   prices on held-out data, and null when it does not (see `usage-math.md`).
   `oauth_sealed` holds the account's Claude OAuth tokens, encrypted with
   `BETTER_AUTH_SECRET`, once the user connected it to the pool; null otherwise.
-- `usage_event` — one raw JSONL segment. Unique on `(user_id, uuid)`; indexed on
+- `usage_event` — one raw JSONL segment. Unique on `(user_id, uuid)`, per user so
+  no account can poison another's rows; indexed on
   `(user_id, ts)` and `(device_id, ts)`. Never aggregate without folding.
   `claude_account_id` and `group_id` are stamped at ingest from the batch and the
   device, so a machine that changes account or group leaves its history behind.
@@ -137,7 +139,7 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 - `usage_event` timestamps are stamped by the reporting machine, so ingest
   shifts each batch onto server time before any window or attribution decision,
   using the minimum `receivedAt - sentAt` over an hour-long window held on
-  `devices.clock_offset_ms` / `clock_offset_at` (`lib/usage/clock.ts`).
+  `devices.clock_offset_ms` / `clock_offset_at` (`packages/shared/src/usage/clock.ts`).
 - `limit_change_point` — one row per reading that *raised* a window's official
   pct, per `(claude_account, window, model, at)` — `model` is `''` for a whole
   window and the model id for a per-model limit. Nothing is thinned on write:
@@ -151,17 +153,20 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
   `usage_event.cwd` is never rewritten.
 - `push_subscription` — one browser's Web Push subscription, keyed by its
   endpoint, which must be on a known push service host (`isPushEndpoint`, the
-  server POSTs to it). A once-a-minute in-process sweep (`server/reset-push.ts` →
-  `lib/reset-push.ts`) pushes each `limit_sample` window that peaked at 80%+ and
+  server POSTs to it). A once-a-minute in-process sweep (`sendDueResetPushes()` in
+  `lib/reset-push.ts`, started by `index.ts`) pushes each `limit_sample` window that peaked at 80%+ and
   just passed its reset, and stamps `limit_sample.reset_notified_at` before
   sending so it goes out once. Off unless the three `VAPID_*` vars are set.
 
 ## Ingest API contract
 
 All three endpoints: `x-api-key` or `Authorization: Bearer <device token>` →
-`authenticateDevice()` (hash lookup, revoked check) → device-limit re-check. The two
+`authenticateDevice()` (hash lookup, revoked check) → device-limit re-check
+(`deviceWithinLimit()`: a lowered limit parks devices without revoking them, so every
+device endpoint asks again). The two
 POSTs then read an arktype-validated body through `readJsonCapped`; the GET has
-no body. A device outside the limit gets `402` from all three, which the guard
+no body. Every free-form string in a schema carries an explicit ceiling: it lands
+in Postgres verbatim. A device outside the limit gets `402` from all three, which the guard
 treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
@@ -215,7 +220,8 @@ handlers, and on the `402` path so a parked device still shows as alive.
 
 Every route takes a device token as `x-api-key` or `Authorization: Bearer`, so a client needs
 only the base URL (`<site>/api/v1/pool` for Messages clients, `<site>/api/v1/pool/v1` for
-OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled`.
+OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled`, and
+re-check the device limit like every device endpoint.
 
 | Route | Serves | Upstream |
 | --- | --- | --- |
@@ -245,6 +251,9 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   there), Grok's device code flow polled from the browser. The server keeps the tokens sealed
   and refreshes them itself, one refresh at a time per account because Anthropic and OpenAI
   rotate the refresh token.
+- **Invariant:** pool tokens never leave the server. `claude_account.oauth_sealed` is opened
+  only in `lib/pool-oauth.ts`. `poolAccounts()` rows carry the sealed column, so a loader maps
+  them to plain fields before it returns them.
 - A request runs on the account its session (`x-session-id`, `session_id` or
   `x-grok-conv-id`, else the device) last ran on,
   where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
@@ -290,10 +299,20 @@ Sign-in is email (or username) and password, nothing else: no OAuth provider and
 no mail, so no address is ever confirmed and no reset link exists. Accounts come
 from `/admin` (`createAccount`, `setPassword` in `lib/accounts.ts`, which also
 signs the account out everywhere), from `ADMIN_PASSWORD` at boot
-(`seedAdmins`, run by `server/seed-admins.ts`, never overwriting a password
+(`seedAdmins()`, run by `index.ts` once the server listens, never overwriting a password
 already set), or from the sign-up form when `ALLOW_SIGNUP=true`. Because a
 sign-up proves no address and `ADMIN_EMAILS` alone opens `/admin`, the
-`hooks.before` in `lib/auth.ts` refuses sign-up for an admin address.
+`hooks.before` in `lib/auth.ts` refuses sign-up for an admin address. For the same
+reason better-auth's `changeEmail` stays off: with it any session could take an admin
+address. Admin is the env list and never a column, so no session can grant itself the
+panel, and every route of `adminModule` checks it again on the server.
+
+## One instance
+
+Rate limits (`lib/rate-limit.ts`), the promise cache, the reset push sweep and the
+pool's session pins and token refreshes live in the server process. Two instances
+refreshing one Claude token would log the account out, so add a shared store before
+running replicas.
 
 ## Local development
 
@@ -304,3 +323,15 @@ and every agent-driven experiment a production write.
 Schema changes are always a committed migration: `bun run db:generate`, then
 `bun run db:migrate` locally (the container runs it at boot). Commands live in
 `package.json`; env in `.env.example`.
+
+## Check a change
+
+- Server logic: `bunx vitest run <name>` in `apps/server`, where `<name>` is the file
+  beside the one you changed (`data`, `device-auth`, `device-limit`, `rate-limit`,
+  `pool-oauth`). The tests need no database.
+- A route's response or body: `bun run typecheck`. The web client reads the server's
+  types through Eden, so a changed shape fails in `apps/web`. A fresh clone needs one
+  `bun run build` first, for the generated route tree.
+- The schema: `bun run db:generate` writes no new file when `db/schema.ts` and
+  `apps/server/drizzle/` agree.
+- A moved file or a renamed function: `bunx vitest run docs` in `packages/shared`.
