@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 
-/** Shell for the two legal pages: same header and footer as the landing page,
+/** Shell for the two legal pages: shared header and footer,
  *  one measure-capped column, no motion. Prose, not product. */
 export function LegalPage({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
 	return (
