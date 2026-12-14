@@ -1,13 +1,11 @@
-import type { CSSProperties } from 'react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Badge } from '@rokartur/ui/badge'
 import { SearchField } from '@rokartur/ui/search-field'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
-import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
 import { IconCheck, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
-import type { DashboardDTO, HistoryDTO, LiveGroupUsage } from '@usagefleet/server'
+import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
 import {
 	formatPct,
 	formatPctNumber,
@@ -18,7 +16,7 @@ import {
 } from '@usagefleet/shared/format'
 import { TOKEN_PLACEHOLDER } from '@usagefleet/shared/install-command'
 import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
-import { billableTokens, LIMITS_STALE_MS, utcDay } from '@usagefleet/shared/usage'
+import { billableTokens, LIMITS_STALE_MS } from '@usagefleet/shared/usage'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -31,7 +29,6 @@ import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
 import { stackPool } from '@/lib/stack-pool'
 import type { ResetStep, StackedDashboard } from '@/lib/stack-pool'
-import { periodBounds, usageView } from '@/lib/usage-view'
 
 const POLL_MS = 5000
 const NO_POOL: Parameters<typeof stackPool>[1] = []
@@ -284,14 +281,11 @@ export function LiveDashboard({
 	setup,
 	poll = true,
 	pool = NO_POOL,
-	history,
 }: {
 	initial: DashboardDTO[]
 	setup: SetupState | null
 	poll?: boolean
 	pool?: Parameters<typeof stackPool>[1]
-	/** Every account's usage per day, for the groups' trend lines. Undefined while it loads. */
-	history?: HistoryDTO
 }) {
 	const tUsage = useTranslations('dash.usage')
 	/** Key of the account shown (see {@link accountKey}), null for the first. */
@@ -387,7 +381,7 @@ export function LiveDashboard({
 			<StatusLine dash={dash} now={now} pollDown={pollDown} />
 			<LimitStrip dash={dash} dashes={dashes} windows={windows} onSelect={setSelected} now={now} />
 			<OutsideCallout dash={dash} now={now} />
-			<GroupBoard dash={dash} dashes={dashes} windows={windows} now={now} history={history} />
+			<GroupBoard dash={dash} dashes={dashes} windows={windows} now={now} />
 		</div>
 	)
 }
@@ -615,13 +609,11 @@ function GroupBoard({
 	dashes,
 	windows,
 	now,
-	history,
 }: {
 	dash: StackedDashboard
 	dashes: StackedDashboard[]
 	windows: LimitWindow[]
 	now: number
-	history?: HistoryDTO
 }) {
 	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
@@ -643,7 +635,11 @@ function GroupBoard({
 			label: t('filterOver'),
 			test: (g: LiveGroupUsage) => g.slicePct !== null && roundTenth(w.groupPct(g)) >= 100,
 		},
-		{ key: 'live', label: t('inUseNow'), test: (g: LiveGroupUsage) => inUse(lastUse(g)?.lastUsedAt ?? null, now) },
+		{
+			key: 'live',
+			label: t('inUseNow'),
+			test: (g: LiveGroupUsage) => g.devices.some(d => inUse(d.lastUsedAt, now)),
+		},
 		{ key: 'watch', label: tGroups('watchOnly'), test: (g: LiveGroupUsage) => g.watchOnly },
 	]
 	const filter = filters.find(f => f.key === filterKey) ?? filters[0]
@@ -666,8 +662,7 @@ function GroupBoard({
 		.toSorted((a, b) => Number(a.slicePct === null) - Number(b.slicePct === null) || w.groupPct(b) - w.groupPct(a))
 	const current = picked === null ? shown[0] : shown.find(g => groupKey(g.groupId) === picked)
 
-	const trend = history ? groupTrend(history) : null
-	const columns = trend ? 7 : 6
+	const columns = 5
 	// Against the busiest model on the account, so bars compare across groups.
 	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	// Where a group that left this account went: the one its devices are on now.
@@ -743,10 +738,6 @@ function GroupBoard({
 									{t('ofLimitColumn')}
 								</th>
 								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>{tUsage('cost')}</th>
-								{trend && (
-									<th className='px-3 py-2.5 font-normal max-lg:hidden'>{tUsage('period30d')}</th>
-								)}
-								<th className='px-3 py-2.5 font-normal max-md:hidden'>{t('lastUseColumn')}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -755,7 +746,6 @@ function GroupBoard({
 								const on = g === current
 								const detailId = `${headingId}-${key}`
 								const moved = movedAway(g)
-								const usage = trend?.series.find(s => s.key === key)
 								const cost = w.cost?.(g)
 								return (
 									<Fragment key={key}>
@@ -805,33 +795,6 @@ function GroupBoard({
 											<td className='px-3 py-3 text-right whitespace-nowrap max-sm:hidden'>
 												{cost && <GroupCost {...cost} />}
 											</td>
-											{trend && (
-												<td
-													className='px-3 py-3 max-lg:hidden'
-													style={
-														{
-															'--accent': g.color,
-															'--accent-strong': g.color,
-														} as CSSProperties
-													}
-												>
-													{usage && (
-														<SparklineRoot
-															data={usage.trend}
-															label={g.name}
-															width={96}
-															height={22}
-															interactive={false}
-															className='w-24'
-														>
-															<SparklinePlot />
-														</SparklineRoot>
-													)}
-												</td>
-											)}
-											<td className='px-3 py-3 whitespace-nowrap max-md:hidden'>
-												<LastUseCell group={g} now={now} />
-											</td>
 										</tr>
 										{on && picked !== null && (
 											<tr id={detailId} className='border-b border-(--border-subtle) xl:hidden'>
@@ -880,12 +843,6 @@ function GroupBoard({
 			</aside>
 		</div>
 	)
-}
-
-/** Each group's billable tokens per day over the last 30 days. */
-function groupTrend(history: HistoryDTO) {
-	const [lo, hi] = periodBounds('30d', '', '')
-	return usageView(history.rows, { dim: 'group', hi, lo, metric: 'billable', today: utcDay(new Date()) })
 }
 
 /** Points of a window's limit the watch-only groups spent, which come off every slice. */
@@ -978,44 +935,9 @@ function SliceCell({ group: g, hasFiveHour }: { group: LiveGroupUsage; hasFiveHo
 	)
 }
 
-/** The group's device that metered last, so the table says who is spending the account now. */
-function lastUse(g: LiveGroupUsage) {
-	let last: LiveGroupUsage['devices'][number] | undefined
-	for (const d of g.devices) {
-		if (d.lastUsedAt !== null && (last?.lastUsedAt ?? '') < d.lastUsedAt) {
-			last = d
-		}
-	}
-	return last
-}
-
 function inUse(lastUsedAt: string | null, now: number) {
 	return now > 0 && lastUsedAt !== null && now - Date.parse(lastUsedAt) < IN_USE_MS
 }
-
-function LastUseCell({ group: g, now }: { group: LiveGroupUsage; now: number }) {
-	const t = useTranslations('dash.overview')
-	const last = lastUse(g)
-	if (last?.lastUsedAt == null) {
-		return null
-	}
-	return (
-		<>
-			<span className='flex items-center gap-2'>
-				{inUse(last.lastUsedAt, now) && (
-					<span title={t('inUseNow')} className='size-2 shrink-0 rounded-full bg-success'>
-						<span className='sr-only'>{t('inUseNow')}</span>
-					</span>
-				)}
-				<span className='max-w-32 truncate'>{last.name}</span>
-			</span>
-			<span className='mt-1 block text-xs text-secondary'>
-				<RelativeTime date={new Date(last.lastUsedAt)} />
-			</span>
-		</>
-	)
-}
-
 function MovedNote({ group: g, movedTo }: { group: LiveGroupUsage; movedTo: string | null }) {
 	const t = useTranslations('dash.overview')
 	return (

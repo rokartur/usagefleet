@@ -241,7 +241,6 @@ const en = {
 		installerHint:
 			'Put in the token you copied when you added {machine}. Lost it? Tokens are shown once, so add the device again on <devices>Devices</devices>.',
 		inUseNow: 'In use now',
-		lastUseColumn: 'Last use',
 		live: 'live',
 		accountSwitcher: 'Account',
 		hideAccount: 'Remove from dashboard',
@@ -706,7 +705,6 @@ const pl: typeof en = {
 		installerHint:
 			'Wpisz token skopiowany przy dodawaniu {machine}. Zgubiłeś go? Tokeny pokazujemy raz, więc dodaj urządzenie ponownie w <devices>Urządzeniach</devices>.',
 		inUseNow: 'Używane teraz',
-		lastUseColumn: 'Ostatnie użycie',
 		live: 'na żywo',
 		accountSwitcher: 'Konto',
 		hideAccount: 'Usuń z pulpitu',

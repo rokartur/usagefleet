@@ -94,9 +94,9 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 - `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/shell`. The API
   checks the session on every route, so the layout guard is UX, not the security boundary.
 - `_dash/{dashboard,history,windows,fleet,account,admin}.tsx`: the app. `components/app-shell.tsx`
-  is its sidebar from 1024px up and a top bar of icons below it. The overview
-  (`dashboard`) shows the live cards and a 30-day summary; the explorer and the past
-  windows have their own pages, which read `/api/web/dashboard/analysis` through
+  is its top bar, the links shrunk to icons below 1024px. The overview (`dashboard`)
+  shows the live limits and the groups ranked against their slices; the explorer and the
+  past windows have their own pages, which read `/api/web/dashboard/analysis` through
   `hooks/use-analysis.ts::useAnalysis`. The admin's view of a user stacks all three.
 - `index.tsx` (redirects to `/login`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
 

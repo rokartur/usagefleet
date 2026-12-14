@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import type { DashboardDTO, HistoryDTO } from '@usagefleet/server'
+import type { DashboardDTO } from '@usagefleet/server'
 import { LiveDashboard } from '@/components/LiveDashboard'
 import type { SetupState } from '@/components/LiveDashboard'
 
@@ -11,7 +11,6 @@ export function Cockpit({
 	poll,
 	notConnected,
 	pool,
-	history,
 	children,
 }: {
 	accounts: DashboardDTO[]
@@ -20,11 +19,9 @@ export function Cockpit({
 	/** Shown in place of the setup rail while no account has reported limits. */
 	notConnected?: ReactNode
 	pool?: ComponentProps<typeof LiveDashboard>['pool']
-	/** Feeds the trend; undefined while it loads. */
-	history?: HistoryDTO
 	children?: ReactNode
 }) {
-	const live = <LiveDashboard initial={accounts} setup={setup} poll={poll} pool={pool} history={history} />
+	const live = <LiveDashboard initial={accounts} setup={setup} poll={poll} pool={pool} />
 	// Nothing has reported limits yet: the setup rail takes the top, and whatever
 	// usage already arrived stacks under it.
 	const connected = accounts.some(a => a.connected)
