@@ -1,4 +1,4 @@
-import { siteUrl } from './site'
+import { HOSTED_ORIGIN, siteUrl } from './site'
 
 /** Published on npm, so the same package installs on every OS with Node 20+. */
 const PACKAGE = '@usagefleet/cli'
@@ -6,9 +6,6 @@ const PACKAGE = '@usagefleet/cli'
 /** Stand-in used where the plaintext token isn't available any more (it is
  *  shown once, at device creation). Loud enough that nobody pastes it as-is. */
 export const TOKEN_PLACEHOLDER = 'PASTE_YOUR_DEVICE_TOKEN'
-
-/** The collector's default endpoint (DEFAULT_ENDPOINT in apps/cli/src/config.ts). */
-const HOSTED_ORIGIN = 'https://usagefleet.com'
 
 /** The copy-paste setup one-liners for one device token, per shell: install the
  *  CLI, pair the device, enable the background service. Only the separator

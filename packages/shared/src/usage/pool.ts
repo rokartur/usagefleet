@@ -1,5 +1,31 @@
 import { type } from 'arktype'
 
+export type PoolProvider = 'claude' | 'codex' | 'grok'
+
+/** Brand names, the same in every locale. */
+export const PROVIDER_NAMES: Record<PoolProvider, string> = { claude: 'Claude', codex: 'ChatGPT', grok: 'Grok' }
+
+/** An account's name for a card or a switcher: a pooled ChatGPT or Grok account says which it is. */
+export function accountLabel(account: { email: string | null; orgName: string | null; provider: PoolProvider }) {
+	const name = account.email ?? account.orgName
+	return name && account.provider !== 'claude' ? `${PROVIDER_NAMES[account.provider]} · ${name}` : name
+}
+
+/** The provider whose accounts serve a model id; null for a model none of them serves. */
+export function providerFor(model: string): PoolProvider | null {
+	const m = model.toLowerCase()
+	if (m.startsWith('claude')) {
+		return 'claude'
+	}
+	if (m.startsWith('grok')) {
+		return 'grok'
+	}
+	if (m.startsWith('gpt') || m.startsWith('codex') || /^o\d/.test(m)) {
+		return 'codex'
+	}
+	return null
+}
+
 /** The limit windows of a pool account as last reported. */
 interface PoolWindows {
 	fiveHourPct: number | null
@@ -103,6 +129,8 @@ export function headerReading(headers: Headers) {
 	}
 }
 
+const retryAt = (headers: Headers, now: number) => now + (headerNumber(headers, 'retry-after') ?? 60) * 1000
+
 /**
  * When an account that answered 429 may be tried again, in unix ms: the window's reset
  * when Anthropic says the subscription is out, else `retry-after`, else a minute.
@@ -112,8 +140,58 @@ export function limitedUntil(headers: Headers, now: number): number {
 	if (headers.get('anthropic-ratelimit-unified-status') === 'rejected' && reset !== null) {
 		return reset * 1000
 	}
-	return now + (headerNumber(headers, 'retry-after') ?? 60) * 1000
+	return retryAt(headers, now)
 }
+
+const DAY_MINUTES = 24 * 60
+
+/**
+ * The windows a Codex reply's `x-codex-primary-*` / `x-codex-secondary-*` headers report, in
+ * the shape of {@link headerReading}. Placed by window length, not slot: OpenAI has swapped which
+ * slot holds the 5-hour window before.
+ */
+export function codexReading(headers: Headers, now: number) {
+	const reading = {
+		fiveHourPct: null as number | null,
+		fiveHourResetsAt: null as string | null,
+		sevenDayPct: null as number | null,
+		sevenDayResetsAt: null as string | null,
+	}
+	for (const slot of ['primary', 'secondary']) {
+		const minutes = headerNumber(headers, `x-codex-${slot}-window-minutes`)
+		const used = headerNumber(headers, `x-codex-${slot}-used-percent`)
+		if (minutes === null || used === null) {
+			continue
+		}
+		const after = headerNumber(headers, `x-codex-${slot}-reset-after-seconds`)
+		const resetSec =
+			headerNumber(headers, `x-codex-${slot}-reset-at`) ?? (after === null ? null : now / 1000 + after)
+		const pct = Math.min(100, Math.max(0, Math.round(used * 10) / 10))
+		const resetsAt = resetSec === null ? null : new Date(resetSec * 1000).toISOString()
+		if (minutes < DAY_MINUTES) {
+			reading.fiveHourPct = pct
+			reading.fiveHourResetsAt = resetsAt
+		} else {
+			reading.sevenDayPct = pct
+			reading.sevenDayResetsAt = resetsAt
+		}
+	}
+	return reading
+}
+
+/** When a Codex account that answered 429 may be tried again, in unix ms: the reset of its full window, else `retry-after`. */
+export function codexLimitedUntil(headers: Headers, now: number): number {
+	const reading = codexReading(headers, now)
+	const full = [
+		[reading.fiveHourPct, reading.fiveHourResetsAt],
+		[reading.sevenDayPct, reading.sevenDayResetsAt],
+	] as const
+	const resets = full.flatMap(([pct, at]) => (pct !== null && pct >= 100 && at !== null ? [Date.parse(at)] : []))
+	return resets.length > 0 ? Math.max(...resets) : retryAt(headers, now)
+}
+
+/** When a Grok account that answered 429 may be tried again: xAI reports no windows, only `retry-after`. */
+export const grokLimitedUntil = retryAt
 
 const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
 
@@ -165,22 +243,10 @@ export function messageUsage(body: unknown) {
  * carries the input side, each `message_delta` the output total so far.
  */
 export function createUsageReader() {
-	const decoder = new TextDecoder()
-	let partialLine = ''
 	let started: { id: string; model: string } | null = null
 	let usage: typeof usageShape.infer = {}
 
-	const readLine = (line: string) => {
-		// Thousands of text deltas pass per reply; only the two usage events are parsed.
-		if (!line.startsWith('data:') || !line.includes('"usage"')) {
-			return
-		}
-		let json: unknown
-		try {
-			json = JSON.parse(line.slice(5))
-		} catch {
-			return // a text delta that happened to contain "usage" and got cut by the client
-		}
+	const push = createSseDataReader('"usage"', json => {
 		const event = usageEvent(json)
 		if (event instanceof type.errors) {
 			return
@@ -191,19 +257,94 @@ export function createUsageReader() {
 		} else {
 			usage = { ...usage, ...event.usage }
 		}
-	}
+	})
 
 	return {
-		push(chunk: Uint8Array) {
-			const lines = (partialLine + decoder.decode(chunk, { stream: true })).split('\n')
-			partialLine = lines.pop() ?? ''
-			for (const line of lines) {
-				readLine(line)
-			}
-		},
+		push,
 		/** The reply's usage as `usage_event` columns, or null when no `message_start` arrived. */
 		result() {
 			return started && usageColumns(started.id, started.model, usage)
 		},
+	}
+}
+
+/**
+ * Feeds each SSE `data:` line that contains `marker` to `onData` as parsed JSON. Thousands of
+ * text deltas pass per reply, so lines without the marker are never parsed.
+ */
+export function createSseDataReader(marker: string, onData: (json: unknown) => void) {
+	const decoder = new TextDecoder()
+	let partialLine = ''
+	const readLine = (line: string) => {
+		if (!line.startsWith('data:') || !line.includes(marker)) {
+			return
+		}
+		let json: unknown
+		try {
+			json = JSON.parse(line.slice(5))
+		} catch {
+			return // a text delta that happened to contain the marker and got cut by the client
+		}
+		onData(json)
+	}
+	return (chunk: Uint8Array) => {
+		const lines = (partialLine + decoder.decode(chunk, { stream: true })).split('\n')
+		partialLine = lines.pop() ?? ''
+		for (const line of lines) {
+			readLine(line)
+		}
+	}
+}
+
+// OpenAI's Responses API, which Codex and Grok both speak. input_tokens includes the cached ones.
+const responsesUsage = type({
+	'input_tokens?': TOKENS,
+	'output_tokens?': TOKENS,
+	'input_tokens_details?': { 'cached_tokens?': TOKENS },
+})
+
+const responseShape = type({ id: '0 < string <= 200', model: 'string <= 200', 'usage?': responsesUsage })
+
+/** The event that closes a streamed Responses reply, carrying the whole response. */
+const finalResponseEvent = type({
+	type: "'response.completed' | 'response.incomplete' | 'response.failed'",
+	response: 'object',
+})
+
+/** What a finished Responses reply cost, as `usage_event` columns; null when the body is no response. */
+export function responseUsage(body: unknown) {
+	const parsed = responseShape(body)
+	if (parsed instanceof type.errors || !parsed.usage) {
+		return null
+	}
+	const cached = parsed.usage.input_tokens_details?.cached_tokens ?? 0
+	return {
+		cacheCreation1hTokens: null,
+		cacheCreation5mTokens: null,
+		cacheCreationTokens: 0,
+		cacheReadTokens: cached,
+		inputTokens: Math.max(0, (parsed.usage.input_tokens ?? 0) - cached),
+		messageId: parsed.id,
+		model: parsed.model,
+		outputTokens: parsed.usage.output_tokens ?? 0,
+		serviceTier: null,
+	}
+}
+
+/** Reads the final response of a streamed Responses reply while its body passes through. */
+export function createResponsesReader() {
+	let final: object | null = null
+	// Only the closing event's response carries a `usage` key.
+	const push = createSseDataReader('"usage"', json => {
+		const event = finalResponseEvent(json)
+		if (!(event instanceof type.errors)) {
+			final = event.response
+		}
+	})
+	return {
+		push,
+		/** The closing event's response, which a client that asked for no stream gets as the body. */
+		response: () => final,
+		result: () => responseUsage(final),
 	}
 }

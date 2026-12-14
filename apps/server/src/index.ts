@@ -7,8 +7,10 @@ import * as dashboard from './modules/dashboard'
 import { spaRoutes } from './modules/spa'
 import * as consoleSpend from './modules/v1/console-spend'
 import * as limits from './modules/v1/limits'
+import * as poolChatCompletions from './modules/v1/pool-chat-completions'
 import * as poolMessages from './modules/v1/pool-messages'
 import * as poolModels from './modules/v1/pool-models'
+import * as poolResponses from './modules/v1/pool-responses'
 import * as usage from './modules/v1/usage'
 import { publicWebRoutes, userWebRoutes } from './modules/web'
 
@@ -37,6 +39,8 @@ const app = new Elysia()
 	.post('/api/v1/console-spend', RAW, ({ request }) => consoleSpend.POST(request))
 	.get('/api/v1/pool/v1/models', ({ request }) => poolModels.GET(request))
 	.post('/api/v1/pool/v1/messages', RAW, ({ request }) => poolMessages.POST(request))
+	.post('/api/v1/pool/v1/responses', RAW, ({ request }) => poolResponses.POST(request))
+	.post('/api/v1/pool/v1/chat/completions', RAW, ({ request }) => poolChatCompletions.POST(request))
 	.use(publicWebRoutes)
 	.use(userWebRoutes)
 	.use(adminWebRoutes)

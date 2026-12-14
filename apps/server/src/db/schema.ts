@@ -1,5 +1,6 @@
 import type { NotifyMode } from '@usagefleet/shared/notify-modes'
 import type { Calibration } from '@usagefleet/shared/usage/calibration'
+import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import type { FrozenGroupSplit } from '@usagefleet/shared/usage/window'
 import { relations } from 'drizzle-orm'
 import {
@@ -57,7 +58,8 @@ export const groups = pgTable(
 // subscriptions has two rows, each with its own rate-limit percentages and its
 // own group split: the percentages Anthropic reports are per account, so
 // keeping one set per user let two logged-in machines overwrite each other.
-// Rows are created by the collector's limits post or by a pool connect (lib/claude-oauth.ts).
+// Rows are created by the collector's limits post or by a pool connect (lib/pool-oauth.ts).
+// Despite the name a row may be a ChatGPT (Codex) or xAI (Grok) subscription in the pool: see `provider`.
 export const claudeAccounts = pgTable(
 	'claude_account',
 	{
@@ -70,6 +72,8 @@ export const claudeAccounts = pgTable(
 		// logins, collectors older than multi-account) — one per user, hence
 		// NULLS NOT DISTINCT on the unique index.
 		extId: text('ext_id'),
+		// 'claude', 'codex' (a ChatGPT subscription) or 'grok' (xAI). Only the pool creates the latter two.
+		provider: text('provider').$type<PoolProvider>().notNull().default('claude'),
 		email: text('email'),
 		orgName: text('org_name'),
 		// Latest REAL utilization reported by a collector on this account

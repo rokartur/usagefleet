@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+	accountLabel,
+	codexLimitedUntil,
+	codexReading,
+	createResponsesReader,
 	createUsageReader,
 	headerReading,
 	limitedUntil,
@@ -8,6 +12,8 @@ import {
 	poolLoad,
 	poolOrder,
 	poolUsed,
+	providerFor,
+	responseUsage,
 	withIdentity,
 } from './pool'
 
@@ -191,5 +197,95 @@ describe(messageUsage, () => {
 			outputTokens: 4,
 		})
 		expect(messageUsage({ error: {} })).toBeNull()
+	})
+})
+
+describe(accountLabel, () => {
+	it('names the provider of a pooled ChatGPT or Grok account, not of a Claude one', () => {
+		expect(accountLabel({ email: 'a@x.test', orgName: null, provider: 'claude' })).toBe('a@x.test')
+		expect(accountLabel({ email: null, orgName: 'Org', provider: 'codex' })).toBe('ChatGPT · Org')
+		expect(accountLabel({ email: null, orgName: null, provider: 'grok' })).toBeNull()
+	})
+})
+
+describe(providerFor, () => {
+	it('sends each model family to its own accounts', () => {
+		expect(providerFor('claude-opus-4-7')).toBe('claude')
+		expect(providerFor('gpt-5.6-sol')).toBe('codex')
+		expect(providerFor('o3')).toBe('codex')
+		expect(providerFor('grok-build-0.1')).toBe('grok')
+		expect(providerFor('gemini-3')).toBeNull()
+	})
+})
+
+describe(codexReading, () => {
+	const nowMs = now.getTime()
+
+	it('places each window by its length, whichever slot carries it', () => {
+		const headers = new Headers({
+			'x-codex-primary-reset-after-seconds': '3600',
+			'x-codex-primary-used-percent': '80',
+			'x-codex-primary-window-minutes': '10080',
+			'x-codex-secondary-reset-at': String(later.getTime() / 1000),
+			'x-codex-secondary-used-percent': '12.34',
+			'x-codex-secondary-window-minutes': '300',
+		})
+		expect(codexReading(headers, nowMs)).toStrictEqual({
+			fiveHourPct: 12.3,
+			fiveHourResetsAt: later.toISOString(),
+			sevenDayPct: 80,
+			sevenDayResetsAt: new Date(nowMs + 3_600_000).toISOString(),
+		})
+	})
+
+	it('reads nothing from a reply without Codex headers', () => {
+		expect(codexReading(new Headers(), nowMs).fiveHourPct).toBeNull()
+	})
+
+	it('parks a refusing account until its full window resets, else for retry-after', () => {
+		const full = new Headers({
+			'retry-after': '5',
+			'x-codex-primary-reset-after-seconds': '7200',
+			'x-codex-primary-used-percent': '100',
+			'x-codex-primary-window-minutes': '300',
+		})
+		expect(codexLimitedUntil(full, nowMs)).toBe(nowMs + 7_200_000)
+		expect(codexLimitedUntil(new Headers({ 'retry-after': '5' }), nowMs)).toBe(nowMs + 5000)
+	})
+})
+
+describe(createResponsesReader, () => {
+	const response = {
+		id: 'resp_1',
+		model: 'gpt-5.6-sol',
+		output: [],
+		usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 900 }, output_tokens: 50 },
+	}
+
+	it('books the closing response with cached input split from the rest', () => {
+		const reader = createResponsesReader()
+		const bytes = new TextEncoder().encode(
+			sse([
+				{ response: { ...response, usage: null }, type: 'response.created' },
+				{ delta: 'usage', type: 'response.output_text.delta' },
+				{ response, type: 'response.completed' },
+			]),
+		)
+		// Split mid-event, as the network does.
+		for (const part of [bytes.slice(0, 40), bytes.slice(40)]) {
+			reader.push(part)
+		}
+		expect(reader.response()).toStrictEqual(response)
+		expect(reader.result()).toMatchObject({
+			cacheReadTokens: 900,
+			inputTokens: 100,
+			messageId: 'resp_1',
+			outputTokens: 50,
+		})
+	})
+
+	it('reads a response that was not streamed', () => {
+		expect(responseUsage(response)).toMatchObject({ inputTokens: 100, outputTokens: 50 })
+		expect(responseUsage({ error: {} })).toBeNull()
 	})
 })

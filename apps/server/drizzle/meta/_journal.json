@@ -309,6 +309,13 @@
       "when": 1797013652806,
       "tag": "0043_free_selfhosted",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797247297816,
+      "tag": "0044_pool_provider",
+      "breakpoints": true
     }
   ]
 }
