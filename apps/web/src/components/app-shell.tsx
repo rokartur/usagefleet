@@ -128,7 +128,7 @@ function AccountMenu({ email }: { email: string }) {
 			onThemeChange={setTheme}
 			onSignOut={signOutAndLeave}
 		>
-			<UserMenuTrigger showName />
+			<UserMenuTrigger showName className='lg:w-full' />
 			<UserMenuPanel>
 				<UserMenuHeader />
 				<UserMenuPreferences />
