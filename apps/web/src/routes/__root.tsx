@@ -42,8 +42,6 @@ export const Route = createRootRoute({
 				content: '#0b0b0b',
 				media: '(prefers-color-scheme: dark)',
 			},
-			// Defaults for every page; the landing route overrides the ones that
-			// describe the page itself (title, description, canonical URL).
 			{ property: 'og:site_name', content: SITE_NAME },
 			{ property: 'og:type', content: 'website' },
 			{ property: 'og:title', content: SITE_NAME },

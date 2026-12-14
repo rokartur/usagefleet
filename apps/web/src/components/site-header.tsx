@@ -3,9 +3,6 @@ import { useTranslations } from 'use-intl'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
 import { buttonClassName } from '@/lib/link-button'
 
-/** Header for the public pages that aren't the landing page: wordmark and one
- *  way back. The landing page keeps its own, because only it has section
- *  anchors and an auth-aware button. */
 export function SiteHeader() {
 	const t = useTranslations('common')
 

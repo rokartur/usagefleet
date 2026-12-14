@@ -611,8 +611,7 @@ function AccountWindow({ pct, resetsAt }: { pct: number; resetsAt: string | null
 
 /** One limit window: Anthropic's figure, cut into the groups' contributions.
  *  What they leave of it no collector's events explain: usage from outside the
- *  fleet (claude.ai, phone, a machine without the collector). The landing
- *  preview draws it too, with a fixed reset line instead of a countdown. */
+ *  fleet (claude.ai, phone, a machine without the collector). */
 export function Meter({
 	label,
 	pct,
