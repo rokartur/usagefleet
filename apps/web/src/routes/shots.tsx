@@ -7,7 +7,7 @@ import { AppShell } from '@/components/app-shell'
 import { Cockpit } from '@/components/dashboard/Cockpit'
 import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
 import { PastWindows } from '@/components/dashboard/WindowHistory'
-import { dashboard, history, pool, poolAccounts, poolHistory, windows } from '@/lib/shots-fixture'
+import { dashboard, history, pool, poolAccounts, windows } from '@/lib/shots-fixture'
 
 type Page = 'history' | 'windows' | 'pool'
 
@@ -65,7 +65,7 @@ function ShotsPageBody({ page }: { page: Page | undefined }) {
 		return <PastWindows accounts={[dashboard]} windows={[{ accountId: dashboard.accountId, windows }]} />
 	}
 	if (page === 'pool') {
-		return <Cockpit accounts={poolAccounts} setup={null} pool={pool} history={poolHistory} />
+		return <Cockpit accounts={poolAccounts} setup={null} pool={pool} />
 	}
-	return <Cockpit accounts={[dashboard]} setup={null} history={history} />
+	return <Cockpit accounts={[dashboard]} setup={null} />
 }

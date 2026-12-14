@@ -363,10 +363,3 @@ export const poolAccounts: DashboardDTO[] = POOL_ACCOUNTS.map(([label, fiveHourP
 }))
 
 export const pool = POOL_ACCOUNTS.map((_, a) => ({ id: `pool-a${a}`, provider: 'claude' as const }))
-
-/** The default history's rows dealt out to the pooled groups, so every group gets a trend line. */
-export const poolHistory: HistoryDTO = {
-	devices: [],
-	groups: [],
-	rows: history.rows.map((row, i) => ({ ...row, groupId: `pool-g${i % POOL_GROUPS.length}` })),
-}
