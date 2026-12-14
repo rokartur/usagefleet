@@ -69,23 +69,26 @@ export function Num({
 	)
 }
 
-/** A dashboard panel: Arc's surface, a title, controls on the right. */
+/** Every card in the dashboard: one radius, one border, one surface. */
+export const PANEL = 'min-w-0 rounded-(--radius-panel) border bg-surface'
+
+/** A dashboard panel: a header row with the title and its controls, ruled off from the body. */
 export function Section({
 	title,
 	actions,
 	children,
 }: {
-	title: string
+	title: React.ReactNode
 	actions?: React.ReactNode
 	children: React.ReactNode
 }) {
 	return (
-		<section className='min-w-0 rounded-(--radius-surface) border bg-surface p-6'>
-			<div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
+		<section className={PANEL}>
+			<div className='flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-2.5'>
 				<h2 className='text-sm font-medium'>{title}</h2>
 				{actions}
 			</div>
-			<div className='mt-4'>{children}</div>
+			<div className='p-5'>{children}</div>
 		</section>
 	)
 }

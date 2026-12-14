@@ -57,5 +57,5 @@ function ShotsPageBody({ page }: { page: 'history' | 'windows' | undefined }) {
 	if (page === 'windows') {
 		return <PastWindows accounts={[dashboard]} windows={[{ accountId: dashboard.accountId, windows }]} />
 	}
-	return <Cockpit accounts={[dashboard]} setup={null} />
+	return <Cockpit accounts={[dashboard]} setup={null} history={history} />
 }

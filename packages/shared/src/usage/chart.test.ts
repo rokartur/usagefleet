@@ -23,6 +23,7 @@ describe('chart bucketing', () => {
 
 	it('labels days and months distinctly', () => {
 		expect(bucketLabel('2026-06-08')).toBe('Jun 8')
-		expect(bucketLabel('2026-06')).toBe('Jun 26')
+		expect(bucketLabel('2026-06')).toBe('Jun 2026')
+		expect(bucketLabel('2026-06-08', 'pl')).toBe('8 cze')
 	})
 })

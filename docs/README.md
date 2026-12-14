@@ -83,7 +83,8 @@ already does the thing; a second copy drifts from the first. A row reads
 | A toast around a promise | `lib/toast.ts::toastPromise` |
 | Re-run the route's loaders on a timer | `components/AutoRefresh.tsx::AutoRefresh` |
 | The usage history and past windows, loaded after the page | `hooks/use-analysis.ts::useAnalysis` |
-| A number, a panel, a group's bar | `components/usage-ui.tsx::Num`, `components/usage-ui.tsx::Section`, `components/usage-ui.tsx::UsageBar` |
+| A number, a panel, a group's bar | `components/usage-ui.tsx::Num`, `components/usage-ui.tsx::Section`, `components/usage-ui.tsx::PANEL`, `components/usage-ui.tsx::UsageBar` |
+| Usage over a period, cut by group, model, device or source | `lib/usage-view.ts::usageView`, drawn by `components/dashboard/UsageTrend.tsx::UsageTrend` |
 | A meter with a forecast and marks | `components/usage-meter.tsx` |
 | "42m ago", a countdown to a reset | `components/RelativeTime.tsx::RelativeTime`, `components/ResetCountdown.tsx` |
 | A group color | `lib/group-colors.ts::GROUP_COLORS` |

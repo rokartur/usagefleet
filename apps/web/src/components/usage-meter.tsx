@@ -34,6 +34,8 @@ const styles = {
 	total: 'm-0 flex min-w-0 items-baseline gap-2',
 	amount: 'flex-none font-(family-name:--font-display) text-3xl font-medium',
 	caption: 'min-w-0 flex-1 text-sm text-(--text-secondary)',
+	compactAmount:
+		'flex-none text-sm font-medium tabular-nums data-[status=near]:text-(--warning) data-[status=over]:text-(--danger)',
 	swap: 'relative block min-w-0',
 	swapText: 'block truncate',
 	// The bar leaves room above and below the track for the limit marker.
@@ -131,6 +133,8 @@ export interface UsageMeterProps {
 	locale?: string
 	/** Lists each category under the bar. Turn it off where the page names them elsewhere; hovering the bar still reads each one out. */
 	legend?: boolean
+	/** One line of head for a narrow column: the figure sits beside the label, and the label names the hovered category. */
+	compact?: boolean
 	/** Every visible and announced string, for translation. Pass only the ones you change. */
 	messages?: Partial<UsageMeterMessages>
 }
@@ -475,6 +479,7 @@ export function UsageMeter({
 	warnAt = 0.9,
 	locale = 'en-US',
 	legend = true,
+	compact = false,
 	messages: overrides,
 }: UsageMeterProps) {
 	const messages = { ...defaultMessages, ...overrides }
@@ -687,22 +692,48 @@ export function UsageMeter({
 	}
 
 	return (
-		<div ref={root} className={styles.meter} role='group' aria-labelledby={titleId} data-status={status}>
-			<div className={styles.top}>
-				<span id={titleId} className={styles.title}>
-					{label}
-				</span>
-				<StatusBadge status={status} text={badge} reduced={reduced} />
-			</div>
-			<p className={styles.total}>
-				<span className={styles.srOnly}>{messages.usedOf(format(total), limitText)}</span>
-				<span className={styles.amount} aria-hidden='true'>
-					<Ticker value={headline} decimals={decimals} locale={locale} reduced={reduced} />
-				</span>
-				<span className={styles.caption} aria-hidden='true'>
-					<Swap text={caption} reduced={reduced} />
-				</span>
-			</p>
+		<div
+			ref={root}
+			className={cn(styles.meter, compact && 'gap-1.5')}
+			role='group'
+			aria-labelledby={titleId}
+			data-status={status}
+		>
+			{compact ? (
+				<div className={styles.top}>
+					<span id={titleId} className={cn(styles.title, 'text-sm')}>
+						<span className={styles.srOnly}>{label}</span>
+						<span aria-hidden='true'>
+							<Swap text={activeItem ? activeItem.label : label} reduced={reduced} />
+						</span>
+					</span>
+					<p className={cn(styles.total, styles.compactAmount)} data-status={activeItem ? 'ok' : status}>
+						<span className={styles.srOnly}>{messages.usedOf(format(total), limitText)}</span>
+						<span aria-hidden='true'>
+							<Ticker value={headline} decimals={decimals} locale={locale} reduced={reduced} />
+							{unitSuffix}
+						</span>
+					</p>
+				</div>
+			) : (
+				<>
+					<div className={styles.top}>
+						<span id={titleId} className={styles.title}>
+							{label}
+						</span>
+						<StatusBadge status={status} text={badge} reduced={reduced} />
+					</div>
+					<p className={styles.total}>
+						<span className={styles.srOnly}>{messages.usedOf(format(total), limitText)}</span>
+						<span className={styles.amount} aria-hidden='true'>
+							<Ticker value={headline} decimals={decimals} locale={locale} reduced={reduced} />
+						</span>
+						<span className={styles.caption} aria-hidden='true'>
+							<Swap text={caption} reduced={reduced} />
+						</span>
+					</p>
+				</>
+			)}
 			{showChart ? (
 				<div role='img' aria-label={summary}>
 					{chart}
@@ -711,7 +742,7 @@ export function UsageMeter({
 				<div className={styles.bar}>
 					<div
 						ref={trackRef}
-						className={styles.track}
+						className={cn(styles.track, compact && 'h-2')}
 						role='img'
 						aria-label={summary}
 						data-active={active ?? undefined}

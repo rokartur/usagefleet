@@ -53,6 +53,7 @@ export function DeviceGroupSelect({
 			<div className='[&_label]:sr-only'>
 				<SelectRoot
 					label={t('groupLabel', { name: deviceName })}
+					placeholder={t('ungrouped')}
 					value={selected}
 					onValueChange={setSelected}
 					options={groups.map(g => ({ label: g.name, value: g.id }))}

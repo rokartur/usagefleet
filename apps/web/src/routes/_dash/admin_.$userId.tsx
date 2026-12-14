@@ -47,6 +47,7 @@ function AdminUserPage() {
 							accounts={accounts.map(a => a.dash)}
 							setup={null}
 							poll={false}
+							history={history}
 							notConnected={<p className='text-sm text-secondary'>{t('noUsage')}</p>}
 						>
 							{/* One page here, not three: the history and the windows sit under the live cards. */}
