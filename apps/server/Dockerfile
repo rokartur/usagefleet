@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 #
 # One image for the whole app: the Elysia API server, which also serves the web
-# client's static build. Build context is the MONOREPO ROOT, not this directory:
+# client's static build. `--target web` builds the client alone behind Caddy, which
+# proxies /api to a service named `api` (usagefleet.com runs the two apart).
+# Build context is the MONOREPO ROOT, not this directory:
 #   NPM_TOKEN=<read:packages token> docker build -f apps/server/Dockerfile --secret id=NPM_TOKEN,env=NPM_TOKEN .
 # (docker-compose.dev.yml and .github/workflows/image.yml do this.)
 
@@ -35,6 +37,12 @@ COPY . .
 # No build-time env needed: bundling never runs the server modules, so the
 # DATABASE_URL guard doesn't fire during the build.
 RUN bun run --filter @usagefleet/web build && bun run --filter @usagefleet/server build
+
+# ---- web: the client's static build alone; /api goes to the `api` service ----
+FROM caddy:2-alpine AS web
+COPY apps/web/Caddyfile /etc/caddy/Caddyfile
+COPY --from=builder /repo/apps/web/dist /srv
+EXPOSE 3000
 
 # ---- runner: Bun, no node_modules (the bundles carry every dependency), non-root ----
 FROM oven/bun:1-alpine AS runner
