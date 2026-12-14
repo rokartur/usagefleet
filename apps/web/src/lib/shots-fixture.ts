@@ -258,3 +258,115 @@ export const history: HistoryDTO = {
 	groups: GROUPS,
 	rows: historyRows(),
 }
+
+/** Six pooled accounts as [label, 5h %, week %, hours to the 5h reset]. */
+const POOL_ACCOUNTS = [
+	['artur@unisic.app', 92, 71, 0.7],
+	['ops@bekent.pl', 64, 58, 1.9],
+	['claude-03@rokartur.com', 100, 88, 0.2],
+	['claude-04@rokartur.com', 18, 34, 3.7],
+	['dev@unisic.app', 0, 12, 4.6],
+	['team@bekent.pl', 41, 49, 3],
+] as const
+
+/** Fifteen groups as [name, slice % or null for watch-only, devices, minutes since last use,
+ *  points of each account in the 5h window, then in the week, by account index]. */
+const POOL_GROUPS: [string, number | null, number, number, Record<number, number>, Record<number, number>][] = [
+	['Backend', 14, 6, 1, { 0: 41, 2: 52 }, { 0: 24, 2: 27 }],
+	['Agents CI', 12, 8, 2, { 2: 41, 5: 32 }, { 0: 6, 2: 38, 5: 19 }],
+	['Frontend', 12, 5, 2, { 0: 22, 1: 18 }, { 0: 14, 1: 10, 5: 11 }],
+	['Mobile', 8, 3, 4, { 1: 21, 5: 4 }, { 1: 16, 5: 4 }],
+	['Data', 8, 3, 11, { 2: 5, 3: 9 }, { 2: 12, 3: 14 }],
+	['Infra', 7, 2, 25, { 1: 8, 3: 3 }, { 1: 9, 3: 5 }],
+	['Research', 7, 2, 38, { 0: 12 }, { 0: 9, 3: 8, 5: 6 }],
+	['QA bots', 6, 4, 1, { 1: 9 }, { 1: 8, 4: 6 }],
+	['Interns', 4, 3, 60, { 0: 3, 5: 2 }, { 0: 4, 2: 7, 5: 4 }],
+	['Support', 5, 2, 180, { 1: 4 }, { 1: 5, 4: 2 }],
+	['Design', 5, 2, 1400, {}, { 1: 3 }],
+	['Docs', 4, 1, 2900, {}, { 1: 2, 4: 1 }],
+	['Marketing site', 4, 1, 4300, {}, { 4: 1 }],
+	['Founders', null, 2, 1, { 0: 11 }, { 0: 9 }],
+	['Home lab', null, 1, 360, { 3: 3 }, { 3: 4 }],
+]
+const POOL_COLORS = ['#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#f97316', '#84cc16', '#10b981', '#14b8a6', '#06b6d4']
+
+/** One account's row for a pooled group. The pool restacks the slices and budgets from the
+ *  points, so only the points, the devices and the spend have to be right. */
+function poolGroup(i: number, account: number): LiveGroupUsage | null {
+	const [name, slice, devices, idleMin, session, week] = POOL_GROUPS[i]
+	const sessionPct = session[account] ?? 0
+	const weeklyPct = week[account] ?? 0
+	if (sessionPct === 0 && weeklyPct === 0) {
+		return null
+	}
+	const lastUsedAt = new Date(NOW - idleMin * MIN).toISOString()
+	// The devices sit on the first account the group spent this week.
+	const home = Number(Object.keys(week)[0]) === account
+	const weekly = [
+		model('claude-opus-4-6', 'Opus 4.6', weeklyPct * 90_000),
+		model('claude-sonnet-4-6', 'Sonnet 4.6', weeklyPct * 40_000),
+	]
+	const sessionModels = sessionPct > 0 ? [model('claude-opus-4-6', 'Opus 4.6', sessionPct * 15_000)] : []
+	return {
+		color: POOL_COLORS[i % POOL_COLORS.length],
+		devices: home
+			? Array.from({ length: devices }, (_, d) => ({
+					id: `pool-g${i}-d${d}`,
+					lastSeenAt: new Date(NOW - (d + 1) * 40_000).toISOString(),
+					lastUsedAt: new Date(NOW - (idleMin + d * 7) * MIN).toISOString(),
+					name: `${name.toLowerCase().replaceAll(' ', '-')}-${d + 1}`,
+				}))
+			: [],
+		groupId: `pool-g${i}`,
+		lastUsedAt,
+		models: weekly,
+		name,
+		slicePct: slice,
+		sessionSliceLeftPct: slice,
+		weeklySliceLeftPct: slice,
+		sessionAccountPct: sessionPct,
+		sessionBudgetPct: slice === null ? sessionPct : (sessionPct / slice) * 100,
+		sessionCostPct: slice === null ? sessionPct : (sessionPct / slice) * 100,
+		sessionModels,
+		sessionTokens: sessionPct * 15_000,
+		sessionTotalTokens: totals(sessionPct * 15_000).totalTokens,
+		sessionCostUsd: sessionModels.reduce((sum, m) => sum + m.costUsd, 0),
+		weeklyCostUsd: weekly.reduce((sum, m) => sum + m.costUsd, 0),
+		sessionCostLimitUsd: null,
+		weeklyCostLimitUsd: name === 'Backend' ? 40 : null,
+		weeklyAccountPct: weeklyPct,
+		weeklyBudgetPct: slice === null ? weeklyPct : (weeklyPct / slice) * 100,
+		weeklyCostPct: slice === null ? weeklyPct : (weeklyPct / slice) * 100,
+		weeklyTokens: weeklyPct * 130_000,
+		weeklyTotalTokens: totals(weeklyPct * 130_000).totalTokens,
+		watchOnly: slice === null,
+	}
+}
+
+export const poolAccounts: DashboardDTO[] = POOL_ACCOUNTS.map(([label, fiveHourPct, sevenDayPct, resetHours], a) => ({
+	...dashboard,
+	accountId: `pool-a${a}`,
+	accountLabel: label,
+	fiveHourPct,
+	fiveHourPoints: [],
+	fiveHourResetsAt: fiveHourPct > 0 ? new Date(NOW + resetHours * HOUR).toISOString() : null,
+	groups: POOL_GROUPS.flatMap((_, i) => poolGroup(i, a) ?? []),
+	modelLimits: [],
+	sessionProjection: null,
+	sevenDayPct,
+	sevenDayPoints: [],
+	sevenDayResetsAt: new Date(NOW + (a + 1) * 19 * HOUR).toISOString(),
+	spend: {
+		month: spendPeriod(sevenDayPct * 900_000, sevenDayPct * 4.1),
+		week: spendPeriod(sevenDayPct * 200_000, sevenDayPct * 0.9),
+	},
+}))
+
+export const pool = POOL_ACCOUNTS.map((_, a) => ({ id: `pool-a${a}`, provider: 'claude' as const }))
+
+/** The default history's rows dealt out to the pooled groups, so every group gets a trend line. */
+export const poolHistory: HistoryDTO = {
+	devices: [],
+	groups: [],
+	rows: history.rows.map((row, i) => ({ ...row, groupId: `pool-g${i % POOL_GROUPS.length}` })),
+}

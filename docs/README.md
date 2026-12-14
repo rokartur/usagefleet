@@ -85,7 +85,6 @@ already does the thing; a second copy drifts from the first. A row reads
 | The usage history and past windows, loaded after the page | `hooks/use-analysis.ts::useAnalysis` |
 | A number, a panel, a group's bar | `components/usage-ui.tsx::Num`, `components/usage-ui.tsx::Section`, `components/usage-ui.tsx::PANEL`, `components/usage-ui.tsx::UsageBar` |
 | Usage over a period, cut by group, model, device or source | `lib/usage-view.ts::usageView`, drawn by `components/dashboard/UsageTrend.tsx::UsageTrend` |
-| A meter with a forecast and marks | `components/usage-meter.tsx` |
 | "42m ago", a countdown to a reset | `components/RelativeTime.tsx::RelativeTime`, `components/ResetCountdown.tsx` |
 | A group color | `lib/group-colors.ts::GROUP_COLORS` |
 | Any other control | `@rokartur/ui`, see below |
@@ -111,7 +110,7 @@ A model knows the stock library and the usual stack. This project differs here.
 
 | Library | What differs | Read |
 | --- | --- | --- |
-| `@rokartur/ui` | Private, on GitHub Packages. Import `@rokartur/ui/<id>` and add `@import '@rokartur/ui/sources/<id>.css'` to `apps/web/src/styles/globals.css`, or the control renders unstyled. Docs per item: `node_modules/@rokartur/ui/components/ui/<id>.md`. Two controls it lacks stay app code: `components/usage-meter.tsx` (forecast, mark, chart) and `components/activity-heatmap.tsx` (fractional values, localized). Installing needs a `read:packages` token for `npm.pkg.github.com` in `~/.npmrc`; Docker takes it as the `NPM_TOKEN` BuildKit secret, CI from the `NPM_TOKEN` repo secret. Self-hosters never build: `docker-compose.yml` pulls the image `.github/workflows/image.yml` publishes. | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
+| `@rokartur/ui` | Private, on GitHub Packages. Import `@rokartur/ui/<id>` and add `@import '@rokartur/ui/sources/<id>.css'` to `apps/web/src/styles/globals.css`, or the control renders unstyled. Docs per item: `node_modules/@rokartur/ui/components/ui/<id>.md`. One control it lacks stays app code: `components/activity-heatmap.tsx` (fractional values, localized). Installing needs a `read:packages` token for `npm.pkg.github.com` in `~/.npmrc`; Docker takes it as the `NPM_TOKEN` BuildKit secret, CI from the `NPM_TOKEN` repo secret. Self-hosters never build: `docker-compose.yml` pulls the image `.github/workflows/image.yml` publishes. | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | TanStack Router | A Vite SPA with file-based routes, not TanStack Start: no server functions, no SSR. A loader calls the API. `src/routeTree.gen.ts` is generated and gitignored, so a fresh clone typechecks only after one `bun run build`. | [architecture.md](architecture.md), "Web client" |
 | Elysia and Eden | Web routes answer through seroval, not plain JSON, so a `Date` or `undefined` reaches the browser as itself; `apps/web/src/lib/api.ts` decodes it. A form post is read with `request.formData()` under `parse: 'none'`. The web client imports only types from the server. | [architecture.md](architecture.md), "API server" |
 | React | React 19 with the React Compiler, which memoizes. A hand-written `useMemo` or `useCallback` needs a reason the compiler cannot see. | |

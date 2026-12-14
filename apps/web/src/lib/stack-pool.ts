@@ -12,9 +12,11 @@ export interface ResetStep {
 	pct: number
 }
 
-/** `limit` in percent: one account holds 100, a pool of two 200. The reset steps are empty outside a pool. */
+/** `limit` in percent: one account holds 100, a pool of two 200. The reset steps are empty outside a pool;
+ *  `accounts` are the dashboards folded in, the one itself outside a pool. */
 export type StackedDashboard = Omit<DashboardDTO, 'modelLimits'> & {
 	limit: number
+	accounts: DashboardDTO[]
 	fiveHourResets: ResetStep[]
 	sevenDayResets: ResetStep[]
 	modelLimits: (ModelLimitDTO & { limit: number; resets: ResetStep[] })[]
@@ -29,6 +31,7 @@ export function stackPool(dashes: DashboardDTO[], pool: { id: string; provider: 
 	const single = (d: DashboardDTO): StackedDashboard => ({
 		...d,
 		limit: 100,
+		accounts: [d],
 		fiveHourResets: [],
 		sevenDayResets: [],
 		modelLimits: d.modelLimits.map(m => ({ ...m, limit: 100, resets: [] })),
@@ -60,7 +63,7 @@ function stackDashboards(own: DashboardDTO[], provider: PoolProvider): StackedDa
 	)
 	return {
 		accountId: `pool:${provider}`,
-		accountLabel: `${PROVIDER_NAMES[provider]} pool: ${own.map(d => d.accountLabel ?? '?').join(', ')}`,
+		accountLabel: `${PROVIDER_NAMES[provider]} pool`,
 		connected: own.some(d => d.connected),
 		source: own[0].source,
 		reportedAt: latest(own.map(d => d.reportedAt)),
@@ -93,6 +96,7 @@ function stackDashboards(own: DashboardDTO[], provider: PoolProvider): StackedDa
 			(a, b) => ({ ...a, pct: a.pct + b.pct }),
 		),
 		limit: n * 100,
+		accounts: own,
 	}
 }
 

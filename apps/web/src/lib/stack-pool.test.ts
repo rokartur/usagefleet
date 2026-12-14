@@ -34,6 +34,7 @@ describe(stackPool, () => {
 		expect(stacked.sevenDayPct).toBe(44)
 		expect(stacked.spend.week.costUsd).toBeCloseTo(2 * dashboard.spend.week.costUsd)
 		expect(stacked.modelLimits[0]).toMatchObject({ limit: 200, pct: 104 })
+		expect(stacked.accounts).toStrictEqual([a, b])
 	})
 
 	it('budgets each group against its slice of the whole pool', () => {
@@ -67,5 +68,6 @@ describe(stackPool, () => {
 			['a', 100],
 			['c', 100],
 		])
+		expect(stacked[0].accounts).toStrictEqual([a])
 	})
 })
