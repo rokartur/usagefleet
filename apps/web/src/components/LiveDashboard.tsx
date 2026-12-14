@@ -730,7 +730,6 @@ function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: Dashboar
 							))}
 							<th className='px-3 pb-2 font-medium'>{t('sliceColumn')}</th>
 							<th className='px-3 pb-2 font-medium'>{t('lastUseColumn')}</th>
-							<th className='px-3 pb-2 text-right font-medium'>{t('devices')}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -765,7 +764,6 @@ function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: Dashboar
 									<td className='px-3 py-3 whitespace-nowrap'>
 										<LastUseCell group={g} now={now} />
 									</td>
-									<td className='px-3 py-3 text-right text-secondary'>{g.devices.length}</td>
 								</tr>
 							)
 						})}
