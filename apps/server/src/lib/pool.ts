@@ -490,6 +490,9 @@ async function storeReading(account: PoolAccount, reading: Reading & { modelLimi
 }
 
 const READING_MAX_AGE_MS = 60_000
+// Per account, when oauth/usage was last read. Not limitsReportedAt: every pool reply's headers bump that,
+// and they carry no per-model caps, so a busy account would never read its Fable limit.
+const oauthReadAt = new Map<string, number>()
 
 /**
  * Reads each pooled Claude account's windows from oauth/usage, the endpoint the collector reads.
@@ -498,8 +501,11 @@ const READING_MAX_AGE_MS = 60_000
 export async function refreshPoolReadings(userId: string) {
 	const now = new Date()
 	const stale = (await poolAccounts(userId, 'claude')).filter(
-		a => !a.limitsReportedAt || now.getTime() - a.limitsReportedAt.getTime() > READING_MAX_AGE_MS,
+		a => now.getTime() - (oauthReadAt.get(a.id) ?? 0) > READING_MAX_AGE_MS,
 	)
+	for (const account of stale) {
+		oauthReadAt.set(account.id, now.getTime())
+	}
 	await Promise.all(
 		stale.map(account =>
 			readOauthUsage(account)
