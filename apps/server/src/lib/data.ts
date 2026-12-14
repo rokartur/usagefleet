@@ -1354,12 +1354,13 @@ async function loadWindowAggregates(
 	sets: { view: AccountView; spans: WindowSpan[] }[],
 ): Promise<WindowAggRow[][]> {
 	const perSet: WindowAggRow[][] = sets.map(() => [])
+	const sortedSpans = sets.map(s => s.spans.toSorted((a, b) => a.start - b.start))
 	const setValues: SQL[] = []
-	for (const [i, { view, spans }] of sets.entries()) {
-		if (spans.length === 0) {
+	for (const [i, { view }] of sets.entries()) {
+		const sorted = sortedSpans[i]
+		if (sorted.length === 0) {
 			continue
 		}
-		const sorted = spans.toSorted((a, b) => a.start - b.start)
 		const stamps = (key: 'start' | 'end') =>
 			sql`ARRAY[${sql.join(
 				sorted.map(s => sql`${new Date(s[key]).toISOString()}`),
@@ -1402,7 +1403,7 @@ async function loadWindowAggregates(
     )
     SELECT
       win.win_set AS set,
-      extract(epoch from win.starts[k.b])::bigint AS bin,
+      k.b AS bin,
       folded.group_id AS group_id,
       folded.model AS model,
       sum(folded.input_tokens)::bigint AS input,
@@ -1425,7 +1426,8 @@ async function loadWindowAggregates(
 
 	const rows = result as unknown as {
 		set: number
-		bin: string
+		/** 1-based index into the set's sorted spans, as width_bucket counts. */
+		bin: number
 		group_id: string | null
 		model: string | null
 		input: string
@@ -1446,7 +1448,7 @@ async function loadWindowAggregates(
 			totalTokens: Number(r.input) + Number(r.output) + Number(r.cache_creation) + Number(r.cache_read),
 		}
 		perSet[r.set].push({
-			binStart: Number(r.bin) * 1000,
+			binStart: sortedSpans[r.set][r.bin - 1].start,
 			groupId: r.group_id,
 			model: r.model,
 			totals,
