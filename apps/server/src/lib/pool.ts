@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { isHosted } from '@usagefleet/shared/site'
 import { reportedWindows } from '@usagefleet/shared/usage/limits'
 import {
 	codexLimitedUntil,
@@ -119,9 +118,6 @@ export async function poolAccounts(userId: string, provider?: PoolProvider): Pro
 	return rows.flatMap(row => (row.oauthSealed === null ? [] : [{ ...row, oauthSealed: row.oauthSealed }]))
 }
 
-/** ChatGPT and Grok subscriptions are pooled on self-hosted servers only: the hosted service refuses them. */
-export const providerAllowed = (provider: PoolProvider) => provider === 'claude' || !isHosted()
-
 const sessionOf = (req: Request) =>
 	(req.headers.get('x-session-id') ?? req.headers.get('session_id') ?? req.headers.get('x-grok-conv-id'))?.slice(
 		0,
@@ -130,9 +126,6 @@ const sessionOf = (req: Request) =>
 
 /** Runs one request on the pool: the session's account first, the next one when the provider answers 429. */
 export async function sendPool(device: Device, req: Request, call: PoolCall): Promise<Response> {
-	if (!providerAllowed(call.provider)) {
-		return apiError(403, 'permission_error', 'Codex and Grok pools run on self-hosted servers only.')
-	}
 	const accounts = await poolAccounts(device.userId, call.provider)
 	if (accounts.length === 0) {
 		return apiError(400, 'invalid_request_error', `No ${call.provider} account is connected to the pool.`)
@@ -206,7 +199,7 @@ function readingOf(provider: PoolProvider, headers: Headers) {
 
 const modelList = type({
 	'data?': type({ id: '0 < string <= 200' }).array(),
-	'models?': type({ slug: '0 < string <= 200' }).array(),
+	'models?': type({ slug: '0 < string <= 200', 'context_window?': 'number | null', 'visibility?': 'string' }).array(),
 })
 
 /**
@@ -228,15 +221,23 @@ export async function listPoolModels(device: Device, req: Request): Promise<Resp
 	const paths = { claude: '/models?limit=1000', codex: `/models?client_version=${codexVersion}`, grok: '/models' }
 	const lists = await Promise.all(
 		(['claude', 'codex', 'grok'] as const).map(async provider => {
-			if (!providerAllowed(provider)) {
-				return []
-			}
 			for (const account of accounts.filter(a => a.provider === provider)) {
 				const res = await askAccount(account, paths[provider], req)
 				const parsed = res?.ok ? modelList(await res.json()) : null
 				if (parsed && !(parsed instanceof type.errors)) {
-					const ids = [...(parsed.data ?? []).map(m => m.id), ...(parsed.models ?? []).map(m => m.slug)]
-					return ids.map(id => ({ created: 0, id, object: 'model', owned_by: provider }))
+					const model = (id: string, contextWindow?: number) => ({
+						context_window: contextWindow,
+						created: 0,
+						id,
+						object: 'model',
+						owned_by: provider,
+					})
+					// Codex lists internal models too: only `visibility: list` ones show in its own picker.
+					const codex = (parsed.models ?? []).filter(m => (m.visibility ?? 'list') === 'list')
+					return [
+						...(parsed.data ?? []).map(m => model(m.id)),
+						...codex.map(m => model(m.slug, m.context_window ?? undefined)),
+					]
 				}
 			}
 			return []

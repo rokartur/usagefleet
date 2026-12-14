@@ -38,7 +38,7 @@ import {
 } from '../lib/data'
 import { deviceLimit } from '../lib/device-limit'
 import { isAdminEmail, signupEnabled } from '../lib/flags'
-import { poolAccounts, providerAllowed, refreshPoolReadings } from '../lib/pool'
+import { poolAccounts, refreshPoolReadings } from '../lib/pool'
 import { pushPublicKey, RESET_PUSH_MIN_PCT } from '../lib/reset-push'
 import { getSession } from '../lib/session'
 import { userModule, webModule } from '../lib/web-module'
@@ -149,7 +149,7 @@ async function poolView(userId: string) {
 		return null
 	}
 	const now = new Date()
-	const providers = (['claude', 'codex', 'grok'] as const).filter(providerAllowed)
+	const providers = ['claude', 'codex', 'grok'] as const
 	return {
 		accounts: accounts.map(a => ({
 			id: a.id,

@@ -243,8 +243,6 @@ wire_api = "responses"
 env_key = "USAGEFLEET_DEVICE_TOKEN"
 ```
 
-- ChatGPT and Grok accounts are pooled on self-hosted servers only (`providerAllowed`): the
-  hosted origin refuses them in `sendPool`, `/v1/models` and the connect actions.
 - Accounts are `claude_account` rows with `provider` set. The user connects each one on
   `/account` (`lib/pool-oauth.ts`): Claude's OAuth code flow with a pasted `code#state`,
   ChatGPT's with the pasted `localhost:1455` address its redirect lands on (nothing listens

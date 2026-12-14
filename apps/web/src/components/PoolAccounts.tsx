@@ -33,7 +33,7 @@ export interface PoolView {
 		weekResetsAt: string | null
 	})[]
 	used: (Windows & { count: number; provider: Provider })[]
-	canAdd: Provider[]
+	canAdd: readonly Provider[]
 }
 
 /** The accounts the pool serves from, each with its provider's own percentages, and their sum per provider. */
