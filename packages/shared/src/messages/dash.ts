@@ -248,7 +248,6 @@ const en = {
 		groupContents:
 			'{devices, plural, one {# device} other {# devices}} · {models, plural, one {# model} other {# models}}',
 		models: 'Models',
-		fullHistory: 'Full history',
 		fullMark: '100% at {clock}',
 		searchGroups: 'Search groups',
 		modelRequests: '{count, plural, one {# request} other {# requests}}',
@@ -722,7 +721,6 @@ const pl: typeof en = {
 		groupContents:
 			'{devices, plural, one {# urządzenie} few {# urządzenia} many {# urządzeń} other {# urządzenia}} · {models, plural, one {# model} few {# modele} many {# modeli} other {# modelu}}',
 		models: 'Modele',
-		fullHistory: 'Pełna historia',
 		searchGroups: 'Szukaj grupy',
 		fullMark: '100% o {clock}',
 		modelRequests: '{count, plural, one {# zapytanie} few {# zapytania} many {# zapytań} other {# zapytania}}',
