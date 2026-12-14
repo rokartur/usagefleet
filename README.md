@@ -62,33 +62,85 @@ percentages leave the machine.
 
 ## Self-host
 
-The server is one Docker image and a Postgres database.
+One Docker image and a Postgres database. You need a Linux box with Docker
+Compose and a domain pointing at it. Nothing is built locally: compose pulls
+`ghcr.io/rokartur/usagefleet:latest`.
+
+**1. Get the two files**
 
 ```bash
-git clone https://github.com/rokartur/usagefleet && cd usagefleet
-cp .env.example .env   # set POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
-                       # ADMIN_EMAILS and ADMIN_PASSWORD
-docker compose up -d   # pulls ghcr.io/rokartur/usagefleet, migrates at boot
+mkdir usagefleet && cd usagefleet
+curl -fsSLO https://raw.githubusercontent.com/rokartur/usagefleet/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/rokartur/usagefleet/main/.env.example -o .env
 ```
 
-The app listens on `127.0.0.1:3000`; put an HTTPS reverse proxy in front of it
-and set `BETTER_AUTH_URL` to the public origin. Sign in with an `ADMIN_EMAILS`
-address and `ADMIN_PASSWORD`, then change the password on `/account`.
+**2. Fill in `.env`**
 
-Sign-in is email and password only, and the server sends no mail. Accounts are
-created on `/admin`, where an admin also sets a new password for anyone who
-forgot theirs and an optional device limit per account. `ALLOW_SIGNUP=true`
-opens the sign-up form to visitors.
+| Variable | Value |
+|----------|-------|
+| `POSTGRES_PASSWORD` | a long random string: `openssl rand -hex 24` |
+| `BETTER_AUTH_SECRET` | `openssl rand -base64 32`; keep it, it also encrypts stored tokens |
+| `BETTER_AUTH_URL` | your public origin, e.g. `https://usage.example.com` |
+| `ADMIN_EMAILS` | your email; this account gets `/admin` |
+| `ADMIN_PASSWORD` | first password for that account, 8+ characters |
+| `TRUST_PROXY` | `1` with one reverse proxy in front (step 4) |
 
-Point each collector at your server when you pair it (the command on the Fleet
-page already carries the flag):
+Everything else is optional and explained in [`.env.example`](.env.example):
+open sign-up (`ALLOW_SIGNUP`), proxy addresses (`TRUSTED_PROXIES`), browser
+push notifications (`VAPID_*`).
+
+**3. Start it**
 
 ```bash
+docker compose up -d
+docker compose logs -f web   # migrations run at boot
+```
+
+The app listens on `127.0.0.1:3000` only, never on a public interface.
+
+**4. Put HTTPS in front**
+
+Any reverse proxy works. With [Caddy](https://caddyserver.com) on the same host
+this `Caddyfile` is the whole config, certificate included:
+
+```
+usage.example.com {
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+`BETTER_AUTH_URL` must be the `https://` address users open, or sign-in fails.
+
+**5. Sign in and pair machines**
+
+Sign in with the `ADMIN_EMAILS` address and `ADMIN_PASSWORD`, change the password
+on `/account`, then clear `ADMIN_PASSWORD` in `.env`. Add a device on the Fleet
+page and run the command it shows on that machine. It names your server:
+
+```bash
+npm i -g @usagefleet/cli
 usagefleet login <token> --endpoint https://usage.example.com
 ```
 
-There are no plans. An account has no device limit until an admin (`ADMIN_EMAILS`)
-sets one for it in `/admin`.
+Without `--endpoint` the collector reports to usagefleet.com.
+
+**Users.** The server sends no mail. An admin creates accounts and resets
+passwords on `/admin`, and can set a device limit per account (none by default).
+`ALLOW_SIGNUP=true` lets anyone with the URL register.
+
+**Update.** Every push to `main` publishes a new image:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+**Back up.** All history lives in the `pgdata` volume; `docker compose down -v`
+deletes it.
+
+```bash
+docker compose exec -T db pg_dump -U app app > usagefleet.sql        # back up
+docker compose exec -T db psql -U app app < usagefleet.sql           # restore into an empty db
+```
 
 ## Also in the box
 
