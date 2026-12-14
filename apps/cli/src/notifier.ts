@@ -16,7 +16,7 @@ export interface NotifyConfig {
 
 /** Thresholds per mode. `critical` thins out near the wall on purpose: the last
  *  few points are where a window is actually lost, so they get a tenth-of-a-point
- *  step. Mirrored by the Devices page (apps/web/src/lib/notify-modes.ts). */
+ *  step. Mirrored by the Devices page (packages/shared/src/notify-modes.ts). */
 export const NOTIFY_MODES: Record<NotifyMode, number[]> = {
 	critical: [80, 90, 95, 96, 97, 98, 99, 99.1, 99.2, 99.3, 99.4, 99.5, 99.6, 99.7, 99.8, 99.9, 100],
 	off: [],

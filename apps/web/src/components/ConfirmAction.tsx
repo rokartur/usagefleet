@@ -19,7 +19,7 @@ export function ConfirmAction({
 	successMessage,
 	children,
 }: {
-	/** Server function taking a FormData with a single `id` field. */
+	/** Action taking a FormData with a single `id` field. */
 	action: FormAction
 	id: string
 	title: string

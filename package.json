@@ -3,20 +3,24 @@
 	"private": true,
 	"license": "GPL-3.0-or-later",
 	"workspaces": [
-		"apps/*"
+		"apps/*",
+		"packages/*"
 	],
 	"type": "module",
 	"scripts": {
-		"dev": "bun --env-file=.env run --filter web dev",
-		"build": "bun --env-file=.env run --filter web build",
-		"start": "bun --env-file=.env run --filter web start",
+		"dev": "bun --env-file=.env run --parallel dev:server dev:web",
+		"dev:server": "bun --env-file=.env run --filter @usagefleet/server dev",
+		"dev:web": "bun run --filter @usagefleet/web dev",
+		"build": "bun run --filter @usagefleet/web build && bun run --filter @usagefleet/server build",
+		"start": "bun --env-file=.env run --filter @usagefleet/server start",
 		"test": "bun run --filter '*' test",
+		"typecheck": "bun run --filter '@usagefleet/*' typecheck",
 		"lint": "oxlint",
 		"format": "oxfmt .",
 		"format:check": "oxfmt --check .",
-		"db:generate": "bun --env-file=.env run --filter web db:generate",
-		"db:studio": "bun --env-file=.env run --filter web db:studio",
-		"db:migrate": "bun --env-file=.env run --filter web db:migrate",
+		"db:generate": "bun --env-file=.env run --filter @usagefleet/server db:generate",
+		"db:studio": "bun --env-file=.env run --filter @usagefleet/server db:studio",
+		"db:migrate": "bun --env-file=.env run --filter @usagefleet/server db:migrate",
 		"check": "ultracite check",
 		"fix": "ultracite fix"
 	},

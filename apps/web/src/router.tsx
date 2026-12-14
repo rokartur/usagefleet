@@ -18,22 +18,26 @@ import { SiteHeader } from '@/components/site-header'
 import { buttonClassName } from '@/lib/link-button'
 import { routeTree } from './routeTree.gen'
 
-export function getRouter() {
-	return createRouter({
-		routeTree,
-		scrollRestoration: true,
-		// Dashboard data is live usage; refetch on every navigation rather than
-		// serving a stale loader result.
-		defaultPreload: 'intent',
-		defaultStaleTime: 0,
-		defaultErrorComponent: RouteError,
-		defaultPendingComponent: RoutePending,
-		defaultNotFoundComponent: RouteNotFound,
-	})
+export const router = createRouter({
+	routeTree,
+	scrollRestoration: true,
+	// Dashboard data is live usage; refetch on every navigation rather than
+	// serving a stale loader result.
+	defaultPreload: 'intent',
+	defaultStaleTime: 0,
+	defaultErrorComponent: RouteError,
+	defaultPendingComponent: RoutePending,
+	defaultNotFoundComponent: RouteNotFound,
+})
+
+declare module '@tanstack/react-router' {
+	interface Register {
+		router: typeof router
+	}
 }
 
 /** A dropped connection surfaces as `TypeError: Failed to fetch` from the
- *  serverFn client, with no status to key off. */
+ *  API client, with no status to key off. */
 const isFetchFailure = (error: unknown) => error instanceof TypeError && error.message.toLowerCase().includes('fetch')
 
 /** One boundary for the whole app: the root shell always renders, so a failed

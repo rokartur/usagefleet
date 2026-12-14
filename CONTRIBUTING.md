@@ -12,8 +12,10 @@ bun run db:migrate
 bun run dev            # http://localhost:3000
 ```
 
-Two workspaces, one lockfile: `apps/web` (TanStack Start + better-auth +
-Drizzle + Postgres) and `apps/cli` (`@usagefleet/cli`, zero runtime deps,
+Workspaces, one lockfile: `apps/server` (Elysia + better-auth + Drizzle +
+Postgres, `@usagefleet/server`), `apps/web` (the browser client: Vite, React 19 with
+the React Compiler, TanStack Router), `packages/shared` (usage math, messages) and
+`apps/cli` (`@usagefleet/cli`, zero runtime deps,
 Node ≥ 20). Bun is the package manager; do not add a `package-lock.json`.
 
 ## Before you open a PR
@@ -23,12 +25,12 @@ bun run format   # oxfmt: tabs, single quotes, no semicolons, 120 cols
 bun run lint     # oxlint
 bun run test     # usage math + collector unit tests
 
-cd apps/web && bunx tsc --noEmit   # ci.yml gates every PR on both workspaces
+bun run typecheck                  # server, shared and web; ci.yml gates every PR on it
 cd apps/cli && bunx tsc --noEmit   # release.yml also gates every npm publish on this
 ```
 
 `apps/web`'s typecheck needs `src/routeTree.gen.ts`, which is gitignored and
-written by the vite plugin, so run `bun run dev` or `bun run build` there once
+written by the router's vite plugin, so run `bun run dev` or `bun run build` once
 after a fresh clone.
 
 Commits are Conventional Commits: `type(scope): imperative subject`, where type
@@ -45,14 +47,14 @@ one logical change.
 - [`AGENTS.md`](AGENTS.md) — the invariants, in short form. They are the part
   that silently produces wrong numbers when broken.
 
-Usage math lives in `apps/web/src/lib/usage/` as pure functions with vitest
+Usage math lives in `packages/shared/src/usage/` as pure functions with vitest
 cover; routes and components read it, never reimplement it. New math needs a
 test. UI controls come from `@rokartur/ui`, a private package on GitHub Packages:
 `bun install` needs a token with `read:packages` and access to the package in `~/.npmrc`
 (`//npm.pkg.github.com/:_authToken=<token>`).
 
-Schema change: edit `apps/web/src/db/schema.ts`, run `bun run db:generate`,
-commit the generated SQL under `apps/web/drizzle/`. Migrations run at container
+Schema change: edit `apps/server/src/db/schema.ts`, run `bun run db:generate`,
+commit the generated SQL under `apps/server/drizzle/`. Migrations run at container
 boot, so a bad one takes the app down with it.
 
 ## Blast radius

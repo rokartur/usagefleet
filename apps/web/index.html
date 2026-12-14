@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" class="h-full antialiased">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- Shown until React mounts; main.tsx drops it so React's own <title> is the only one. -->
+		<title data-static>UsageFleet</title>
+		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)" />
+		<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<!-- Applies the stored theme before the first paint, so a refresh does not flash the light palette.
+		     Mirrors the ThemeProvider props in __root.tsx: storage key "theme", data-theme attribute, dark default. -->
+		<script>
+			try {
+				var t = localStorage.getItem('theme') || 'dark'
+				var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+				var e = document.documentElement
+				e.dataset.theme = d ? 'dark' : 'light'
+				e.style.colorScheme = d ? 'dark' : 'light'
+			} catch (_) {}
+		</script>
+		<!-- Vexdock analytics, served first-party by the proxy in front of this app. -->
+		<script src="/_vx/script.js" defer></script>
+	</head>
+	<body class="flex min-h-full flex-col bg-background font-sans text-foreground">
+		<div id="root" class="flex min-h-full flex-1 flex-col"></div>
+		<script type="module" src="/src/main.tsx"></script>
+	</body>
+</html>

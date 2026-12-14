@@ -4,9 +4,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useTranslations } from 'use-intl'
 import { toastPromise } from '@/lib/toast'
 
-/** Structural shape of a `createServerFn` fetcher that takes a FormData. Kept
- *  structural (not the generated fetcher type) so the forms don't have to name
- *  one specific server function. */
+/** A FormData action from `lib/actions.ts` (`formAction` in `lib/api.ts`). */
 export type FormAction = (opts: { data: FormData }) => Promise<unknown>
 
 type ActionFormProps = Omit<React.ComponentProps<'form'>, 'action'> & {

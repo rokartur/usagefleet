@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
+import { PACKAGE_URL, REPO_URL } from '@usagefleet/shared/site'
 import { useTranslations } from 'use-intl'
 import { LocaleToggle } from '@/components/locale-toggle'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
-import { PACKAGE_URL, REPO_URL } from '@/lib/site'
 
 /** Public-page footer: the legal pages and the source, plus the theme and
  *  language switches, which live here because signed-out visitors have no

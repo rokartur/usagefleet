@@ -1,12 +1,9 @@
 # Context is the monorepo root, so every pattern needs to match at any depth.
 **/node_modules
-**/.output
-**/.nitro
 **/.tanstack
 **/out
 **/dist
 **/*.tsbuildinfo
-**/migrate.cjs
 .git
 .gitignore
 docker-compose*

@@ -4,7 +4,7 @@
 # followed by `bun run dev` on the host.
 services:
   db:
-    # The base file keeps Postgres off the host on purpose. `vite dev` runs
+    # The base file keeps Postgres off the host on purpose. `bun run dev` runs
     # outside the compose network, so here the port has to be published.
     ports:
       - "${DB_PORT:-5432}:5432"
@@ -16,7 +16,7 @@ services:
     build:
       # Context is the monorepo root so the workspace install sees bun.lock.
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: apps/server/Dockerfile
       target: dev
       # A read:packages token for @rokartur/ui, from the host's NPM_TOKEN.
       secrets:

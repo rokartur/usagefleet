@@ -113,8 +113,10 @@ clicks. The ledger under the chart totals the same slice.
 
 ## Development
 
-Two Bun workspaces, one lockfile: `apps/web` (TanStack Start + better-auth +
-Drizzle + Postgres) and `apps/cli` (`@usagefleet/cli`, zero runtime deps).
+Bun Workspaces, one lockfile: `apps/server` (Elysia + better-auth + Drizzle +
+Postgres, `@usagefleet/server`), `apps/web` (the browser client: Vite, React 19 with
+the React Compiler, TanStack Router), `packages/shared` (usage math, messages) and
+`apps/cli` (`@usagefleet/cli`, zero runtime deps).
 
 ```bash
 docker run -d --name usagefleet-db -e POSTGRES_DB=app -e POSTGRES_USER=app \
@@ -122,18 +124,18 @@ docker run -d --name usagefleet-db -e POSTGRES_DB=app -e POSTGRES_USER=app \
 cp .env.example .env   # one .env at the repo root serves compose and dev
 bun install
 bun run db:migrate
-bun run dev            # http://localhost:3000
+bun run dev            # http://localhost:3000 (Vite; /api goes to the server on :3001)
 bun run test           # usage math + collector unit tests
 ```
 
-Schema changes: edit `apps/web/src/db/schema.ts`, run `bun run db:generate`,
-commit the SQL under `apps/web/drizzle/`.
+Schema changes: edit `apps/server/src/db/schema.ts`, run `bun run db:generate`,
+commit the SQL under `apps/server/drizzle/`.
 
 | Path | What |
 |------|------|
-| `apps/web/src/db/` | Drizzle schema (auth, groups, devices, usage) |
-| `apps/web/src/lib/usage/` | fold, windows, pricing (pure, tested); the group split lives in `lib/data.ts` |
-| `apps/web/src/routes/api/v1/usage.ts` | ingestion endpoint (`x-api-key`, dedup on `uuid`) |
+| `apps/server/src/db/` | Drizzle schema (auth, groups, devices, usage) |
+| `packages/shared/src/usage/` | fold, windows, pricing (pure, tested); the group split lives in `apps/server/src/lib/data.ts` |
+| `apps/server/src/modules/v1/usage.ts` | ingestion endpoint (`x-api-key`, dedup on `uuid`) |
 | `apps/web/src/routes/_dash/` | dashboard, fleet, account, admin |
 | `apps/cli/` | the `usagefleet` collector |
 

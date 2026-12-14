@@ -9,12 +9,12 @@ import {
 } from '@rokartur/ui/select'
 import { Switch } from '@rokartur/ui/switch'
 import { IconBan } from '@tabler/icons-react'
+import { NOTIFY_MODES } from '@usagefleet/shared/notify-modes'
+import type { NotifyMode } from '@usagefleet/shared/notify-modes'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { assignDeviceGroup, revokeDevice, setDeviceBlocking, setDeviceNotifyMode } from '@/lib/actions'
-import { NOTIFY_MODES } from '@/lib/notify-modes'
-import type { NotifyMode } from '@/lib/notify-modes'
 
 /** Moves a device between groups on change — no separate Save button. */
 export function DeviceGroupSelect({

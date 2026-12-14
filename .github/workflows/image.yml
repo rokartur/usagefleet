@@ -37,7 +37,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: apps/web/Dockerfile
+          file: apps/server/Dockerfile
           target: runner
           push: true
           tags: |

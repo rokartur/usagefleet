@@ -22,8 +22,12 @@ function ShotsPage() {
 	// a 401. Answer it locally so the rig survives longer than one poll.
 	useEffect(() => {
 		const real = window.fetch
-		window.fetch = async (input, init) =>
-			String(input).includes('/api/dashboard') ? Response.json([dashboard]) : real(input, init)
+		// Object.assign keeps fetch's static members (Bun's types require `preconnect`).
+		window.fetch = Object.assign(
+			async (input: RequestInfo | URL, init?: RequestInit) =>
+				String(input).includes('/api/dashboard') ? Response.json([dashboard]) : real(input, init),
+			real,
+		)
 		return () => {
 			window.fetch = real
 		}

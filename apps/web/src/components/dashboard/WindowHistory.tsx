@@ -3,11 +3,11 @@ import type { CSSProperties } from 'react'
 import { EmptyStateBody, EmptyStateDescription, EmptyStateRoot, EmptyStateTitle } from '@rokartur/ui/empty-state'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
+import type { PastWindow, WindowHistoryDTO } from '@usagefleet/server'
+import { formatPct, formatTokens } from '@usagefleet/shared/format'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { overrun, Section, SLICE_TRACK_MAX } from '@/components/usage-ui'
-import type { PastWindow, WindowHistoryDTO } from '@/lib/data'
-import { formatPct, formatTokens } from '@/lib/format'
 
 const KINDS = ['sessions', 'weeks'] as const
 type Kind = (typeof KINDS)[number]

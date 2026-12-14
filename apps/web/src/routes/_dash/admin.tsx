@@ -11,134 +11,22 @@ import {
 } from '@rokartur/ui/sortable-data-table'
 import { Switch } from '@rokartur/ui/switch'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
-import { desc, eq, sql } from 'drizzle-orm'
 import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
 import type { FormAction } from '@/components/ActionForm'
 import { RelativeTime } from '@/components/RelativeTime'
-import { db } from '@/db'
-import { devices, user, userSettings } from '@/db/schema'
-import { createAccount, setPassword } from '@/lib/accounts'
-import { assertDeletable } from '@/lib/auth'
-import { ensureSettings } from '@/lib/data'
-import { parseDeviceLimit } from '@/lib/device-limit'
-import { isAdminEmail } from '@/lib/flags'
+import { api, formAction, unwrap } from '@/lib/api'
 import { buttonClassName } from '@/lib/link-button'
-import { requireAdmin } from '@/lib/session'
 
-/** Newest accounts first, capped: this is an operator list, not a CRM. */
-const LIST_LIMIT = 200
-
-/** Every account with the two numbers an operator actually needs: what it may
- *  hold and what it uses. Two flat queries joined in memory rather than one per user. */
-const adminData = createServerFn().handler(async () => {
-	await requireAdmin()
-	const [accounts, deviceCounts] = await Promise.all([
-		db
-			.select({
-				createdAt: user.createdAt,
-				deviceLimit: userSettings.deviceLimit,
-				email: user.email,
-				enforcedBlocking: userSettings.enforcedBlocking,
-				id: user.id,
-				poolEnabled: userSettings.poolEnabled,
-				username: user.displayUsername,
-			})
-			.from(user)
-			.leftJoin(userSettings, eq(userSettings.userId, user.id))
-			.orderBy(desc(user.createdAt))
-			.limit(LIST_LIMIT),
-		db
-			.select({ n: sql<number>`count(*)::int`, userId: devices.userId })
-			.from(devices)
-			.where(eq(devices.revoked, false))
-			.groupBy(devices.userId),
-	])
-
-	const active = new Map(deviceCounts.map(row => [row.userId, row.n]))
-	return accounts.map(a => ({
-		...a,
-		activeDevices: active.get(a.id) ?? 0,
-		// Mirrors assertDeletable() so the button only shows where it can work.
-		deletable: !isAdminEmail(a.email),
-		// Null when the account never saved a settings row.
-		enforcedBlocking: a.enforcedBlocking ?? false,
-		poolEnabled: a.poolEnabled ?? false,
-	}))
-})
-
-/** Cap (or uncap) how many active devices one account may hold. Empty input clears the limit. */
-const setDeviceLimit = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		const userId = String(formData.get('userId'))
-		const limit = parseDeviceLimit(String(formData.get('deviceLimit') ?? ''))
-		await ensureSettings(userId)
-		await db.update(userSettings).set({ deviceLimit: limit }).where(eq(userSettings.userId, userId))
-	})
-
-/** A new account, made by an admin: the only way in unless ALLOW_SIGNUP=true. */
-const createUser = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		await createAccount(String(formData.get('email')), String(formData.get('password')))
-	})
-
-/** A new password for one account, since no reset link is ever mailed. */
-const setUserPassword = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		await setPassword(String(formData.get('userId')), String(formData.get('password')))
-	})
-
-/** Pin the prompt guard on for one account; see `userSettings.enforcedBlocking`. */
-const setEnforcedBlocking = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		const userId = String(formData.get('userId'))
-		await ensureSettings(userId)
-		await db
-			.update(userSettings)
-			.set({ enforcedBlocking: formData.get('enforcedBlocking') === 'on' })
-			.where(eq(userSettings.userId, userId))
-	})
-
-/** Let one account serve its Claude accounts as a pool; see `userSettings.poolEnabled`. */
-const setPoolEnabled = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		const userId = String(formData.get('userId'))
-		await ensureSettings(userId)
-		await db
-			.update(userSettings)
-			.set({ poolEnabled: formData.get('poolEnabled') === 'on' })
-			.where(eq(userSettings.userId, userId))
-	})
-
-const deleteUser = createServerFn({ method: 'POST' })
-	.inputValidator((formData: FormData) => formData)
-	.handler(async ({ data: formData }) => {
-		await requireAdmin()
-		const [target] = await db
-			.select({ email: user.email, id: user.id })
-			.from(user)
-			.where(eq(user.id, String(formData.get('userId'))))
-		if (!target) {
-			throw new Error('User not found')
-		}
-		assertDeletable(target)
-		// Sessions, devices, groups and usage all cascade from the user row.
-		await db.delete(user).where(eq(user.id, target.id))
-	})
+const setDeviceLimit = formAction('/api/web/admin/device-limit')
+const createUser = formAction('/api/web/admin/users/create')
+const setUserPassword = formAction('/api/web/admin/users/password')
+const setEnforcedBlocking = formAction('/api/web/admin/enforced-blocking')
+const setPoolEnabled = formAction('/api/web/admin/pool-enabled')
+const deleteUser = formAction('/api/web/admin/users/delete')
 
 export const Route = createFileRoute('/_dash/admin')({
-	loader: () => adminData(),
+	loader: () => unwrap(api.admin.users.get()),
 	component: AdminPage,
 })
 

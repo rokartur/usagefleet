@@ -15,7 +15,7 @@ export type OsName = 'mac' | 'linux' | 'windows' | 'other'
 export type UsageSource = 'cli' | 'desktop' | 'pi' | 'jcode' | 'pj' | 'agent'
 
 /** Wire record sent to POST /api/v1/usage. Field names match the server's
- *  `RecordSchema` (apps/web/src/routes/api/v1/usage.ts); a mismatch is a 400,
+ *  `RecordSchema` (apps/server/src/modules/v1/usage.ts); a mismatch is a 400,
  *  which the uploader treats as permanently invalid and skips. */
 export interface UsageRecord {
 	uuid: string

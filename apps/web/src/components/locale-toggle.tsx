@@ -1,6 +1,6 @@
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import { LOCALE_COOKIE, LOCALES } from '@usagefleet/shared/i18n'
 import { useLocale, useTranslations } from 'use-intl'
-import { LOCALE_COOKIE, LOCALES } from '@/lib/i18n'
 
 /** English/Polish segmented control. The choice is a cookie rather than state
  *  because the server reads it to render the first paint. Reloading rather than re-rendering keeps that one read:

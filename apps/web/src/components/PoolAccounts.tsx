@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { Button } from '@rokartur/ui/button'
 import { Dialog, DialogBody, DialogHeader, DialogPopup } from '@rokartur/ui/dialog'
 import { Input } from '@rokartur/ui/input'
+import { formatPct } from '@usagefleet/shared/format'
 import { useLocale, useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
 import { clockLabel } from '@/components/ResetCountdown'
 import { useMounted } from '@/hooks/use-mounted'
 import { connectPoolAccount, disconnectPoolAccount, startPoolLogin } from '@/lib/actions'
-import { formatPct } from '@/lib/format'
 
 interface Windows {
 	fiveHourPct: number

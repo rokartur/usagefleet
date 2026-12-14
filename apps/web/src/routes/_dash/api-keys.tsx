@@ -8,46 +8,15 @@ import {
 	PasswordFieldToggle,
 } from '@rokartur/ui/password-field'
 import { createFileRoute } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
-import { eq } from 'drizzle-orm'
+import type { ApiKeySpend } from '@usagefleet/server'
+import { formatUsd } from '@usagefleet/shared/format'
 import { useLocale, useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
-import { db } from '@/db'
-import { anthropicAdminKeys, consoleSpend } from '@/db/schema'
 import { removeAdminKey, saveAdminKey } from '@/lib/actions'
-import { ADMIN_KEY_PREFIX, apiKeySpend } from '@/lib/anthropic-admin'
-import type { ApiKeySpend } from '@/lib/anthropic-admin'
-import { formatUsd } from '@/lib/format'
-import { requireUser } from '@/lib/session'
-
-const apiKeysData = createServerFn().handler(async () => {
-	const user = await requireUser()
-	const [stored] = await db
-		.select({ ciphertext: anthropicAdminKeys.ciphertext, hint: anthropicAdminKeys.hint })
-		.from(anthropicAdminKeys)
-		.where(eq(anthropicAdminKeys.userId, user.id))
-	if (!stored) {
-		const [synced] = await db
-			.select({ spend: consoleSpend.spend, syncedAt: consoleSpend.syncedAt })
-			.from(consoleSpend)
-			.where(eq(consoleSpend.userId, user.id))
-		return { hint: null, spend: synced?.spend ?? null, syncedAt: synced?.syncedAt ?? null, error: null }
-	}
-	try {
-		return { hint: stored.hint, spend: await apiKeySpend(stored.ciphertext), syncedAt: null, error: null }
-	} catch (error) {
-		// A revoked key or an Anthropic outage still renders the page, so the key can be replaced.
-		return {
-			hint: stored.hint,
-			spend: null,
-			syncedAt: null,
-			error: error instanceof Error ? error.message : String(error),
-		}
-	}
-})
+import { api, unwrap } from '@/lib/api'
 
 export const Route = createFileRoute('/_dash/api-keys')({
-	loader: () => apiKeysData(),
+	loader: () => unwrap(api['api-keys'].get()),
 	component: ApiKeysPage,
 })
 
@@ -110,7 +79,7 @@ function ConnectKey() {
 						required
 						maxLength={256}
 						autoComplete='off'
-						placeholder={`${ADMIN_KEY_PREFIX}01-...`}
+						placeholder='sk-ant-admin01-...'
 					/>
 					<PasswordFieldToggle />
 				</PasswordFieldControl>

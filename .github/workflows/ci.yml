@@ -10,7 +10,7 @@ name: ci
 # touches the registry.
 #
 # Scope, so it is not mistaken for more than it is: PRs only. A direct push to
-# main still reaches release.yml without `Build web` or either typecheck, and
+# main still reaches release.yml without `Build` or the typechecks, and
 # `vite build` strips types rather than checking them.
 on:
   pull_request:
@@ -56,20 +56,18 @@ jobs:
       - name: Test
         run: bun run test
 
-      # Must precede the web typecheck: src/routeTree.gen.ts is gitignored and
-      # written by the tanstackStart vite plugin, so on a clean checkout tsc has
-      # no route tree to resolve and every route file fails. Gates the build
-      # itself too, which nothing else did. Needs no DATABASE_URL — db/index.ts
-      # only throws when it is actually imported at runtime.
-      - name: Build web
-        working-directory: apps/web
+      # Must precede the typecheck: apps/web/src/routeTree.gen.ts is gitignored and
+      # written by the router's vite plugin, so on a clean checkout tsc has
+      # no route tree to resolve and every route file fails. Builds the web client
+      # and bundles the server. Needs no DATABASE_URL — db/index.ts only throws
+      # when it is actually imported at runtime.
+      - name: Build
         run: bun run build
 
-      # apps/cli is gated on publish by its own prepublishOnly, but apps/web was
-      # typechecked by nothing: its errors only ever surfaced in an editor.
-      - name: Typecheck web
-        working-directory: apps/web
-        run: bunx tsc --noEmit
+      # apps/cli is gated on publish by its own prepublishOnly; server, shared and
+      # web are typechecked by nothing else.
+      - name: Typecheck server, shared, web
+        run: bun run typecheck
 
       - name: Typecheck cli
         working-directory: apps/cli

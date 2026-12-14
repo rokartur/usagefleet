@@ -64,16 +64,11 @@ const deviceRequest = (method: string, path: string, body?: unknown) =>
 		method,
 	})
 
-type Handler = (ctx: { request: Request }) => Promise<Response>
-// TanStack's Constrain<> type hides the handler keys; the shape is the one routes/api/v1/*.ts declare.
-const handlers = (route: { options: { server?: unknown } }) =>
-	(route.options.server as { handlers: Record<'GET' | 'POST', Handler> }).handlers
-
 async function cases(): Promise<Case[]> {
 	const data = await import('@/lib/data')
 	const reset = await import('@/lib/reset-push')
-	const limitsRoute = handlers((await import('@/routes/api/v1/limits')).Route)
-	const usageRoute = handlers((await import('@/routes/api/v1/usage')).Route)
+	const limitsRoute = await import('@/modules/v1/limits')
+	const usageRoute = await import('@/modules/v1/usage')
 	const fiveResets = new Date(Date.now() + 3 * 3_600_000).toISOString()
 	const weekResets = new Date(Date.now() + 3 * 86_400_000).toISOString()
 	let pct = 0
@@ -91,7 +86,7 @@ async function cases(): Promise<Case[]> {
 		{
 			name: 'guard GET /api/v1/limits',
 			run: async () => {
-				const res = await limitsRoute.GET({ request: deviceRequest('GET', '/api/v1/limits') })
+				const res = await limitsRoute.GET(deviceRequest('GET', '/api/v1/limits'))
 				expect(res.status).toBe(200)
 				return 1
 			},
@@ -100,8 +95,8 @@ async function cases(): Promise<Case[]> {
 			name: 'report POST /api/v1/limits',
 			run: async () => {
 				pct = (pct + 0.5) % 100
-				const res = await limitsRoute.POST({
-					request: deviceRequest('POST', '/api/v1/limits', {
+				const res = await limitsRoute.POST(
+					deviceRequest('POST', '/api/v1/limits', {
 						account: { email: 'acct0@lt.test', extId: 'ext_0_0' },
 						fiveHourPct: pct,
 						fiveHourResetsAt: fiveResets,
@@ -109,7 +104,7 @@ async function cases(): Promise<Case[]> {
 						sevenDayResetsAt: weekResets,
 						source: 'sub',
 					}),
-				})
+				)
 				expect(res.status).toBe(200)
 				return 1
 			},
@@ -130,9 +125,9 @@ async function cases(): Promise<Case[]> {
 					timestamp: at,
 					uuid: randomUUID(),
 				}))
-				const res = await usageRoute.POST({
-					request: deviceRequest('POST', '/api/v1/usage', { accountExtId: 'ext_0_0', records, sentAt: at }),
-				})
+				const res = await usageRoute.POST(
+					deviceRequest('POST', '/api/v1/usage', { accountExtId: 'ext_0_0', records, sentAt: at }),
+				)
 				expect(res.status).toBe(200)
 				return records.length
 			},
