@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { roundTenth } from '@usagefleet/shared/format'
 import { reportedWindows } from '@usagefleet/shared/usage/limits'
 import {
 	codexLimitedUntil,
@@ -22,7 +23,18 @@ import { claudeAccounts, deviceAccounts, devices, usageEvents, userSettings } fr
 import type { Device, StoredModelLimit } from '../db/schema'
 import { chatFromMessage, chatFromResponse, createChatStream } from './chat-completions'
 import { cliVersion } from './cli-version'
-import { freezeClosedWindows, recalibrateAccount, recordLimitChangePoint, recordLimitSample } from './data'
+import {
+	freezeClosedWindows,
+	deviceBlock,
+	forModel,
+	getLiveDashboards,
+	loadGuardSwitches,
+	stackForBlock,
+	recalibrateAccount,
+	recordLimitChangePoint,
+	recordLimitSample,
+} from './data'
+import type { GroupBlock } from './data'
 import { authenticateDevice } from './device-auth'
 import { deviceWithinLimit, overDeviceLimit } from './device-limit'
 import { poolAccessToken } from './pool-oauth'
@@ -134,6 +146,10 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	const sessionKey = `${device.id}:${sessionId ?? ''}`
 	const now = Date.now()
 	const limitKey = (account: PoolAccount) => `${account.id}:${call.payload.model}`
+	const block = await poolBlock(device, accounts, call.payload.model, now)
+	if (block) {
+		return groupBlocked(call.provider, block)
+	}
 	const open = accounts.filter(account => (limited.get(limitKey(account)) ?? 0) <= now)
 	const payload = JSON.stringify(call.payload)
 
@@ -187,6 +203,34 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	}
 	return (
 		refused ?? apiError(429, 'rate_limit_error', `Every ${call.provider} account of the pool is out of its limit.`)
+	)
+}
+
+/** The guard's rule on the server: the limit the device's group used up on the provider's whole pool, or null. */
+async function poolBlock(device: Device, accounts: PoolAccount[], model: string, now: number) {
+	const switches = await loadGuardSwitches(device)
+	if (!switches) {
+		return null
+	}
+	const pool = stackForBlock(await getLiveDashboards(device.userId), new Set(accounts.map(a => a.id)))
+	return pool && deviceBlock(forModel(pool, model), device.groupId, switches, now)
+}
+
+/** The refusal sent instead of the request, never retried by the client before `resetsAt`. */
+function groupBlocked(provider: PoolProvider, block: GroupBlock) {
+	const window = block.window === 'session' ? '5h' : 'weekly'
+	const limit = block.model ? `${block.model} ${window}` : window
+	const budget = block.costLimitUsd === null ? 'budget' : `$${block.costLimitUsd} cost limit`
+	const resets = block.resetsAt ? ` Resets ${block.resetsAt.toISOString()}.` : ''
+	const headers: Record<string, string> = { 'x-should-retry': 'false' }
+	if (block.resetsAt) {
+		headers['retry-after'] = String(Math.max(1, Math.ceil((block.resetsAt.getTime() - Date.now()) / 1000)))
+	}
+	return apiError(
+		429,
+		'rate_limit_error',
+		`usagefleet: this device's group has used ${roundTenth(block.pct)}% of its ${limit} ${budget} on the ${provider} pool, so new prompts are blocked.${resets}`,
+		headers,
 	)
 }
 

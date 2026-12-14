@@ -11,7 +11,7 @@ import {
 } from '@rokartur/ui/empty-state'
 import { IconDevices, IconTrash } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
-import { OS_LABEL } from '@usagefleet/shared/format'
+import { formatPctNumber, formatUsd, OS_LABEL } from '@usagefleet/shared/format'
 import { useTranslations } from 'use-intl'
 import { AddDeviceForm } from '@/components/AddDeviceForm'
 import { AutoRefresh } from '@/components/AutoRefresh'
@@ -43,7 +43,7 @@ function FleetRoute() {
 function FleetPage() {
 	const t = useTranslations('dash.devices')
 	const tGroups = useTranslations('dash.groups')
-	const { devices, enforced, groups, limit, sliceShare } = Route.useLoaderData()
+	const { devices, enforced, groups, limit } = Route.useLoaderData()
 	const [showRevoked, setShowRevoked] = useState(false)
 	// Revoked devices don't hold a slot — must match createDevice's count.
 	const activeDevices = devices.filter(d => !d.revoked)
@@ -99,7 +99,9 @@ function FleetPage() {
 						{limit === null ? active : t('count', { active, limit })}
 					</span>{' '}
 					{t('slots', { count: active })} · <span className='tabular-nums'>{groups.length}</span>{' '}
-					{sliceShare === null ? tGroups('slotsPerAccount') : tGroups('slots', { share: sliceShare })}
+					{tGroups('slots', {
+						pct: formatPctNumber(sumSlices(groups)),
+					})}
 					{atCap && <span className='text-warning'>{t('atCap')}</span>}
 					{groupsAtCap && !atCap && <span className='text-warning'>{tGroups('atCap')}</span>}
 					{enforced && <span className='text-warning'>{tGroups('enforced')}</span>}
@@ -132,10 +134,14 @@ function FleetPage() {
 							{[
 								t('active', { count: items.filter(d => !d.revoked).length }),
 								g?.watchOnly && tGroups('watchOnly'),
-								g &&
-									!g.watchOnly &&
-									g.sliceWeight !== 1 &&
-									tGroups('weight', { weight: g.sliceWeight }),
+								g && !g.watchOnly && tGroups('share', { pct: formatPctNumber(g.slicePct) }),
+								g?.sessionCostLimitUsd != null &&
+									tGroups('costLimitChip', { limit: formatUsd(g.sessionCostLimitUsd), window: '5h' }),
+								g?.weeklyCostLimitUsd != null &&
+									tGroups('costLimitChip', {
+										limit: formatUsd(g.weeklyCostLimitUsd),
+										window: tGroups('blocksWeekly'),
+									}),
 								(g?.blockOnSessionLimit || g?.blockOnWeeklyLimit) &&
 									tGroups('blocksAt', {
 										windows: [
@@ -158,7 +164,9 @@ function FleetPage() {
 										color: g.color,
 										id: g.id,
 										name: g.name,
-										sliceWeight: g.sliceWeight,
+										slicePct: g.slicePct,
+										sessionCostLimitUsd: g.sessionCostLimitUsd,
+										weeklyCostLimitUsd: g.weeklyCostLimitUsd,
 										watchOnly: g.watchOnly,
 									}}
 									enforced={enforced}
@@ -308,4 +316,15 @@ function statusDot(lastSeenAt: Date | null, now: number) {
 		return 'bg-warning'
 	}
 	return now - lastSeenAt.getTime() < HOUR_MS ? 'bg-success' : 'bg-secondary'
+}
+
+/** What the groups that hold a slice were given, in percent of the limit; it may pass 100. */
+function sumSlices(groups: { slicePct: number; watchOnly: boolean }[]) {
+	let total = 0
+	for (const g of groups) {
+		if (!g.watchOnly) {
+			total += g.slicePct
+		}
+	}
+	return total
 }

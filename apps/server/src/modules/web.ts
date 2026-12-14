@@ -26,15 +26,13 @@ import {
 } from '../lib/actions'
 import {
 	backfillUngroupedDevices,
-	enforceGroup,
+	enforceGroups,
 	ensureSettings,
 	getDashboardAnalysis,
 	getDashboardOverview,
 	getLiveDashboards,
 	listDevices,
 	listGroups,
-	loadDevicesWithAccounts,
-	slottedGroups,
 	toDashboardDTO,
 } from '../lib/data'
 import { deviceLimit } from '../lib/device-limit'
@@ -119,26 +117,15 @@ async function setupState(userId: string) {
 async function fleetData(userId: string) {
 	// Enforce the "every device is grouped" invariant before listing.
 	await backfillUngroupedDevices(userId)
-	const [devices, storedGroups, limit, settings, slotDevices] = await Promise.all([
+	const [devices, storedGroups, limit, settings] = await Promise.all([
 		listDevices(userId),
 		listGroups(userId),
 		deviceLimit(userId),
 		ensureSettings(userId),
-		loadDevicesWithAccounts(userId),
 	])
 	// An admin enforced blocking: show every group and device the way the split and GET /api/v1/limits read them.
 	const enforced = settings.enforcedBlocking
-	const groups = enforced ? storedGroups.map(g => enforceGroup(g)) : storedGroups
-	// Groups with a live device on an account split that account by weight. Stated
-	// only when every account splits the same way, otherwise the dashboard names the
-	// slice per account and one number here would contradict it.
-	const accounts = new Set(slotDevices.filter(d => !d.revoked).flatMap(d => d.accountIds))
-	const shares = new Set<number>()
-	for (const account of accounts) {
-		const onAccount = slotDevices.filter(d => d.accountIds.includes(account))
-		const slotted = slottedGroups(onAccount, groups)
-		shares.add(groups.filter(g => slotted.has(g.id)).reduce((parts, g) => parts + g.sliceWeight, 0))
-	}
+	const groups = enforced ? enforceGroups(storedGroups) : storedGroups
 	return {
 		devices: enforced
 			? devices.map(d => ({
@@ -149,7 +136,6 @@ async function fleetData(userId: string) {
 		enforced,
 		groups,
 		limit,
-		sliceShare: shares.size <= 1 ? Math.max(1, ...shares) : null,
 	}
 }
 

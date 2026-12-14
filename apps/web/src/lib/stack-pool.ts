@@ -1,7 +1,7 @@
 import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
 import { roundTenth } from '@usagefleet/shared/format'
 import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
-import { PROVIDER_NAMES } from '@usagefleet/shared/usage/pool'
+import { poolBudgetPct, PROVIDER_NAMES } from '@usagefleet/shared/usage/pool'
 import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 
 type ModelLimitDTO = DashboardDTO['modelLimits'][number]
@@ -87,19 +87,11 @@ function stackDashboards(own: DashboardDTO[], provider: PoolProvider): StackedDa
 /** One row per group over the pool's `n` accounts, its budget against its slice of the whole pool. */
 function stackGroups(rows: LiveGroupUsage[], n: number): LiveGroupUsage[] {
 	const byGroup = Map.groupBy(rows, g => g.groupId)
-	// A group's devices sit on whichever account their machine reads, so each account slices only
-	// its own: the pool takes each group's largest slice and renormalizes them to the whole.
-	const weights = new Map<string | null, number>()
-	for (const [id, own] of byGroup) {
-		const slices = own.flatMap(g => (g.slicePct === null ? [] : [g.slicePct]))
-		if (slices.length > 0) {
-			weights.set(id, Math.max(...slices))
-		}
-	}
-	const weightSum = [...weights.values()].reduce((s, w) => s + w, 0)
+	// A group holds its one slice_pct on every account a device of it is on, so the pool takes it
+	// from any of them; on none, it holds no slice.
 	const sliceOf = (id: string | null) => {
-		const w = weights.get(id)
-		return w === undefined || weightSum === 0 ? undefined : w / weightSum
+		const held = byGroup.get(id)?.find(g => g.slicePct !== null)?.slicePct
+		return held == null ? undefined : held / 100
 	}
 	const watch = (pct: (g: LiveGroupUsage) => number) => sum(rows, g => (g.watchOnly ? pct(g) : 0))
 	const sessionWatch = watch(g => g.sessionAccountPct)
@@ -146,6 +138,8 @@ function stackGroups(rows: LiveGroupUsage[], n: number): LiveGroupUsage[] {
 			lastUsedAt: latest(own.map(g => g.lastUsedAt)),
 			sessionTokens: sum(own, g => g.sessionTokens),
 			weeklyTokens: sum(own, g => g.weeklyTokens),
+			sessionCostUsd: sum(own, g => g.sessionCostUsd),
+			weeklyCostUsd: sum(own, g => g.weeklyCostUsd),
 			sessionTotalTokens: sum(own, g => g.sessionTotalTokens),
 			weeklyTotalTokens: sum(own, g => g.weeklyTotalTokens),
 			sessionModels: mergeModels(own.flatMap(g => g.sessionModels)),
@@ -153,17 +147,6 @@ function stackGroups(rows: LiveGroupUsage[], n: number): LiveGroupUsage[] {
 		})
 	}
 	return out
-}
-
-/** groupBudgetPct over a pool of `n` accounts: `points` and `watchPoints` are in points of one account. */
-export function poolBudgetPct(points: number, slice: number | undefined, watchPoints: number, n: number) {
-	const share = points / n
-	if (slice === undefined) {
-		return roundTenth(share)
-	}
-	// Floor at 1% left, as groupBudgetPct: watch groups that ate the whole pool would divide by zero.
-	const left = Math.max(0.01, 1 - watchPoints / (100 * n))
-	return roundTenth(share / (slice * left))
 }
 
 function sliceLeft(slice: number, watchPoints: number, n: number) {

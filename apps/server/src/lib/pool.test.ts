@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as DbModule from '../db'
 import type { Device } from '../db/schema'
+import type * as DataModule from './data'
+import type { GroupBlock } from './data'
 
 // The pool's accounts are the only rows sendPool reads when no reply carries limits or usage.
 let accounts: { id: string; provider: 'claude' }[] = []
@@ -11,6 +13,16 @@ vi.mock(import('../db'), () => ({
 }))
 vi.mock(import('./pool-oauth'), () => ({ poolAccessToken: async account => `token-${account.id}` }))
 vi.mock(import('./cli-version'), () => ({ cliVersion: async () => '1.0.0' }))
+// The limit the device's group used up on the whole pool, as deviceBlock reports it.
+let groupBlocked: GroupBlock | null = null
+vi.mock(import('./data'), async importOriginal => ({
+	...(await importOriginal()),
+	deviceBlock: () => groupBlocked,
+	getLiveDashboards: Object.assign(async () => [], { size: () => 0 }),
+	loadGuardSwitches: async () => ({ blockOnSessionLimit: true, blockOnWeeklyLimit: true }),
+	// Cast as the db stub: deviceBlock above is what reads it.
+	stackForBlock: () => ({ modelLimits: [] }) as unknown as ReturnType<typeof DataModule.stackForBlock>,
+}))
 
 const { sendPool } = await import('./pool')
 
@@ -50,6 +62,7 @@ const send = (session: string, model = 'claude-sonnet-4-5') =>
 
 afterEach(() => {
 	vi.unstubAllGlobals()
+	groupBlocked = null
 })
 
 describe(sendPool, () => {
@@ -102,5 +115,19 @@ describe(sendPool, () => {
 		await expect(send('s6', 'claude-opus-4-5')).resolves.toHaveProperty('status', 429)
 		await expect(send('s6', 'claude-sonnet-4-5')).resolves.toHaveProperty('status', 200)
 		expect(asked).toStrictEqual(['capped-6', 'capped-6'])
+	})
+
+	it('refuses without asking upstream when the group used up its slice of the pool', async () => {
+		accounts = pooled('over-10', 'free-10')
+		const resetsAt = new Date(Date.now() + 3_600_000)
+		groupBlocked = { costLimitUsd: null, model: null, pct: 104, resetsAt, window: 'weekly' }
+		const asked = upstream({})
+		const res = await send('s10')
+		expect(res.status).toBe(429)
+		expect(res.headers.get('x-should-retry')).toBe('false')
+		await expect(res.json()).resolves.toMatchObject({
+			error: { message: expect.stringContaining('104% of its weekly budget') },
+		})
+		expect(asked).toStrictEqual([])
 	})
 })

@@ -12,6 +12,7 @@ import {
 	EARLY_RESET_DROP_PCT,
 	fitCalibration,
 	foldEvents,
+	LIMITS_STALE_MS,
 	MERGE_INTERVAL_MS,
 	mergePoints,
 	modelBreakdown,
@@ -36,7 +37,8 @@ import type {
 	UsageRecord,
 	WindowSpan,
 } from '@usagefleet/shared/usage'
-import { accountLabel } from '@usagefleet/shared/usage/pool'
+import { accountLabel, poolBudgetPct } from '@usagefleet/shared/usage/pool'
+import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '../db'
@@ -50,7 +52,13 @@ import {
 	usageEvents,
 	userSettings,
 } from '../db/schema'
-import type { ClaudeAccount as ClaudeAccountRow, LimitWindow, PointWindow, StoredModelLimit } from '../db/schema'
+import type {
+	ClaudeAccount as ClaudeAccountRow,
+	Device,
+	LimitWindow,
+	PointWindow,
+	StoredModelLimit,
+} from '../db/schema'
 import { createPromiseCache } from './promise-cache'
 
 // The logical-message fold key: (messageId, requestId) when present, else the
@@ -303,7 +311,7 @@ export interface LiveGroupUsage {
 	 *  null when it holds no slice. */
 	sessionSliceLeftPct: number | null
 	weeklySliceLeftPct: number | null
-	/** Usage measured against the group's budget slice (its weighted share of the
+	/** Usage measured against the group's budget slice (its slice_pct of the
 	 *  account limit) — the "am I eating the other group's half?" view. */
 	sessionBudgetPct: number
 	weeklyBudgetPct: number
@@ -324,6 +332,11 @@ export interface LiveGroupUsage {
 	lastUsedAt: string | null
 	sessionTokens: number
 	weeklyTokens: number
+	/** List-price dollars the group spent in the window, and its cap there (null: no cap). */
+	sessionCostUsd: number
+	weeklyCostUsd: number
+	sessionCostLimitUsd: number | null
+	weeklyCostLimitUsd: number | null
 	/** All-bucket totals (incl. cache_read) — comparable with ccusage's Total. */
 	sessionTotalTokens: number
 	weeklyTotalTokens: number
@@ -450,33 +463,28 @@ export function groupBudgetPct(share: { exactPct: number } | undefined, slice: n
 	return roundTenth((share?.exactPct ?? 0) / (slice * left))
 }
 
+const modelsCost = (models: ModelUsage[]) => models.reduce((sum, m) => sum + m.costUsd, 0)
+
 /** The part of the account limit a slice really has once watch-only groups took `watchPct` off the top. */
 export function sliceLeftPct(slice: number, watchPct: number) {
 	return roundTenth(slice * Math.max(0, 100 - watchPct))
 }
 
 /** The groups that claim a slice of an account (those with a live device on it),
- *  each with its slice as a fraction of the account: its weight over the sum of
- *  theirs. A watch-only group claims none, and a group whose devices all moved to
- *  another account stops claiming one here while its usage stays. */
+ *  each with its slice as a fraction of the account: its own slice_pct, so the
+ *  slices may add up to less or more than the whole. A watch-only group claims
+ *  none, and a group whose devices all moved to another account stops claiming
+ *  one here while its usage stays. */
 export function slottedGroups(
 	accountDevices: { revoked: boolean; groupId: string | null }[],
-	groupRows: { id: string; watchOnly: boolean; sliceWeight: number }[],
+	groupRows: { id: string; watchOnly: boolean; slicePct: number }[],
 ): Map<string, number> {
-	const weights = new Map<string, number>()
+	const slices = new Map<string, number>()
 	for (const d of accountDevices) {
 		const g = groupRows.find(g => g.id === d.groupId)
 		if (!d.revoked && g && !g.watchOnly) {
-			weights.set(g.id, g.sliceWeight)
+			slices.set(g.id, g.slicePct / 100)
 		}
-	}
-	let total = 0
-	for (const w of weights.values()) {
-		total += w
-	}
-	const slices = new Map<string, number>()
-	for (const [id, w] of weights) {
-		slices.set(id, w / total)
 	}
 	return slices
 }
@@ -967,7 +975,7 @@ async function loadLiveDashboard(
 	const events = allEvents.filter(e => inAccount(view, e.claudeAccountId ?? null))
 	const aggRows = allAggRows.filter(r => inAccount(view, r.claudeAccountId))
 
-	// Every group with a LIVE device on this account claims a weighted slice of
+	// Every group with a LIVE device on this account claims its slice_pct of
 	// that account's limit: a group that never touches this subscription can't
 	// spend its budget, and a group whose only device was revoked stops claiming
 	// one (its historical events still count in the split above). "Ungrouped" and
@@ -989,6 +997,13 @@ async function loadLiveDashboard(
 		}
 	}
 	const sliceOf = (id: string | null) => (id === null ? undefined : slotted.get(id))
+	const costLimitsOf = (id: string | null) => {
+		const g = groupRows.find(g => g.id === id)
+		return {
+			sessionCostLimitUsd: g?.sessionCostLimitUsd ?? null,
+			weeklyCostLimitUsd: g?.weeklyCostLimitUsd ?? null,
+		}
+	}
 	const exactPctOf = (s: ShareEntry) => s.exactPct
 	const slicePctOf = (id: string | null) => {
 		const slice = sliceOf(id)
@@ -1050,6 +1065,9 @@ async function loadLiveDashboard(
 			})),
 		sessionTokens: sessionSplit.get(id)?.tokens ?? 0,
 		weeklyTokens: weeklySplit.get(id)?.tokens ?? 0,
+		sessionCostUsd: modelsCost(sessionSplit.get(id)?.models ?? []),
+		weeklyCostUsd: modelsCost(weeklySplit.get(id)?.models ?? []),
+		...costLimitsOf(id),
 		sessionTotalTokens: sessionSplit.get(id)?.totalTokens ?? 0,
 		weeklyTotalTokens: weeklySplit.get(id)?.totalTokens ?? 0,
 		// Model breakdowns per window (each matches that window's token figure).
@@ -1247,7 +1265,9 @@ export interface GroupBlock {
 	window: 'session' | 'weekly'
 	/** Label ("Fable") when a per-model limit tripped, null for the account-wide ones. */
 	model: string | null
+	/** Of the slice, or of the dollar cap when `costLimitUsd` is set. */
 	pct: number
+	costLimitUsd: number | null
 	resetsAt: Date | null
 }
 
@@ -1272,18 +1292,181 @@ export function guardSwitches(
 	return blockingEnabled && group ? group : null
 }
 
+/** {@link guardSwitches} for one device. Owner-scoped, so a stray cross-tenant groupId reads no switches. */
+export async function loadGuardSwitches(device: Pick<Device, 'blockingEnabled' | 'groupId' | 'userId'>) {
+	const [group, settings] = await Promise.all([
+		device.groupId
+			? db
+					.select({
+						blockOnSessionLimit: groups.blockOnSessionLimit,
+						blockOnWeeklyLimit: groups.blockOnWeeklyLimit,
+						watchOnly: groups.watchOnly,
+					})
+					.from(groups)
+					.where(and(eq(groups.id, device.groupId), eq(groups.ownerId, device.userId)))
+					.limit(1)
+					.then(r => r[0])
+			: undefined,
+		db
+			.select({ enforcedBlocking: userSettings.enforcedBlocking })
+			.from(userSettings)
+			.where(eq(userSettings.userId, device.userId))
+			.limit(1)
+			.then(r => r[0]),
+	])
+	return guardSwitches(settings?.enforcedBlocking ?? false, device.blockingEnabled, group)
+}
+
+/** The limit that refuses a group's prompts on one account, or null. Never on a reading older than
+ *  LIMITS_STALE_MS: a frozen percentage would refuse prompts forever. */
+export function deviceBlock(
+	dash: Parameters<typeof groupBlock>[0] & Pick<LiveDashboard, 'reportedAt'>,
+	groupId: string | null,
+	switches: BlockSwitches | null,
+	now: number,
+) {
+	const fresh = dash.reportedAt !== null && now - dash.reportedAt.getTime() <= LIMITS_STALE_MS
+	return fresh && switches ? groupBlock(dash, groupId, switches) : null
+}
+
+type StackInput = Pick<
+	LiveDashboard,
+	'accountId' | 'connected' | 'fiveHourResetsAt' | 'reportedAt' | 'sevenDayResetsAt'
+> & {
+	groups: Pick<
+		LiveGroupUsage,
+		| 'groupId'
+		| 'name'
+		| 'slicePct'
+		| 'watchOnly'
+		| 'sessionAccountPct'
+		| 'weeklyAccountPct'
+		| 'sessionBudgetPct'
+		| 'weeklyBudgetPct'
+		| 'sessionCostUsd'
+		| 'weeklyCostUsd'
+		| 'sessionCostLimitUsd'
+		| 'weeklyCostLimitUsd'
+	>[]
+	modelLimits: (Pick<LiveModelLimit, 'label' | 'model' | 'resetsAt' | 'window'> & {
+		groups: Pick<LiveModelLimitGroup, 'accountPct' | 'groupId' | 'watchOnly'>[]
+	})[]
+}
+
+/** The dashboard a prompt on `accountId` is measured against: the account's own, or, when the
+ *  account is pooled, its provider's whole pool (stackForBlock). */
+export function limitDashboard(
+	dashboards: LiveDashboard[],
+	pool: { id: string; provider: PoolProvider }[],
+	accountId: string | null,
+) {
+	const provider = pool.find(a => a.id === accountId)?.provider
+	if (provider === undefined) {
+		return dashboardForDevice(dashboards, accountId)
+	}
+	const ids = new Set(pool.filter(a => a.provider === provider).map(a => a.id))
+	return stackForBlock(dashboards, ids) ?? dashboardForDevice(dashboards, accountId)
+}
+
 /**
- * A group as an account under an admin's `enforcedBlocking` runs it: both
+ * The accounts in `ids` as the one limit their devices spend, summed the way the web's
+ * `stackPool()` draws it: points and dollars add up over the accounts, and a group's slice is
+ * of the whole pool, so 10% of two accounts is 20 points. Null when none of them reported.
+ */
+export function stackForBlock(dashboards: StackInput[], ids: Set<string>) {
+	const own = dashboards.filter(d => d.accountId !== null && ids.has(d.accountId))
+	if (own.length === 0) {
+		return null
+	}
+	const n = own.length
+	const rows = own.flatMap(d => d.groups)
+	const watch = (pct: (g: (typeof rows)[number]) => number) => sumOf(rows, g => (g.watchOnly ? pct(g) : 0))
+	const sessionWatch = watch(g => g.sessionAccountPct)
+	const weeklyWatch = watch(g => g.weeklyAccountPct)
+	const sliceOf = (groupId: string | null) => {
+		const held = rows.find(g => g.groupId === groupId && g.slicePct !== null)?.slicePct
+		return held == null ? undefined : held / 100
+	}
+	const stackedGroups = [...Map.groupBy(rows, g => g.groupId)].map(([groupId, mine]) => ({
+		...mine[0],
+		sessionBudgetPct: poolBudgetPct(
+			sumOf(mine, g => g.sessionAccountPct),
+			sliceOf(groupId),
+			sessionWatch,
+			n,
+		),
+		weeklyBudgetPct: poolBudgetPct(
+			sumOf(mine, g => g.weeklyAccountPct),
+			sliceOf(groupId),
+			weeklyWatch,
+			n,
+		),
+		sessionCostUsd: sumOf(mine, g => g.sessionCostUsd),
+		weeklyCostUsd: sumOf(mine, g => g.weeklyCostUsd),
+	}))
+	const modelLimits = [
+		...Map.groupBy(
+			own.flatMap(d => d.modelLimits),
+			m => m.model,
+		).values(),
+	].map(limits => {
+		const limitRows = limits.flatMap(m => m.groups)
+		const watchPoints = sumOf(limitRows, g => (g.watchOnly ? g.accountPct : 0))
+		return {
+			...limits[0],
+			resetsAt: earliestDate(limits.map(m => m.resetsAt)),
+			groups: [...Map.groupBy(limitRows, g => g.groupId)].map(([groupId, mine]) => ({
+				groupId,
+				budgetPct: poolBudgetPct(
+					sumOf(mine, g => g.accountPct),
+					sliceOf(groupId),
+					watchPoints,
+					limits.length,
+				),
+			})),
+		}
+	})
+	const reported = own.flatMap(d => (d.reportedAt === null ? [] : [d.reportedAt.getTime()]))
+	return {
+		connected: own.some(d => d.connected),
+		fiveHourResetsAt: earliestDate(own.map(d => d.fiveHourResetsAt)),
+		groups: stackedGroups,
+		modelLimits,
+		reportedAt: reported.length === 0 ? null : new Date(Math.max(...reported)),
+		sevenDayResetsAt: earliestDate(own.map(d => d.sevenDayResetsAt)),
+	}
+}
+
+/** The dashboard with only the per-model limits `model` counts against. */
+export function forModel<D extends { modelLimits: { model: string }[] }>(dash: D, model: string): D {
+	return { ...dash, modelLimits: dash.modelLimits.filter(m => countsAgainstLimit(model, m.model)) }
+}
+
+function sumOf<T>(rows: T[], value: (row: T) => number) {
+	let total = 0
+	for (const row of rows) {
+		total += value(row)
+	}
+	return total
+}
+
+function earliestDate(dates: (Date | null)[]) {
+	const times = dates.flatMap(d => (d === null ? [] : [d.getTime()]))
+	return times.length === 0 ? null : new Date(Math.min(...times))
+}
+
+/**
+ * The groups as an account under an admin's `enforcedBlocking` runs them: both
  * windows block on an equal slice, so the owner can neither switch the guard off
  * nor widen a group's budget past it. A watch-only group holds no slice and is
  * left as stored, so two groups and a watch one split 50/50, not 33/33/33.
  * Applied on read, so the stored values come back once the admin lifts it.
  */
-export function enforceGroup<G extends BlockSwitches & { sliceWeight: number; watchOnly: boolean }>(group: G): G {
-	if (group.watchOnly) {
-		return group
-	}
-	return { ...group, blockOnSessionLimit: true, blockOnWeeklyLimit: true, sliceWeight: 1 }
+export function enforceGroups<G extends BlockSwitches & { slicePct: number; watchOnly: boolean }>(rows: G[]): G[] {
+	const holders = rows.filter(g => !g.watchOnly).length
+	return rows.map(g =>
+		g.watchOnly ? g : { ...g, blockOnSessionLimit: true, blockOnWeeklyLimit: true, slicePct: 100 / holders },
+	)
 }
 
 /** The user's groups as every split reads them. Live cards, frozen windows and
@@ -1296,7 +1479,7 @@ async function loadSplitGroups(userId: string) {
 			.from(userSettings)
 			.where(eq(userSettings.userId, userId)),
 	])
-	return settings?.enforcedBlocking ? rows.map(g => enforceGroup(g)) : rows
+	return settings?.enforcedBlocking ? enforceGroups(rows) : rows
 }
 
 /**
@@ -1307,7 +1490,16 @@ async function loadSplitGroups(userId: string) {
  */
 export function groupBlock(
 	dash: Pick<LiveDashboard, 'fiveHourResetsAt' | 'sevenDayResetsAt'> & {
-		groups: Pick<LiveGroupUsage, 'groupId' | 'sessionBudgetPct' | 'weeklyBudgetPct'>[]
+		groups: Pick<
+			LiveGroupUsage,
+			| 'groupId'
+			| 'sessionBudgetPct'
+			| 'weeklyBudgetPct'
+			| 'sessionCostUsd'
+			| 'weeklyCostUsd'
+			| 'sessionCostLimitUsd'
+			| 'weeklyCostLimitUsd'
+		>[]
 		modelLimits: (Pick<LiveModelLimit, 'label' | 'resetsAt' | 'window'> & {
 			groups: Pick<LiveModelLimitGroup, 'budgetPct' | 'groupId'>[]
 		})[]
@@ -1316,10 +1508,37 @@ export function groupBlock(
 	switches: BlockSwitches,
 ): GroupBlock | null {
 	const usage = dash.groups.find(g => g.groupId === groupId)
+	const costCap = (window: GroupBlock['window'], spent = 0, cap: number | null = null): GroupBlock[] =>
+		cap === null
+			? []
+			: [
+					{
+						costLimitUsd: cap,
+						model: null,
+						pct: roundTenth((spent / cap) * 100),
+						resetsAt: window === 'session' ? dash.fiveHourResetsAt : dash.sevenDayResetsAt,
+						window,
+					},
+				]
 	const limits: GroupBlock[] = [
-		{ model: null, pct: usage?.sessionBudgetPct ?? 0, resetsAt: dash.fiveHourResetsAt, window: 'session' },
-		{ model: null, pct: usage?.weeklyBudgetPct ?? 0, resetsAt: dash.sevenDayResetsAt, window: 'weekly' },
+		{
+			costLimitUsd: null,
+			model: null,
+			pct: usage?.sessionBudgetPct ?? 0,
+			resetsAt: dash.fiveHourResetsAt,
+			window: 'session',
+		},
+		{
+			costLimitUsd: null,
+			model: null,
+			pct: usage?.weeklyBudgetPct ?? 0,
+			resetsAt: dash.sevenDayResetsAt,
+			window: 'weekly',
+		},
+		...costCap('session', usage?.sessionCostUsd, usage?.sessionCostLimitUsd),
+		...costCap('weekly', usage?.weeklyCostUsd, usage?.weeklyCostLimitUsd),
 		...dash.modelLimits.map((m): GroupBlock => ({
+			costLimitUsd: null,
 			model: m.label,
 			pct: m.groups.find(g => g.groupId === groupId)?.budgetPct ?? 0,
 			resetsAt: m.resetsAt,

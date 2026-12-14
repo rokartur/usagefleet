@@ -76,11 +76,13 @@ export function GroupFormDialog({
 		color: string
 		blockOnSessionLimit: boolean
 		blockOnWeeklyLimit: boolean
-		sliceWeight: number
+		slicePct: number
+		sessionCostLimitUsd: number | null
+		weeklyCostLimitUsd: number | null
 		watchOnly: boolean
 	}
 	atCap?: boolean
-	/** An admin enforced blocking on this account: the switches, weight and watch-only read enforced and stay locked. */
+	/** An admin enforced blocking on this account: the switches, share, cost limits and watch-only read enforced and stay locked. */
 	enforced?: boolean
 }) {
 	const t = useTranslations('dash.groups')
@@ -90,7 +92,7 @@ export function GroupFormDialog({
 	const [open, setOpen] = useState(false)
 	const router = useRouter()
 	const [pending, startTransition] = useTransition()
-	const [sliceWeight, setSliceWeight] = useState(group?.sliceWeight ?? 1)
+	const [slicePct, setSlicePct] = useState(group?.slicePct ?? 100)
 	const editing = group != null
 
 	return (
@@ -154,12 +156,14 @@ export function GroupFormDialog({
 						{enforced && <p className='text-sm text-warning'>{t('enforcedHint')}</p>}
 						<div>
 							<NumberFieldRoot
-								label={t('sliceWeight')}
-								description={t('sliceWeightDescription')}
-								value={sliceWeight}
-								onValueChange={setSliceWeight}
+								label={t('slicePct')}
+								description={t('slicePctDescription')}
+								value={slicePct}
+								onValueChange={setSlicePct}
 								min={1}
 								max={100}
+								suffix='%'
+								formatOptions={{ maximumFractionDigits: 1 }}
 								locale={locale}
 								disabled={enforced}
 							>
@@ -168,8 +172,38 @@ export function GroupFormDialog({
 								<NumberFieldDescription />
 								<NumberFieldStatus />
 							</NumberFieldRoot>
-							<input type='hidden' name='sliceWeight' value={sliceWeight} />
+							<input type='hidden' name='slicePct' value={slicePct} />
 						</div>
+						<fieldset className='grid gap-2'>
+							<legend className='mb-2 text-sm font-medium'>{t('costLimits')}</legend>
+							<div className='grid grid-cols-2 gap-3'>
+								<Input
+									label={t('costLimitSession')}
+									name='sessionCostLimitUsd'
+									type='number'
+									inputMode='decimal'
+									min={0.01}
+									max={1_000_000}
+									step={0.01}
+									defaultValue={group?.sessionCostLimitUsd ?? ''}
+									placeholder={t('costLimitNone')}
+									disabled={enforced}
+								/>
+								<Input
+									label={t('costLimitWeekly')}
+									name='weeklyCostLimitUsd'
+									type='number'
+									inputMode='decimal'
+									min={0.01}
+									max={1_000_000}
+									step={0.01}
+									defaultValue={group?.weeklyCostLimitUsd ?? ''}
+									placeholder={t('costLimitNone')}
+									disabled={enforced}
+								/>
+							</div>
+							<p className='text-sm text-secondary'>{t('costLimitsDescription')}</p>
+						</fieldset>
 						<Checkbox
 							name='watchOnly'
 							label={t('watchOnly')}

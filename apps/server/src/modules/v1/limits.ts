@@ -1,21 +1,22 @@
 import { randomUUID } from 'node:crypto'
-import { LIMITS_STALE_MS, reportedWindows, toDate } from '@usagefleet/shared/usage/limits'
+import { reportedWindows, toDate } from '@usagefleet/shared/usage/limits'
 import { type } from 'arktype'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../../db'
-import { claudeAccounts, deviceAccounts, devices, groups, userSettings } from '../../db/schema'
+import { claudeAccounts, deviceAccounts, devices } from '../../db/schema'
 import {
-	dashboardForDevice,
 	freezeClosedWindows,
+	deviceBlock,
 	getLiveDashboards,
-	groupBlock,
-	guardSwitches,
+	limitDashboard,
+	loadGuardSwitches,
 	recalibrateAccount,
 	recordLimitChangePoint,
 	recordLimitSample,
 } from '../../lib/data'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
+import { poolAccounts } from '../../lib/pool'
 import { readJsonCapped } from '../../lib/rate-limit'
 
 // Decimals allowed: collectors keep one decimal of Anthropic's utilization so
@@ -84,28 +85,11 @@ export async function GET(req: Request) {
 	// The harness asking (Claude Code, pi, jcode, the agent CLI) names the account its
 	// prompt runs on; one machine can run them on different accounts.
 	const askedExtId = new URL(req.url).searchParams.get('account')
-	// Owner-scoped so a stray cross-tenant groupId or account can never read another
-	// account's switches.
-	const [dashboards, group, settings, asked] = await Promise.all([
+	// Owner-scoped so a stray cross-tenant account can never read another account's limits.
+	const [dashboards, switches, pool, asked] = await Promise.all([
 		getLiveDashboards(device.userId),
-		device.groupId
-			? db
-					.select({
-						blockOnSessionLimit: groups.blockOnSessionLimit,
-						blockOnWeeklyLimit: groups.blockOnWeeklyLimit,
-						watchOnly: groups.watchOnly,
-					})
-					.from(groups)
-					.where(and(eq(groups.id, device.groupId), eq(groups.ownerId, device.userId)))
-					.limit(1)
-					.then(r => r[0])
-			: undefined,
-		db
-			.select({ enforcedBlocking: userSettings.enforcedBlocking })
-			.from(userSettings)
-			.where(eq(userSettings.userId, device.userId))
-			.limit(1)
-			.then(r => r[0]),
+		loadGuardSwitches(device),
+		poolAccounts(device.userId),
 		askedExtId
 			? db
 					.select({ id: claudeAccounts.id })
@@ -116,23 +100,18 @@ export async function GET(req: Request) {
 			: undefined,
 	])
 	// A prompt is measured against the subscription it runs on: the one the harness
-	// named, else the one the device last reported.
-	const dash = dashboardForDevice(dashboards, asked?.id ?? device.claudeAccountId)
+	// named, else the one the device last reported; a pooled one is measured with its whole pool.
+	const dash = limitDashboard(dashboards, pool, asked?.id ?? device.claudeAccountId)
 	const usage = dash.groups.find(g => g.groupId === device.groupId)
 	const sessionPct = usage?.sessionBudgetPct ?? 0
 	const weeklyPct = usage?.weeklyBudgetPct ?? 0
 
-	// Never block on a reading older than LIMITS_STALE_MS — see the constant for
-	// why a frozen percentage would otherwise refuse prompts forever.
-	const fresh = dash.reportedAt !== null && Date.now() - dash.reportedAt.getTime() <= LIMITS_STALE_MS
-
 	// The device's own toggle gates its group's switches — a machine switched off
 	// on the devices page is never refused, whatever its group says — unless an
 	// admin enforced blocking on the account (guardSwitches). Every limit is
-	// measured against the group's budget slice, so 100% means "ate my share",
+	// measured against the group's budget slice or dollar cap, so 100% means "ate my share",
 	// not "the account is out" — a group only blocks itself, never its siblings.
-	const switches = guardSwitches(settings?.enforcedBlocking ?? false, device.blockingEnabled, group)
-	const block = fresh && switches ? groupBlock(dash, device.groupId, switches) : null
+	const block = deviceBlock(dash, device.groupId, switches, Date.now())
 
 	return Response.json(
 		{

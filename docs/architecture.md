@@ -100,8 +100,9 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 
 - `user` / `session` / `account` / `verification` — better-auth
   generated (`db/auth-schema.ts`), regenerate rather than hand-edit.
-- `groups` — a named bucket of devices, owned by a user, with the two
-  `block_on_*_limit` toggles the prompt guard enforces.
+- `groups` — a named bucket of devices, owned by a user: its `slice_pct` of the limit, its
+  optional `session_cost_limit_usd` and `weekly_cost_limit_usd`, and the two
+  `block_on_*_limit` toggles the prompt guard and the pool enforce.
 - `devices` — one collector install. `token_hash` (SHA-256, unique) + a display
   prefix, `revoked`, `last_seen_at`, `collector_version`, optional `group_id`,
   and `claude_account_id` (stamped from its limits posts, null until the first).
@@ -260,6 +261,12 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   (`poolOrder`). A `429` parks the account for the request's model until its reset, because a
   cap on one model leaves the others open, and moves the request to the next account. A `403`
   or an error that says the organization has been disabled moves it too, without parking. The client sees the refusal only when every account refused.
+- The server is the guard for pool requests: no collector hook sees them. A group over its share
+  of the provider's whole pool or over a cost limit, for the request's model, by the rule
+  `GET /v1/limits` answers with (`lib/data.ts::stackForBlock`), gets `429` with
+  `x-should-retry: false`, and the request is never sent upstream. Unlike the prompt hook it
+  refuses every request, so a reply in progress stops at its next tool call. `GET /v1/limits`
+  measures a device on a pooled account against the same whole pool (`lib/data.ts::limitDashboard`).
 - Each subscription token is served only to requests that look like its own CLI's: Claude
   Code's identity block and headers, Codex CLI's `originator` and user agent, the Grok CLI's
   client headers. All three claim the version npm lists as latest (`lib/cli-version.ts`): rechecked every six

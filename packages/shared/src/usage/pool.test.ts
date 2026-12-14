@@ -9,6 +9,7 @@ import {
 	limitedUntil,
 	messageUsage,
 	oauthUsageReading,
+	poolBudgetPct,
 	poolHeaders,
 	poolLoad,
 	poolOrder,
@@ -59,6 +60,18 @@ describe(poolOrder, () => {
 	it('tries a full account last when its reading names no reset', () => {
 		const unknown = { ...account('unknown', 100, 40), fiveHourResetsAt: null }
 		expect(poolOrder([unknown, ...accounts], undefined, now).map(a => a.id)).toStrictEqual(['b', 'a', 'unknown'])
+	})
+})
+
+describe(poolBudgetPct, () => {
+	it('reads points against the slice of the whole pool: 10% of two accounts is 20 points', () => {
+		expect(poolBudgetPct(20, 0.1, 0, 2)).toBe(100)
+		expect(poolBudgetPct(30, 0.1, 0, 2)).toBe(150)
+	})
+
+	it('takes watch-only points off the top, and without a slice reads the plain share', () => {
+		expect(poolBudgetPct(10, 0.1, 100, 2)).toBe(100)
+		expect(poolBudgetPct(50, undefined, 0, 2)).toBe(25)
 	})
 })
 
