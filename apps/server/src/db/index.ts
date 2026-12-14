@@ -40,6 +40,10 @@ if (process.env.NODE_ENV === 'development' && process.env.ALLOW_REMOTE_DB !== '1
 //
 // jit off: the fold scans cost past jit_above_cost, and compiling them took
 // 130-170 ms per query in loadtest/ while saving less than that.
+//
+// work_mem 16MB: at Postgres' 4MB default the planner sorts the folded rows on
+// disk to group them, where a hash aggregate in memory is a third faster
+// (loadtest/). Per sort or hash node, so one fold query can take a few of these.
 const globalForDb = globalThis as unknown as {
 	__pg?: ReturnType<typeof postgres>
 }
@@ -47,7 +51,7 @@ const client =
 	globalForDb.__pg ??
 	postgres(connectionString, {
 		connect_timeout: 10,
-		connection: { jit: 'off', statement_timeout: 15_000 },
+		connection: { jit: 'off', statement_timeout: 15_000, work_mem: '16MB' },
 		idle_timeout: 20,
 		max: 10,
 		prepare: false,

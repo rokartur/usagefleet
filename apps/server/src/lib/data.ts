@@ -218,7 +218,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
 	const result = await db.execute(sql`
     WITH folded AS (
       SELECT DISTINCT ON (${FOLD_KEY})
-        ${usageEvents.ts} AS ts,
+        (${usageEvents.ts} AT TIME ZONE 'UTC')::date AS day,
         ${usageEvents.deviceId} AS device_id,
         ${GROUP_ID} AS group_id,
         ${usageEvents.claudeAccountId} AS claude_account_id,
@@ -237,7 +237,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
     )
     SELECT
-      to_char(date_trunc('day', folded.ts AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+      to_char(folded.day, 'YYYY-MM-DD') AS day,
       folded.group_id AS group_id,
       folded.model AS model,
       folded.source AS source,
@@ -250,7 +250,9 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       sum(coalesce(folded.cache_creation_1h, 0))::bigint AS cache_creation_1h,
       sum(folded.cache_read_tokens)::bigint AS cache_read
     FROM folded
-    GROUP BY 1, 2, 3, 4, 5, 6
+    -- By the date, not by position 1: that is the formatted text, and hashing a
+    -- to_char() per message cost a fifth of the all-time scan in loadtest/.
+    GROUP BY folded.day, 2, 3, 4, 5, 6
     HAVING (
       sum(folded.input_tokens) + sum(folded.output_tokens) +
       sum(folded.cache_creation_tokens) + sum(folded.cache_read_tokens)
