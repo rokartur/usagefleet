@@ -69,10 +69,10 @@ loaders 1 s; jobs 1 s.
 | guard GET /api/v1/limits | every prompt on every device | `modules/v1/limits.ts` |
 | report POST /api/v1/limits | collector, every few minutes | `modules/v1/limits.ts` |
 | ingest POST /api/v1/usage (100 records) | collector upload | `modules/v1/usage.ts` |
-| dashboard getDashboardOverview | dashboard loader, every 60 s per tab | `lib/data.ts` |
-| getLiveDashboards | 5 s poll | `lib/data.ts` |
-| getHistory | dashboard loader | `lib/data.ts` |
-| getWindowHistory (all accounts) | dashboard loader | `lib/data.ts` |
+| dashboard getDashboardOverview | the admin's per-user view and a dashboard tab opened before the split, every 60 s per tab | `lib/data.ts` |
+| getLiveDashboards | 5 s poll, dashboard loader | `lib/data.ts` |
+| getHistory | dashboard analysis, every 5 min per tab | `lib/data.ts` |
+| getWindowHistory (all accounts) | dashboard analysis, every 5 min per tab | `lib/data.ts` |
 | listAccountViews, listDevices, listGroups | dashboard pages | `lib/data.ts` |
 | job recalibrateAccount | after a limits report | `lib/data.ts` |
 | job freezeClosedWindows | after a limits report | `lib/data.ts` |

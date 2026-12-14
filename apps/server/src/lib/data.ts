@@ -2000,10 +2000,9 @@ export interface HistoryDTO {
 /**
  * The all-time aggregate scan, cached per user for a minute.
  *
- * This is the one unbounded scan left (see `loadDailyAggregates`) and it runs in
- * the dashboard loader, which `AutoRefresh` invalidates every 60s per open tab —
- * so uncached, N tabs recompute the account's whole history N times a minute to
- * render a chart that moves daily.
+ * This is the one unbounded scan left (see `loadDailyAggregates`), and every open
+ * dashboard tab asks for it again every few minutes — so uncached, N tabs
+ * recompute the account's whole history to render a chart that moves daily.
  *
  * Only the scan is cached, never the whole `HistoryDTO`: that also carries group
  * and device names, which mutations change and then expect to see immediately
@@ -2091,24 +2090,33 @@ export function toDashboardDTO(d: LiveDashboard): DashboardDTO {
 	}
 }
 
-/** Everything the dashboard page renders for one user: one live card per
- *  Anthropic account (with its past windows) and the usage history. Shared by
- *  /dashboard (own data) and the admin's per-user view, so both always read the
- *  same numbers. */
-export async function getDashboardOverview(userId: string, now = new Date()) {
-	const [dashboards, history, pastWindows] = await Promise.all([
-		getLiveDashboards(userId),
+/** What the dashboard shows under its live cards: the usage history and each
+ *  account's past windows. The two slowest scans of the page, so the page loads
+ *  them beside the live cards, not before them. */
+export async function getDashboardAnalysis(userId: string, now = new Date()) {
+	const [history, windows] = await Promise.all([
 		getHistory(userId),
-		// Past windows need only the account views, not the live cards, so they load
-		// alongside them instead of after: they are the slowest scan on this page.
 		listAccountViews(userId).then(async views => {
-			const windows = await getWindowHistories(userId, views, now)
-			return views.map((view, i) => ({ accountId: view.account?.id ?? null, windows: windows[i] }))
+			const histories = await getWindowHistories(userId, views, now)
+			return views.map((view, i) => ({ accountId: view.account?.id ?? null, windows: histories[i] }))
 		}),
+	])
+	return { history, windows }
+}
+
+export type DashboardAnalysis = Awaited<ReturnType<typeof getDashboardAnalysis>>
+
+/** Everything the dashboard page renders for one user, in one answer: one live
+ *  card per Anthropic account (with its past windows) and the usage history. The
+ *  admin's per-user view reads it, through the same queries as the dashboard. */
+export async function getDashboardOverview(userId: string, now = new Date()) {
+	const [dashboards, { history, windows }] = await Promise.all([
+		getLiveDashboards(userId),
+		getDashboardAnalysis(userId, now),
 	])
 	const accounts = dashboards.map(dash => ({
 		dash: toDashboardDTO(dash),
-		windows: (pastWindows.find(w => w.accountId === dash.accountId) ?? pastWindows[0]).windows,
+		windows: (windows.find(w => w.accountId === dash.accountId) ?? windows[0]).windows,
 	}))
 	return { accounts, history }
 }

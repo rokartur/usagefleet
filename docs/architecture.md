@@ -60,8 +60,12 @@ on :3001.
   forms call. Built with `webModule`/`userModule`/`adminModule` (`lib/web-module.ts`):
   same-origin only (`Sec-Fetch-Site`, else `Origin`), a session for every route of
   `userModule` (401) and `ADMIN_EMAILS` for `adminModule` (403). Responses are encoded
-  with seroval so a `Date` or `undefined` reaches the browser as itself; form posts are
+  with seroval so a `Date` or `undefined` reaches the browser as itself, and gzipped in
+  `webModule` itself: no proxy in front compresses that content type. Form posts are
   read with `request.formData()` (`parse: 'none'`), JSON bodies are validated by arktype.
+  The dashboard's loader reads `/api/web/dashboard/live`, the live cards only; the history
+  and the past windows are `/api/web/dashboard/analysis`, which the page fetches after it
+  renders. `/api/web/dashboard` answers both at once, for a tab opened before that split.
 - The SPA fallback (`modules/spa.ts`): the web build's files, `index.html` for every other path.
 
 Errors: an `httpError(status, message)` (`lib/session.ts`) answers `{ error: message }`

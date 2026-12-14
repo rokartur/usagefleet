@@ -1,3 +1,5 @@
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { siteUrl } from '@usagefleet/shared/site'
 import { Elysia } from 'elysia'
 import { toJSON } from 'seroval'
@@ -27,14 +29,28 @@ function assertSameOrigin(request: Request) {
 export function webModule<const Prefix extends string>(prefix: Prefix) {
 	return new Elysia<Prefix>({ prefix })
 		.onBeforeHandle(({ request }) => assertSameOrigin(request))
-		.mapResponse(({ responseValue }) => {
+		.mapResponse(({ request, responseValue }) => {
 			if (responseValue instanceof Response) {
 				return
 			}
-			return Response.json(toJSON(responseValue), {
-				headers: { 'cache-control': 'no-store', 'content-type': SEROVAL_JSON },
-			})
+			return serovalResponse(request, JSON.stringify(toJSON(responseValue)))
 		})
+}
+
+/** Under this a body fits one packet and gzip saves no round trip. */
+const GZIP_MIN_CHARS = 1024
+
+const gzipOffThread = promisify(gzip)
+
+// Gzipped here: Cloudflare compresses a fixed list of content types, and SEROVAL_JSON is
+// not on it. The all-time history is megabytes of it, and gzipSync would hold every
+// other request for the 50 ms it takes.
+async function serovalResponse(request: Request, body: string) {
+	const headers = { 'cache-control': 'no-store', 'content-type': SEROVAL_JSON, vary: 'accept-encoding' }
+	if (body.length < GZIP_MIN_CHARS || !request.headers.get('accept-encoding')?.includes('gzip')) {
+		return new Response(body, { headers })
+	}
+	return new Response(await gzipOffThread(body), { headers: { ...headers, 'content-encoding': 'gzip' } })
 }
 
 /** A {@link webModule} whose every route needs a session: 401 otherwise. */

@@ -42,8 +42,11 @@ function AdminUserPage() {
 						</p>
 						{/* poll off: /api/dashboard answers for the viewer, not this user. */}
 						<Cockpit
-							accounts={accounts}
-							history={history}
+							accounts={accounts.map(a => a.dash)}
+							analysis={{
+								history,
+								windows: accounts.map(a => ({ accountId: a.dash.accountId, windows: a.windows })),
+							}}
 							setup={null}
 							poll={false}
 							notConnected={<p className='text-sm text-secondary'>{t('noUsage')}</p>}
