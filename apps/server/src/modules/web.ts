@@ -1,9 +1,6 @@
 import { requestLocale } from '@usagefleet/shared/i18n'
 import { siteUrl } from '@usagefleet/shared/site'
 import { poolUsed } from '@usagefleet/shared/usage/pool'
-import { eq } from 'drizzle-orm'
-import { db } from '../db'
-import { anthropicAdminKeys, consoleSpend } from '../db/schema'
 import {
 	assignDeviceGroup,
 	connectPoolAccount,
@@ -20,9 +17,7 @@ import {
 	poolLoginInput,
 	pushEndpointInput,
 	pushInput,
-	removeAdminKey,
 	revokeDevice,
-	saveAdminKey,
 	savePushSubscription,
 	setDeviceBlocking,
 	setDeviceNotifyMode,
@@ -31,7 +26,6 @@ import {
 	unmergeProject,
 	updateGroup,
 } from '../lib/actions'
-import { apiKeySpend } from '../lib/anthropic-admin'
 import {
 	backfillUngroupedDevices,
 	enforceGroup,
@@ -77,7 +71,6 @@ export const userWebRoutes = userModule('/api/web')
 		pool: await poolView(user.id),
 		siteUrl: siteUrl(),
 	}))
-	.get('/api-keys', ({ user }) => apiKeysData(user.id))
 	.post('/groups/create', FORM, async ({ user, request }) => createGroup(user, await request.formData()))
 	.post('/groups/update', FORM, async ({ user, request }) => updateGroup(user, await request.formData()))
 	.post('/groups/delete', FORM, async ({ user, request }) => deleteGroup(user, await request.formData()))
@@ -95,8 +88,6 @@ export const userWebRoutes = userModule('/api/web')
 		savePushSubscription(user, body, requestLocale(request.headers)),
 	)
 	.post('/push/delete', { body: pushEndpointInput }, ({ user, body }) => deletePushSubscription(user, body))
-	.post('/admin-key/save', FORM, async ({ user, request }) => saveAdminKey(user, await request.formData()))
-	.post('/admin-key/remove', FORM, ({ user }) => removeAdminKey(user))
 	.post('/pool/login', { body: poolLoginInput }, ({ user, body }) => startPoolLogin(user, body))
 	.post('/pool/grok/start', ({ user }) => startGrokPoolLogin(user))
 	.post('/pool/grok/poll', { body: grokPollInput }, ({ user, body }) => pollGrokPoolLogin(user, body))
@@ -172,30 +163,5 @@ async function poolView(userId: string) {
 			const own = accounts.filter(a => a.provider === provider)
 			return own.length > 0 ? [{ count: own.length, provider, ...poolUsed(own, now) }] : []
 		}),
-	}
-}
-
-async function apiKeysData(userId: string) {
-	const [stored] = await db
-		.select({ ciphertext: anthropicAdminKeys.ciphertext, hint: anthropicAdminKeys.hint })
-		.from(anthropicAdminKeys)
-		.where(eq(anthropicAdminKeys.userId, userId))
-	if (!stored) {
-		const [synced] = await db
-			.select({ spend: consoleSpend.spend, syncedAt: consoleSpend.syncedAt })
-			.from(consoleSpend)
-			.where(eq(consoleSpend.userId, userId))
-		return { hint: null, spend: synced?.spend ?? null, syncedAt: synced?.syncedAt ?? null, error: null }
-	}
-	try {
-		return { hint: stored.hint, spend: await apiKeySpend(stored.ciphertext), syncedAt: null, error: null }
-	} catch (error) {
-		// A revoked key or an Anthropic outage still renders the page, so the key can be replaced.
-		return {
-			hint: stored.hint,
-			spend: null,
-			syncedAt: null,
-			error: error instanceof Error ? error.message : String(error),
-		}
 	}
 }

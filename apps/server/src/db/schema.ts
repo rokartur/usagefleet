@@ -18,7 +18,6 @@ import {
 	unique,
 	uniqueIndex,
 } from 'drizzle-orm/pg-core'
-import type { ApiKeySpend } from '../lib/anthropic-admin'
 import { user } from './auth-schema'
 
 // Re-export the better-auth-owned tables (user/session/account/verification).
@@ -396,28 +395,6 @@ export const projectMerges = pgTable(
 	},
 	t => [primaryKey({ columns: [t.userId, t.path] })],
 )
-
-// The user's Anthropic Console Admin API key, read only to fetch API-key spend.
-// The key administers the whole Console org, so only ciphertext is stored, sealed with BETTER_AUTH_SECRET.
-export const anthropicAdminKeys = pgTable('anthropic_admin_key', {
-	ciphertext: text('ciphertext').notNull(),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-	// Last 4 characters, so the page can say which key is connected.
-	hint: text('hint').notNull(),
-	userId: text('user_id')
-		.primaryKey()
-		.references(() => user.id, { onDelete: 'cascade' }),
-})
-
-// Last 30-day Console spend the browser extension read with the user's Console session,
-// for accounts that cannot create an Admin key (individual Console orgs).
-export const consoleSpend = pgTable('console_spend', {
-	spend: jsonb('spend').$type<ApiKeySpend>().notNull(),
-	syncedAt: timestamp('synced_at', { withTimezone: true }).notNull(),
-	userId: text('user_id')
-		.primaryKey()
-		.references(() => user.id, { onDelete: 'cascade' }),
-})
 
 export const groupsRelations = relations(groups, ({ many, one }) => ({
 	devices: many(devices),

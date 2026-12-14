@@ -54,8 +54,6 @@ on :3001.
   `/account`, served as Anthropic's Messages, OpenAI's Responses and Chat Completions APIs
   (`lib/pool.ts`, `lib/pool-oauth.ts`, translation in `lib/chat-completions.ts`, routing math
   in `packages/shared/src/usage/pool.ts`). See "Account pool" below.
-- `/api/v1/console-spend`: the last report `apps/extension` read from the Anthropic Console
-  with the user's Console cookie, posted with their UsageFleet session cookie.
 - `/api/dashboard` (`modules/dashboard.ts`): the browser's live poll; returns `toDashboardDTO(...)`.
 - `/api/web/*` (`modules/web.ts`, `modules/admin.ts`): what the web client's loaders and
   forms call. Built with `webModule`/`userModule`/`adminModule` (`lib/web-module.ts`):
@@ -90,11 +88,7 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 
 - `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/shell`. The API
   checks the session on every route, so the layout guard is UX, not the security boundary.
-- `_dash/{dashboard,fleet,account,admin,api-keys}.tsx`: the app. `api-keys` shows
-  Anthropic Console API-key spend (last 30 days), read live from Anthropic's analytics cost
-  endpoint with the user's Admin API key (`apps/server/src/lib/anthropic-admin.ts`); nothing
-  is stored but the sealed key, and results are cached in-process for 5 minutes. Without a
-  key (individual Console accounts cannot create one) it shows the last `/api/v1/console-spend` report.
+- `_dash/{dashboard,fleet,account,admin}.tsx`: the app.
 - `index.tsx` (redirects to `/login`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
 
 ## Data model (`apps/server/src/db/schema.ts`)
@@ -152,12 +146,6 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
   can walk the same series. Pruned past the longest window on write. The live
   group split attributes each rise to the groups active in its interval (delta
   attribution — see `usage-math.md`). Identified accounts only.
-- `anthropic_admin_key` — one Console Admin API key per user, sealed with
-  `BETTER_AUTH_SECRET` (better-auth's `symmetricEncrypt`) plus its last 4 characters.
-  Rotating the secret makes the stored key unreadable; the page then reports the
-  error and the user reconnects.
-- `console_spend` — the last 30-day Console spend the extension posted, one row per user,
-  stored as computed rows so the page reads it as is.
 - `project_merge` — `(user_id, path) → name`: cwds a user folded by hand into one
   row of the projects table (`''` is usage logged without a cwd). Display only;
   `usage_event.cwd` is never rewritten.

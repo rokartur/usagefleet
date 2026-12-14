@@ -7,8 +7,7 @@ import { type } from 'arktype'
 import { and, asc, eq, ne, sql } from 'drizzle-orm'
 import { createTranslator } from 'use-intl'
 import { db } from '../db'
-import { anthropicAdminKeys, claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '../db/schema'
-import { ADMIN_KEY_PREFIX, checkAdminKey, sealAdminKey } from './anthropic-admin'
+import { claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '../db/schema'
 import { ensureDefaultGroup, ensureSettings } from './data'
 import { deviceLimit } from './device-limit'
 import { generateDeviceToken } from './device-token'
@@ -350,24 +349,6 @@ export async function deletePushSubscription(user: User, { endpoint }: typeof pu
 	await db
 		.delete(pushSubscriptions)
 		.where(and(eq(pushSubscriptions.userId, user.id), eq(pushSubscriptions.endpoint, endpoint)))
-}
-
-/** Connect an Anthropic Console Admin API key. It is tried against Anthropic first, so a wrong key is never stored. */
-export async function saveAdminKey(user: User, formData: FormData) {
-	const adminKey = String(formData.get('adminKey') ?? '').trim()
-	if (!adminKey.startsWith(ADMIN_KEY_PREFIX) || adminKey.length > 256) {
-		throw httpError(400, 'Not an Anthropic Admin API key')
-	}
-	await checkAdminKey(adminKey)
-	const row = { ciphertext: await sealAdminKey(adminKey), hint: adminKey.slice(-4) }
-	await db
-		.insert(anthropicAdminKeys)
-		.values({ ...row, userId: user.id })
-		.onConflictDoUpdate({ set: row, target: anthropicAdminKeys.userId })
-}
-
-export async function removeAdminKey(user: User) {
-	await db.delete(anthropicAdminKeys).where(eq(anthropicAdminKeys.userId, user.id))
 }
 
 /** Refuses a user an admin has not switched the account pool on for, and a provider this server does not pool. */
