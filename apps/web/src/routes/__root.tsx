@@ -14,7 +14,7 @@ import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import { IntlProvider } from 'use-intl'
 import { detectLocale } from '@/lib/i18n'
-import { SITE_NAME, siteUrl } from '@/lib/site'
+import { SITE_NAME } from '@/lib/site'
 import { MESSAGES } from '@/messages'
 import '@/styles/globals.css'
 
@@ -30,7 +30,6 @@ export const Route = createRootRoute({
 			{ charSet: 'utf-8' },
 			{ name: 'viewport', content: 'width=device-width, initial-scale=1' },
 			{ title: SITE_NAME },
-			{ name: 'description', content: MESSAGES[detectLocale()].common.siteDescription },
 			// Browser chrome follows the same two backgrounds the app paints.
 			{
 				name: 'theme-color',
@@ -42,18 +41,6 @@ export const Route = createRootRoute({
 				content: '#0b0b0b',
 				media: '(prefers-color-scheme: dark)',
 			},
-			{ property: 'og:site_name', content: SITE_NAME },
-			{ property: 'og:type', content: 'website' },
-			{ property: 'og:title', content: SITE_NAME },
-			{ property: 'og:description', content: MESSAGES[detectLocale()].common.siteDescription },
-			// The README banner at link-preview size. Absolute, because every
-			// scraper resolves og:image against nothing.
-			{ property: 'og:image', content: `${siteUrl()}/og.png` },
-			{ property: 'og:image:width', content: '1200' },
-			{ property: 'og:image:height', content: '630' },
-			{ property: 'og:image:alt', content: SITE_NAME },
-			{ name: 'twitter:card', content: 'summary_large_image' },
-			{ name: 'twitter:image', content: `${siteUrl()}/og.png` },
 		],
 		links: [
 			{ rel: 'icon', href: '/favicon.ico', sizes: '16x16 32x32 48x48' },

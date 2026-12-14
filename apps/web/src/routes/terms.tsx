@@ -1,25 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Bullets, Clause, LegalPage } from '@/components/legal-page'
 import { CONTACT_EMAIL, OPERATOR, UPDATED } from '@/lib/legal'
-import { SITE_NAME, siteUrl } from '@/lib/site'
+import { SITE_NAME } from '@/lib/site'
 
 const TITLE = `Terms — ${SITE_NAME}`
-const DESCRIPTION = `The terms you agree to by using ${SITE_NAME}: limits, acceptable use and liability.`
 
 export const Route = createFileRoute('/terms')({
-	head: () => {
-		const url = `${siteUrl()}/terms`
-		return {
-			meta: [
-				{ title: TITLE },
-				{ name: 'description', content: DESCRIPTION },
-				{ property: 'og:title', content: TITLE },
-				{ property: 'og:description', content: DESCRIPTION },
-				{ property: 'og:url', content: url },
-			],
-			links: [{ rel: 'canonical', href: url }],
-		}
-	},
+	head: () => ({ meta: [{ title: TITLE }] }),
 	component: Terms,
 })
 

@@ -1,5 +1,4 @@
-/** Shell and shared chrome: header, footer, sidebar, error and 404 screens,
- *  plus the meta description every page falls back to. */
+/** Shell and shared chrome: header, footer, sidebar, error and 404 screens. */
 const en = {
 	backToSite: 'Back to site',
 	copied: 'Copied',
@@ -34,8 +33,6 @@ const en = {
 		usage: 'nothing lost',
 		usageLabel: 'usage',
 	},
-	siteDescription:
-		'Track coding agent token usage and rate limits across every machine on one subscription. Live 5-hour and weekly windows, split per device and per group.',
 	theme: { dark: 'Dark', label: 'Theme', light: 'Light', system: 'System' },
 	user: {
 		menu: 'Account menu, {name}',
@@ -82,8 +79,6 @@ const pl: typeof en = {
 		usage: 'nic nie zginęło',
 		usageLabel: 'zużycie',
 	},
-	siteDescription:
-		'Śledź zużycie tokenów i limity agentów kodujących na wszystkich maszynach w jednej subskrypcji. Okna 5-godzinne i tygodniowe na żywo, w podziale na urządzenia i grupy.',
 	theme: { dark: 'Ciemny', label: 'Motyw', light: 'Jasny', system: 'Systemowy' },
 	user: {
 		menu: 'Menu konta, {name}',
