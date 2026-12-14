@@ -202,6 +202,6 @@ _Avoid_: vendor, backend
 A **User** signed in to the web app in one browser.
 _Avoid_: session (bare), login
 
-**Conversation**:
+**Harness session**:
 One thread of prompts in a **Harness**, stored as one log.
-_Avoid_: session, chat
+_Avoid_: session (bare), conversation, chat
