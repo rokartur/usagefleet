@@ -32,8 +32,11 @@ import { WindowChart } from '@/components/WindowChart'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
+import { stackPool } from '@/lib/stack-pool'
+import type { StackedDashboard } from '@/lib/stack-pool'
 
 const POLL_MS = 5000
+const NO_POOL: Parameters<typeof stackPool>[1] = []
 const FIVE_H_MS = 5 * 60 * 60 * 1000
 const SEVEN_D_MS = 7 * 24 * 60 * 60 * 1000
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
@@ -217,9 +220,9 @@ function SetupRail({ setup }: { setup: SetupState | null }) {
 	)
 }
 
-/** The top section for one Anthropic account at a time: its limit windows cut
- *  into the groups' contributions, spend, and the groups against their slices.
- *  With several accounts a switcher picks which. Polls the whole set at once:
+/** The top section for one Anthropic account at a time, a provider's pooled accounts
+ *  stacked into one: its limit windows cut into the groups' contributions, spend, and
+ *  the groups against their slices. With several accounts a switcher picks which. Polls the whole set at once:
  *  /api/dashboard answers for all of them.
  *  `poll: false` renders `initial` as the route loader last returned it — the
  *  admin's per-user view, where /api/dashboard would answer with the viewer's
@@ -230,6 +233,7 @@ export function LiveDashboard({
 	selected,
 	onSelect,
 	poll = true,
+	pool = NO_POOL,
 }: {
 	initial: DashboardDTO[]
 	setup: SetupState | null
@@ -238,11 +242,12 @@ export function LiveDashboard({
 	selected: string | null
 	onSelect: (key: string) => void
 	poll?: boolean
+	pool?: Parameters<typeof stackPool>[1]
 }) {
 	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
 	const [polled, setPolled] = useState<DashboardDTO[]>(initial)
-	const dashes = poll ? polled : initial
+	const dashes = stackPool(poll ? polled : initial, pool)
 	const [lastOk, setLastOk] = useState(() => Date.now())
 	// `now` advances once a second (below) so the staleness check stays a pure
 	// read of state during render, and reads 0 until the client owns the tree: the
@@ -341,7 +346,7 @@ export function LiveDashboard({
 		pct: number,
 		forecast: boolean,
 	) => {
-		if (view !== 'chart' || now === 0 || !resetsAt) {
+		if (view !== 'chart' || now === 0 || !resetsAt || dash.limit > 100) {
 			return null
 		}
 		const end = Date.parse(resetsAt)
@@ -387,6 +392,7 @@ export function LiveDashboard({
 						<Meter
 							label={t('fiveHourSession')}
 							pct={dash.fiveHourPct}
+							limit={dash.limit}
 							projected={dash.sessionProjection?.pct}
 							mark={
 								view === 'bar' && projection ? sessionMark(projection, nextLabel, fullLabel) : undefined
@@ -406,6 +412,7 @@ export function LiveDashboard({
 					<Meter
 						label={tUsage('weekly')}
 						pct={dash.sevenDayPct}
+						limit={dash.limit}
 						chart={chart(dash.sevenDayResetsAt, SEVEN_D_MS, dash.sevenDayPoints, dash.sevenDayPct, false)}
 						resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} />}
 						segments={dash.groups.map(g => ({
@@ -420,6 +427,7 @@ export function LiveDashboard({
 							key={limit.model}
 							label={limit.label}
 							pct={limit.pct}
+							limit={limit.limit}
 							resets={<ResetCountdown resetsAt={limit.resetsAt} />}
 							segments={limit.groups.map(g => ({
 								color: g.color,
@@ -513,7 +521,7 @@ function AccountSwitcher({
 	onSelect,
 	now,
 }: {
-	dashes: DashboardDTO[]
+	dashes: StackedDashboard[]
 	selected: string
 	onSelect: (key: string) => void
 	now: number
@@ -567,15 +575,19 @@ function AccountSwitcher({
 								{anyFiveHour && (
 									<td className='px-3 py-3'>
 										{d.hasFiveHour && (
-											<AccountWindow pct={d.fiveHourPct} resetsAt={d.fiveHourResetsAt} />
+											<AccountWindow
+												pct={d.fiveHourPct}
+												limit={d.limit}
+												resetsAt={d.fiveHourResetsAt}
+											/>
 										)}
 									</td>
 								)}
 								<td className='px-3 py-3'>
-									<AccountWindow pct={d.sevenDayPct} resetsAt={d.sevenDayResetsAt} />
+									<AccountWindow pct={d.sevenDayPct} limit={d.limit} resetsAt={d.sevenDayResetsAt} />
 								</td>
 								<td className='px-3 py-3 text-right text-secondary'>
-									{devices === 0 && d.accountId !== null ? (
+									{devices === 0 && d.accountId !== null && d.limit === 100 ? (
 										// Above the stretched row button, so the click opens the dialog, not the switch.
 										<span className='relative z-10 inline-flex items-center gap-2'>
 											{devices}
@@ -604,11 +616,12 @@ function AccountSwitcher({
 	)
 }
 
-function AccountWindow({ pct, resetsAt }: { pct: number; resetsAt: string | null }) {
+function AccountWindow({ pct, limit, resetsAt }: { pct: number; limit: number; resetsAt: string | null }) {
+	const ofLimit = (pct / limit) * 100
 	return (
 		<div className='grid max-w-72 grid-cols-[3.5rem_1fr] items-center gap-x-3 gap-y-1'>
-			<span className={cn('text-right text-base font-medium', overrun(pct))}>{formatPct(pct)}</span>
-			<UsageBar pct={pct} />
+			<span className={cn('text-right text-base font-medium', overrun(ofLimit))}>{formatPct(pct)}</span>
+			<UsageBar pct={ofLimit} />
 			<div className='col-start-2 text-xs text-secondary'>
 				<ResetCountdown resetsAt={resetsAt} />
 			</div>
@@ -682,7 +695,7 @@ export function Meter({
 
 /** The groups with usage on this account, one row each against its slice, one
  *  column per limit window. Which machines are on the account and what they ran folds away below. */
-function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: DashboardDTO[]; now: number }) {
+function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: DashboardDTO[]; now: number }) {
 	// Where a group that left this account went: the one its devices are on now.
 	const accountName = useAccountName()
 	const movedTo = (g: LiveGroupUsage) => {
@@ -700,7 +713,7 @@ function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: Dashboar
 						key: '5h',
 						label: '5h',
 						pct: (g: LiveGroupUsage) => g.sessionBudgetPct,
-						watchPct: watchPctOf(dash.groups, g => g.sessionAccountPct),
+						watchPct: (watchPctOf(dash.groups, g => g.sessionAccountPct) * 100) / dash.limit,
 					},
 				]
 			: []),
@@ -708,14 +721,14 @@ function GroupList({ dash, dashes, now }: { dash: DashboardDTO; dashes: Dashboar
 			key: 'week',
 			label: t('week'),
 			pct: (g: LiveGroupUsage) => g.weeklyBudgetPct,
-			watchPct: watchPctOf(dash.groups, g => g.weeklyAccountPct),
+			watchPct: (watchPctOf(dash.groups, g => g.weeklyAccountPct) * 100) / dash.limit,
 		},
 		...dash.modelLimits.map(limit => ({
 			key: limit.model,
 			label: limit.label,
 			// Absent from the split means no events of this model in its window.
 			pct: (g: LiveGroupUsage) => limit.groups.find(x => x.groupId === g.groupId)?.budgetPct ?? 0,
-			watchPct: watchPctOf(limit.groups, g => g.accountPct),
+			watchPct: (watchPctOf(limit.groups, g => g.accountPct) * 100) / limit.limit,
 		})),
 	]
 	return (
