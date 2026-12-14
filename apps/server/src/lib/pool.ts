@@ -1,50 +1,83 @@
 import { randomUUID } from 'node:crypto'
+import { isHosted } from '@usagefleet/shared/site'
 import { reportedWindows } from '@usagefleet/shared/usage/limits'
 import {
+	codexLimitedUntil,
+	codexReading,
+	createResponsesReader,
 	createUsageReader,
+	grokLimitedUntil,
 	headerReading,
 	limitedUntil,
 	messageUsage,
 	poolHeaders,
 	poolOrder,
-	withIdentity,
+	responseUsage,
 } from '@usagefleet/shared/usage/pool'
+import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { type } from 'arktype'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '../db'
 import { claudeAccounts, deviceAccounts, devices, usageEvents, userSettings } from '../db/schema'
 import type { Device } from '../db/schema'
-import { poolAccessToken } from './claude-oauth'
+import { chatFromMessage, chatFromResponse, createChatStream } from './chat-completions'
+import { cliVersion } from './cli-version'
 import { freezeClosedWindows, recalibrateAccount, recordLimitChangePoint, recordLimitSample } from './data'
 import { authenticateDevice } from './device-auth'
 import { deviceWithinLimit, overDeviceLimit } from './device-limit'
+import { poolAccessToken } from './pool-oauth'
 
-const ANTHROPIC_API = 'https://api.anthropic.com'
-// Anthropic serves a subscription token only to a request that looks like Claude Code's.
+const UPSTREAM: Record<PoolProvider, string> = {
+	claude: 'https://api.anthropic.com/v1',
+	codex: 'https://chatgpt.com/backend-api/codex',
+	// Where the Grok CLI sends its OAuth token; api.x.ai takes only API keys.
+	grok: 'https://cli-chat-proxy.grok.com/v1',
+}
+
+// Each subscription token is served only to a request that looks like its own CLI's.
 const CLAUDE_CODE_HEADERS = {
 	'anthropic-dangerous-direct-browser-access': 'true',
-	'user-agent': 'claude-cli/2.1.321',
 	'x-app': 'cli',
 }
 const OAUTH_BETAS = 'claude-code-20250219,oauth-2025-04-20'
+// The CLIs whose identity the pool borrows, with the version to claim while npm is out of reach.
+const CLAUDE_CLI = { fallback: '2.1.346', npm: '@anthropic-ai/claude-code' }
+const CODEX_CLI = { fallback: '0.177.4', npm: '@openai/codex' }
+// xAI answers 426 to a Grok CLI version it considers too old.
+const GROK_CLI = { fallback: '1.0.112', npm: '@xai-official/grok' }
+const CLIS = { claude: CLAUDE_CLI, codex: CODEX_CLI, grok: GROK_CLI }
 
 /** The part of a Messages request the pool reads; every other field passes through to Anthropic. */
 export const MessagesBody = type({
 	model: '0 < string <= 200',
 	'system?': type('string').or(type('object').array()),
+	'stream?': 'boolean',
 })
 
+/** The part of a Responses request the pool reads; every other field passes through to OpenAI or xAI. */
+export const ResponsesBody = type({ model: '0 < string <= 200', 'stream?': 'boolean' })
+
 type PoolAccount = typeof claudeAccounts.$inferSelect & { oauthSealed: string }
+
+/** One request for the pool: where it goes upstream and the dialect the client wants back. */
+export interface PoolCall {
+	provider: PoolProvider
+	path: string
+	payload: object
+	/** 'native' relays the provider's own body, 'chat' translates it to Chat Completions. */
+	reply: 'native' | 'chat'
+	clientStreams: boolean
+}
 
 // In-process like the rate limits: one `web` instance holds every session's pin.
 const MAX_PINS = 10_000
 /** Session key to the account its prompt cache lives on, least recently used first. */
 const pinned = new Map<string, string>()
-/** Account id to the unix ms until which Anthropic refuses it. */
+/** Account id to the unix ms until which its provider refuses it. */
 const limited = new Map<string, number>()
 
-/** An Anthropic-shaped error, which is what a Messages client parses. */
-const apiError = (status: number, kind: string, message: string, headers?: HeadersInit) =>
+/** An Anthropic-shaped error; OpenAI clients read the same `error.message`. */
+export const apiError = (status: number, kind: string, message: string, headers?: HeadersInit) =>
 	Response.json({ error: { message, type: kind }, type: 'error' }, { headers, status })
 
 /** The device behind a pool request, or the response that refuses it. */
@@ -71,50 +104,69 @@ export async function authenticatePool(
 }
 
 /** The rows carry the sealed tokens: never return one to the browser. */
-export async function poolAccounts(userId: string): Promise<PoolAccount[]> {
+export async function poolAccounts(userId: string, provider?: PoolProvider): Promise<PoolAccount[]> {
 	const rows = await db
 		.select()
 		.from(claudeAccounts)
-		.where(and(eq(claudeAccounts.userId, userId), isNotNull(claudeAccounts.oauthSealed)))
+		.where(
+			and(
+				eq(claudeAccounts.userId, userId),
+				isNotNull(claudeAccounts.oauthSealed),
+				provider && eq(claudeAccounts.provider, provider),
+			),
+		)
 	return rows.flatMap(row => (row.oauthSealed === null ? [] : [{ ...row, oauthSealed: row.oauthSealed }]))
 }
 
-/** Runs one Messages request on the pool: the session's account first, the next one when Anthropic answers 429. */
-export async function sendPoolMessages(
-	device: Device,
-	req: Request,
-	body: typeof MessagesBody.infer,
-): Promise<Response> {
-	const accounts = await poolAccounts(device.userId)
-	if (accounts.length === 0) {
-		return apiError(400, 'invalid_request_error', 'No Claude account is connected to the pool.')
+/** ChatGPT and Grok subscriptions are pooled on self-hosted servers only: the hosted service refuses them. */
+export const providerAllowed = (provider: PoolProvider) => provider === 'claude' || !isHosted()
+
+const sessionOf = (req: Request) =>
+	(req.headers.get('x-session-id') ?? req.headers.get('session_id') ?? req.headers.get('x-grok-conv-id'))?.slice(
+		0,
+		200,
+	) ?? null
+
+/** Runs one request on the pool: the session's account first, the next one when the provider answers 429. */
+export async function sendPool(device: Device, req: Request, call: PoolCall): Promise<Response> {
+	if (!providerAllowed(call.provider)) {
+		return apiError(403, 'permission_error', 'Codex and Grok pools run on self-hosted servers only.')
 	}
-	const sessionId = req.headers.get('x-session-id')?.slice(0, 200) ?? null
+	const accounts = await poolAccounts(device.userId, call.provider)
+	if (accounts.length === 0) {
+		return apiError(400, 'invalid_request_error', `No ${call.provider} account is connected to the pool.`)
+	}
+	const sessionId = sessionOf(req)
 	const sessionKey = `${device.id}:${sessionId ?? ''}`
 	const now = Date.now()
 	const open = accounts.filter(account => (limited.get(account.id) ?? 0) <= now)
-	const payload = JSON.stringify(withIdentity(body))
+	const payload = JSON.stringify(call.payload)
 
 	let refused: Response | null = null
 	for (const account of poolOrder(open, pinned.get(sessionKey), new Date(now))) {
-		const res = await askAccount(account, `${ANTHROPIC_API}/v1/messages`, req, payload)
+		const res = await askAccount(account, call.path, req, payload, sessionId)
 		if (!res) {
 			continue
 		}
 		if (res.status === 429) {
-			limited.set(account.id, limitedUntil(res.headers, Date.now()))
+			limited.set(account.id, retryAfter(call.provider, res.headers))
 			recordReading(account, device, res.headers)
 			refused = new Response(await res.text(), { headers: relayHeaders(res.headers), status: 429 })
 			continue
 		}
 		pin(sessionKey, account.id)
 		recordReading(account, device, res.headers)
-		const served = { ...account, ...reportedWindows(headerReading(res.headers)) }
-		const windows = poolHeaders(
-			accounts.map(a => (a.id === account.id ? served : a)),
-			new Date(),
-		)
-		return relay(res, windows, usage =>
+		const reading = readingOf(call.provider, res.headers)
+		const served = { ...account, ...(reading && reportedWindows(reading)) }
+		// Claude Code reads Anthropic's window headers; the pool's replace the serving account's.
+		const windows =
+			call.provider === 'claude'
+				? poolHeaders(
+						accounts.map(a => (a.id === account.id ? served : a)),
+						new Date(),
+					)
+				: {}
+		return relay(res, call, windows, usage =>
 			db
 				.insert(usageEvents)
 				.values({
@@ -123,7 +175,7 @@ export async function sendPoolMessages(
 					deviceId: device.id,
 					groupId: device.groupId,
 					id: randomUUID(),
-					requestId: res.headers.get('request-id'),
+					requestId: res.headers.get('request-id') ?? res.headers.get('x-request-id'),
 					sessionId,
 					source: 'agent',
 					ts: new Date(),
@@ -133,37 +185,130 @@ export async function sendPoolMessages(
 				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] }),
 		)
 	}
-	return refused ?? apiError(429, 'rate_limit_error', 'Every Claude account of the pool is out of its limit.')
+	return (
+		refused ?? apiError(429, 'rate_limit_error', `Every ${call.provider} account of the pool is out of its limit.`)
+	)
 }
 
-/** Anthropic's model list as the pool's first usable account sees it. */
+function retryAfter(provider: PoolProvider, headers: Headers) {
+	const now = Date.now()
+	return { claude: limitedUntil, codex: codexLimitedUntil, grok: grokLimitedUntil }[provider](headers, now)
+}
+
+/** The windows a reply's headers report; null for Grok, whose replies carry none. */
+function readingOf(provider: PoolProvider, headers: Headers) {
+	if (provider === 'claude') {
+		return headerReading(headers)
+	}
+	return provider === 'codex' ? codexReading(headers, Date.now()) : null
+}
+
+const modelList = type({
+	'data?': type({ id: '0 < string <= 200' }).array(),
+	'models?': type({ slug: '0 < string <= 200' }).array(),
+})
+
+/**
+ * The models the pool serves. A Messages client (it sends `anthropic-version`) gets Anthropic's own
+ * list; anyone else an OpenAI list of every connected provider's models.
+ */
 export async function listPoolModels(device: Device, req: Request): Promise<Response> {
-	for (const account of await poolAccounts(device.userId)) {
-		const res = await askAccount(account, `${ANTHROPIC_API}/v1/models?limit=1000`, req)
-		if (res) {
-			return new Response(res.body, { headers: relayHeaders(res.headers), status: res.status })
+	const accounts = await poolAccounts(device.userId)
+	if (req.headers.has('anthropic-version')) {
+		for (const account of accounts.filter(a => a.provider === 'claude')) {
+			const res = await askAccount(account, '/models?limit=1000', req)
+			if (res) {
+				return new Response(res.body, { headers: relayHeaders(res.headers), status: res.status })
+			}
+		}
+		return apiError(400, 'invalid_request_error', 'No Claude account is connected to the pool.')
+	}
+	const codexVersion = await cliVersion(CODEX_CLI)
+	const paths = { claude: '/models?limit=1000', codex: `/models?client_version=${codexVersion}`, grok: '/models' }
+	const lists = await Promise.all(
+		(['claude', 'codex', 'grok'] as const).map(async provider => {
+			if (!providerAllowed(provider)) {
+				return []
+			}
+			for (const account of accounts.filter(a => a.provider === provider)) {
+				const res = await askAccount(account, paths[provider], req)
+				const parsed = res?.ok ? modelList(await res.json()) : null
+				if (parsed && !(parsed instanceof type.errors)) {
+					const ids = [...(parsed.data ?? []).map(m => m.id), ...(parsed.models ?? []).map(m => m.slug)]
+					return ids.map(id => ({ created: 0, id, object: 'model', owned_by: provider }))
+				}
+			}
+			return []
+		}),
+	)
+	return Response.json({ data: lists.flat(), object: 'list' }, { headers: { 'cache-control': 'no-store' } })
+}
+
+async function upstreamHeaders(
+	account: PoolAccount,
+	token: string,
+	req: Request,
+	sessionId: string | null,
+): Promise<Record<string, string>> {
+	const common = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+	if (account.provider === 'claude') {
+		return {
+			...common,
+			...CLAUDE_CODE_HEADERS,
+			'user-agent': `claude-cli/${await cliVersion(CLAUDE_CLI)}`,
+			'anthropic-beta': [OAUTH_BETAS, req.headers.get('anthropic-beta')?.slice(0, 1000)]
+				.filter(Boolean)
+				.join(','),
+			'anthropic-version': req.headers.get('anthropic-version')?.slice(0, 20) ?? '2023-06-01',
 		}
 	}
-	return apiError(400, 'invalid_request_error', 'No Claude account is connected to the pool.')
+	if (account.provider === 'codex') {
+		return {
+			...common,
+			originator: 'codex-tui',
+			'user-agent': `codex-tui/${await cliVersion(CODEX_CLI)}`,
+			// A connected ChatGPT account always has its account id as ext_id (pool-oauth.ts).
+			'chatgpt-account-id': account.extId ?? '',
+			...(sessionId && { session_id: sessionId }),
+		}
+	}
+	const version = await cliVersion(GROK_CLI)
+	return {
+		...common,
+		'user-agent': `xai-grok-workspace/${version}`,
+		'x-authenticateresponse': 'authenticate-response',
+		'x-grok-client-identifier': 'grok-shell',
+		'x-grok-client-version': version,
+		'x-xai-token-auth': 'xai-grok-cli',
+		...(sessionId && { 'x-grok-conv-id': sessionId }),
+	}
 }
 
-/** Anthropic's answer on one account, after one token refresh when it answers 401; null when the account cannot serve. */
-async function askAccount(account: PoolAccount, url: string, req: Request, payload?: string): Promise<Response | null> {
-	const ask = (token: string) =>
-		fetch(url, {
+/** The provider's answer on one account, after one token refresh when it answers 401; null when the account cannot serve. */
+async function askAccount(
+	account: PoolAccount,
+	path: string,
+	req: Request,
+	payload?: string,
+	sessionId: string | null = null,
+): Promise<Response | null> {
+	const send = async (token: string) =>
+		fetch(`${UPSTREAM[account.provider]}${path}`, {
 			body: payload,
-			headers: {
-				...CLAUDE_CODE_HEADERS,
-				'anthropic-beta': [OAUTH_BETAS, req.headers.get('anthropic-beta')?.slice(0, 1000)]
-					.filter(Boolean)
-					.join(','),
-				'anthropic-version': req.headers.get('anthropic-version')?.slice(0, 20) ?? '2023-06-01',
-				authorization: `Bearer ${token}`,
-				'content-type': 'application/json',
-			},
+			headers: await upstreamHeaders(account, token, req, sessionId),
 			method: payload === undefined ? 'GET' : 'POST',
 			signal: req.signal,
 		})
+	const ask = async (token: string) => {
+		const res = await send(token)
+		if (res.status !== 426) {
+			return res
+		}
+		// 426: the provider refuses the CLI version we claim. Take npm's newest and try once more.
+		await res.body?.cancel()
+		await cliVersion(CLIS[account.provider], { force: true })
+		return send(token)
+	}
 	const token = await poolAccessToken(account)
 	if (!token) {
 		return null
@@ -194,11 +339,15 @@ function pin(sessionKey: string, accountId: string) {
 	}
 }
 
-// Copied by name: fetch already decoded the body, so Anthropic's content-encoding would be a lie.
+// Copied by name: fetch already decoded the body, so the upstream's content-encoding would be a lie.
 function relayHeaders(from: Headers): Headers {
 	const headers = new Headers({ 'cache-control': 'no-store' })
 	for (const [name, value] of from) {
-		if (['content-type', 'request-id', 'retry-after'].includes(name) || name.startsWith('anthropic-ratelimit-')) {
+		if (
+			['content-type', 'request-id', 'x-request-id', 'retry-after'].includes(name) ||
+			name.startsWith('anthropic-ratelimit-') ||
+			name.startsWith('x-codex-')
+		) {
 			headers.set(name, value)
 		}
 	}
@@ -207,35 +356,56 @@ function relayHeaders(from: Headers): Headers {
 
 type ReplyUsage = NonNullable<ReturnType<typeof messageUsage>>
 
-/** Hands Anthropic's reply to the client under the pool's windows and books what it cost once the body has passed. */
+/** Hands the provider's reply to the client in the dialect it asked for and books what it cost once the body has passed. */
 async function relay(
 	res: Response,
+	call: PoolCall,
 	poolWindows: Record<string, string>,
 	bookUsage: (usage: ReplyUsage) => Promise<unknown>,
 ): Promise<Response> {
 	const headers = relayHeaders(res.headers)
-	// The client sees one provider: the serving account's windows give way to the pool's.
 	for (const [name, value] of Object.entries(poolWindows)) {
 		headers.set(name, value)
 	}
-	const init = { headers, status: res.status }
 	if (!res.ok || !res.body) {
-		return new Response(res.body, init)
+		return new Response(res.body, { headers, status: res.status })
 	}
 	const book = (usage: ReplyUsage | null) => {
 		if (usage) {
 			bookUsage(usage).catch(error => console.error('pool: usage not booked', error))
 		}
 	}
+	const messages = call.provider === 'claude'
+
 	if (!res.headers.get('content-type')?.startsWith('text/event-stream')) {
-		const text = await res.text()
-		book(messageUsage(JSON.parse(text)))
-		return new Response(text, init)
+		const json: unknown = await res.json()
+		book(messages ? messageUsage(json) : responseUsage(json))
+		const body = call.reply === 'chat' ? (messages ? chatFromMessage(json) : chatFromResponse(json)) : json
+		return Response.json(body, { headers, status: res.status })
 	}
-	const usage = createUsageReader()
+
+	if (!call.clientStreams) {
+		// Codex and Grok only stream: a client that asked for one body gets the closing event's response.
+		const reader = createResponsesReader()
+		reader.push(new Uint8Array(await res.arrayBuffer()))
+		book(reader.result())
+		const final = reader.response()
+		if (!final) {
+			return apiError(502, 'api_error', `${call.provider} closed the stream without a response.`)
+		}
+		headers.set('content-type', 'application/json')
+		return Response.json(call.reply === 'chat' ? chatFromResponse(final) : final, { headers })
+	}
+
+	const usage = messages ? createUsageReader() : createResponsesReader()
+	const chat = call.reply === 'chat' ? createChatStream(messages ? 'messages' : 'responses') : null
+	if (chat) {
+		headers.set('content-type', 'text/event-stream')
+	}
+	const encoder = new TextEncoder()
 	const upstream = res.body.getReader()
 	const body = new ReadableStream<Uint8Array>({
-		// A client that hangs up mid-reply still pays for what Anthropic generated.
+		// A client that hangs up mid-reply still pays for what the provider generated.
 		async cancel(reason) {
 			book(usage.result())
 			await upstream.cancel(reason)
@@ -247,20 +417,23 @@ async function relay(
 			})
 			if (chunk.done) {
 				book(usage.result())
+				if (chat) {
+					controller.enqueue(encoder.encode(chat.end()))
+				}
 				controller.close()
 				return
 			}
 			usage.push(chunk.value)
-			controller.enqueue(chunk.value)
+			controller.enqueue(chat ? encoder.encode(chat.push(chunk.value)) : chunk.value)
 		},
 	})
-	return new Response(body, init)
+	return new Response(body, { headers, status: res.status })
 }
 
 /** Stores the windows a reply's headers report, the way a collector's limits post does. Not awaited: the client waits on the reply. */
 function recordReading(account: PoolAccount, device: Device, headers: Headers) {
-	const reading = headerReading(headers)
-	if (reading.fiveHourPct === null && reading.sevenDayPct === null) {
+	const reading = readingOf(account.provider, headers)
+	if (!reading || (reading.fiveHourPct === null && reading.sevenDayPct === null)) {
 		return
 	}
 	const now = new Date()

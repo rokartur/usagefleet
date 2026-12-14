@@ -28,8 +28,9 @@ SQL aggregates do the same fold in-database (`loadRecentEvents`,
   raw totals. Display metric only.
 - **cost** (`pricing.ts`) is what the group split actually weighs: public API list
   prices per model, output 5×, cache write 1.25× (5m) or 2× (1h), cache read
-  0.1×. Prices refresh from LiteLLM's map once a day per process, falling back to
-  hardcoded tiers offline. Cache writes are priced by the per-TTL breakdown the
+  0.1×. Prices refresh from LiteLLM's map once a day per process (Anthropic, plus OpenAI
+  and xAI for the pool's Codex and Grok accounts), falling back to hardcoded Claude tiers
+  offline: an unknown GPT or Grok model is priced as Sonnet. Cache writes are priced by the per-TTL breakdown the
   log carried (`cache_creation_5m/1h_tokens`, reported by the collector) where
   present: Claude Code's `cache_creation`, pi's `cacheWrite1h`, the agent's
   `cache_write_1h`, and for jcode/pj the `anthropic_cache_ttl_1h` key of their

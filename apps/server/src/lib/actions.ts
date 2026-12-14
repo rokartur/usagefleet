@@ -2,16 +2,25 @@ import { randomUUID } from 'node:crypto'
 import type { Locale } from '@usagefleet/shared/i18n'
 import { MESSAGES } from '@usagefleet/shared/messages'
 import { isNotifyMode } from '@usagefleet/shared/notify-modes'
+import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { type } from 'arktype'
 import { and, asc, eq, ne, sql } from 'drizzle-orm'
 import { createTranslator } from 'use-intl'
 import { db } from '../db'
 import { anthropicAdminKeys, claudeAccounts, devices, groups, projectMerges, pushSubscriptions } from '../db/schema'
 import { ADMIN_KEY_PREFIX, checkAdminKey, sealAdminKey } from './anthropic-admin'
-import { connectClaudeAccount, startClaudeLogin } from './claude-oauth'
 import { ensureDefaultGroup, ensureSettings } from './data'
 import { deviceLimit } from './device-limit'
 import { generateDeviceToken } from './device-token'
+import { providerAllowed } from './pool'
+import {
+	connectClaudeAccount,
+	connectCodexAccount,
+	pollGrokLogin,
+	startClaudeLogin,
+	startCodexLogin,
+	startGrokLogin,
+} from './pool-oauth'
 import { isPushEndpoint } from './reset-push'
 import { httpError } from './session'
 
@@ -361,25 +370,46 @@ export async function removeAdminKey(user: User) {
 	await db.delete(anthropicAdminKeys).where(eq(anthropicAdminKeys.userId, user.id))
 }
 
-/** Refuses a user an admin has not switched the account pool on for. */
-async function requirePoolUser(userId: string) {
+/** Refuses a user an admin has not switched the account pool on for, and a provider this server does not pool. */
+async function requirePoolUser(userId: string, provider: PoolProvider) {
 	const settings = await ensureSettings(userId)
 	if (!settings.poolEnabled) {
 		throw httpError(400, 'The account pool is not enabled for this account')
 	}
+	if (!providerAllowed(provider)) {
+		throw httpError(400, 'Codex and Grok pools run on self-hosted servers only')
+	}
 }
 
-/** Starts a Claude sign-in for the pool. The browser holds the verifier until the code is pasted back. */
-export async function startPoolLogin(user: User) {
-	await requirePoolUser(user.id)
-	return startClaudeLogin()
+export const poolLoginInput = type({ provider: "'claude' | 'codex'" })
+
+/** Starts a Claude or ChatGPT sign-in for the pool. The browser holds the verifier until the code is pasted back. */
+export async function startPoolLogin(user: User, { provider }: typeof poolLoginInput.infer) {
+	await requirePoolUser(user.id, provider)
+	return provider === 'claude' ? startClaudeLogin() : startCodexLogin()
 }
 
-/** Trades the `code#state` Anthropic showed for tokens and adds that Claude account to the pool. */
+/** Trades the pasted `code#state` (Claude) or redirect address (ChatGPT) for tokens and adds that account to the pool. */
 export async function connectPoolAccount(user: User, formData: FormData) {
-	await requirePoolUser(user.id)
-	const field = (name: string) => String(formData.get(name) ?? '').slice(0, 1024)
-	await connectClaudeAccount(user.id, { state: field('state'), verifier: field('verifier') }, field('code'))
+	const field = (name: string) => String(formData.get(name) ?? '').slice(0, 4096)
+	const provider = field('provider') === 'codex' ? 'codex' : 'claude'
+	await requirePoolUser(user.id, provider)
+	const connect = provider === 'codex' ? connectCodexAccount : connectClaudeAccount
+	await connect(user.id, { state: field('state'), verifier: field('verifier') }, field('code'))
+}
+
+/** Starts xAI's device login for the pool: the user confirms the code on xAI's page while the browser polls. */
+export async function startGrokPoolLogin(user: User) {
+	await requirePoolUser(user.id, 'grok')
+	return startGrokLogin()
+}
+
+export const grokPollInput = type({ deviceCode: '0 < string <= 2000' })
+
+/** One poll of a started Grok device login; adds the account once the user confirmed. */
+export async function pollGrokPoolLogin(user: User, { deviceCode }: typeof grokPollInput.infer) {
+	await requirePoolUser(user.id, 'grok')
+	return pollGrokLogin(user.id, deviceCode)
 }
 
 /** Takes a Claude account out of the pool; its usage history stays. */

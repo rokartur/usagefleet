@@ -36,7 +36,17 @@ export async function deletePushSubscription({ data }: { data: { endpoint: strin
 	await unwrap(api.push.delete.post(data))
 }
 
-/** Starts a Claude sign-in for the pool. The browser holds the verifier until the code is pasted back. */
-export function startPoolLogin() {
-	return unwrap(api.pool.login.post())
+/** Starts a Claude or ChatGPT sign-in for the pool. The browser holds the verifier until the code is pasted back. */
+export function startPoolLogin({ data }: { data: { provider: 'claude' | 'codex' } }) {
+	return unwrap(api.pool.login.post(data))
+}
+
+/** Starts xAI's device login for the pool. */
+export function startGrokPoolLogin() {
+	return unwrap(api.pool.grok.start.post())
+}
+
+/** One poll of a started Grok device login. */
+export function pollGrokPoolLogin({ data }: { data: { deviceCode: string } }) {
+	return unwrap(api.pool.grok.poll.post(data))
 }

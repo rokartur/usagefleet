@@ -49,9 +49,11 @@ on :3001.
 
 - `/api/auth/*`: better-auth's handler.
 - `/api/v1/{usage,limits}` (`modules/v1/`): the collector's ingest API (device-token auth).
-- `/api/v1/pool/v1/{messages,models}`: the account pool: Anthropic's Messages API over the
-  Claude subscriptions a user connected on `/account` (`lib/pool.ts`, `lib/claude-oauth.ts`,
-  routing math in `packages/shared/src/usage/pool.ts`). See "Account pool" below.
+- `/api/v1/pool/v1/{messages,responses,chat/completions,models}` (`modules/v1/pool-*.ts`): the
+  account pool: the Claude, ChatGPT (Codex) and Grok subscriptions a user connected on
+  `/account`, served as Anthropic's Messages, OpenAI's Responses and Chat Completions APIs
+  (`lib/pool.ts`, `lib/pool-oauth.ts`, translation in `lib/chat-completions.ts`, routing math
+  in `packages/shared/src/usage/pool.ts`). See "Account pool" below.
 - `/api/v1/console-spend`: the last report `apps/extension` read from the Anthropic Console
   with the user's Console cookie, posted with their UsageFleet session cookie.
 - `/api/dashboard` (`modules/dashboard.ts`): the browser's live poll; returns `toDashboardDTO(...)`.
@@ -223,24 +225,62 @@ handlers, and on the `402` path so a parked device still shows as alive.
 
 ### Account pool
 
-`POST /api/v1/pool/v1/messages` and `GET /api/v1/pool/v1/models` take Anthropic's own
-request with a device token as `x-api-key`, so a Messages client needs only the base URL
-`<site>/api/v1/pool`. Both answer `403` unless an admin set `user_settings.pool_enabled`.
+Every route takes a device token as `x-api-key` or `Authorization: Bearer`, so a client needs
+only the base URL (`<site>/api/v1/pool` for Messages clients, `<site>/api/v1/pool/v1` for
+OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled`.
 
-- The user connects each Claude subscription on `/account` through Claude's OAuth code flow
-  (`lib/claude-oauth.ts`). The server keeps the tokens sealed and refreshes them itself, one
-  refresh at a time per account because Anthropic rotates the refresh token.
-- A request runs on the account its session (`x-session-id`, else the device) last ran on,
+| Route | Serves | Upstream |
+| --- | --- | --- |
+| `POST v1/messages` | Claude | `api.anthropic.com/v1/messages`, body passed through |
+| `POST v1/responses` | `gpt-*` (Codex), `grok-*` | `chatgpt.com/backend-api/codex/responses`, `cli-chat-proxy.grok.com/v1/responses` |
+| `POST v1/chat/completions` | all three, by model prefix (`providerFor`) | translated to Messages or Responses |
+| `GET v1/models` | Anthropic's list when `anthropic-version` is sent, else an OpenAI list of every provider | |
+
+Codex CLI reaches the pool through a custom provider in `~/.codex/config.toml`, the device
+token in the named env var:
+
+```toml
+model_provider = "usagefleet"
+
+[model_providers.usagefleet]
+name = "UsageFleet"
+base_url = "https://<site>/api/v1/pool/v1"
+wire_api = "responses"
+env_key = "USAGEFLEET_DEVICE_TOKEN"
+```
+
+- ChatGPT and Grok accounts are pooled on self-hosted servers only (`providerAllowed`): the
+  hosted origin refuses them in `sendPool`, `/v1/models` and the connect actions.
+- Accounts are `claude_account` rows with `provider` set. The user connects each one on
+  `/account` (`lib/pool-oauth.ts`): Claude's OAuth code flow with a pasted `code#state`,
+  ChatGPT's with the pasted `localhost:1455` address its redirect lands on (nothing listens
+  there), Grok's device code flow polled from the browser. The server keeps the tokens sealed
+  and refreshes them itself, one refresh at a time per account because Anthropic and OpenAI
+  rotate the refresh token.
+- A request runs on the account its session (`x-session-id`, `session_id` or
+  `x-grok-conv-id`, else the device) last ran on,
   where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
   (`poolOrder`). A `429` parks the account until its reset and moves the request to the next;
   the client sees `429` only when every account refused.
-- The proxy prepends Claude Code's identity block and headers, which a subscription token
-  requires, and passes every other field through.
-- Each reply is booked as a `usage_event` (`uuid` `pool:<message id>`, the serving account,
-  the device's group) and its rate-limit headers are stored like a collector's limits post.
+- Each subscription token is served only to requests that look like its own CLI's: Claude
+  Code's identity block and headers, Codex CLI's `originator` and user agent, the Grok CLI's
+  client headers. All three claim the version npm lists as latest (`lib/cli-version.ts`): rechecked every six
+  hours in the background, five minutes after a failed check, and at once when a provider
+  answers `426` (xAI does to an old Grok CLI), after which the request is sent once more.
+  With npm out of reach the last version it gave stands, else the fallback in `lib/pool.ts`.
+- Dashboard cards and the account switcher name a pooled ChatGPT or Grok account with its
+  provider (`accountLabel`). A Grok account reports no windows, so it gets no live card; its
+  usage shows in the history like any other.
+- The Codex backend only streams and never stores: `v1/responses` forces `stream: true` and
+  `store: false`, and a client that asked for no stream gets the closing event's response.
+- Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, the serving
+  account, the device's group) and its rate-limit headers are stored like a collector's limits
+  post: Anthropic's `anthropic-ratelimit-unified-*`, Codex's `x-codex-primary/secondary-*`
+  placed by window length (`codexReading`). Grok replies carry no windows, so a Grok account
+  has no percentages, only cost, and a `429` parks it for `retry-after`.
   The agent's own session lines carry no account for such a request, so the collector skips
   them and nothing is counted twice.
-- The reply's `anthropic-ratelimit-unified-*` headers describe the whole pool: utilization
+- A Claude reply's `anthropic-ratelimit-unified-*` headers describe the whole pool: utilization
   is the share of all accounts together, `x-usagefleet-pool-accounts` their count
   (`poolHeaders`).
 

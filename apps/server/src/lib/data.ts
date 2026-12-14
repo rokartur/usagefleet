@@ -37,6 +37,7 @@ import type {
 	UsageRecord,
 	WindowSpan,
 } from '@usagefleet/shared/usage'
+import { accountLabel } from '@usagefleet/shared/usage/pool'
 import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '../db'
@@ -905,7 +906,7 @@ async function loadLiveDashboard(
 	const sevenDayResetsAt = acct?.sevenDayResetsAt ? new Date(acct.sevenDayResetsAt) : null
 	const base = {
 		accountId: acct?.id ?? null,
-		accountLabel: acct?.email ?? acct?.orgName ?? null,
+		accountLabel: acct ? accountLabel(acct) : null,
 		fiveHourPct: livePct(acct?.fiveHourPct, fiveHourResetsAt),
 		fiveHourResetsAt,
 		hasFiveHour: acct?.fiveHourPct != null,

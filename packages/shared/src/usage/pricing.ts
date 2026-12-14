@@ -112,7 +112,8 @@ export async function refreshPrices(): Promise<void> {
 		for (const [id, m] of Object.entries(data)) {
 			const input = m?.input_cost_per_token
 			const output = m?.output_cost_per_token
-			if (m?.litellm_provider !== 'anthropic') {
+			// OpenAI and xAI for the Codex and Grok accounts of the pool; xAI's ids carry an "xai/" prefix.
+			if (!['anthropic', 'openai', 'xai'].includes(String(m?.litellm_provider))) {
 				continue
 			}
 			if (typeof input !== 'number' || typeof output !== 'number') {
@@ -121,7 +122,7 @@ export async function refreshPrices(): Promise<void> {
 			// The feed's bare cache_creation cost is the 5m rate; cacheWrite here is 1h.
 			const write = m.cache_creation_input_token_cost_above_1hr
 			const read = m.cache_read_input_token_cost
-			fetched.set(id.toLowerCase(), {
+			fetched.set(id.toLowerCase().replace(/^xai\//, ''), {
 				cacheRead: (typeof read === 'number' ? read : input * 0.1) * 1e6,
 				cacheWrite: (typeof write === 'number' ? write : input * 2) * 1e6,
 				input: input * 1e6,
@@ -156,6 +157,7 @@ export function priceFor(model: string | null | undefined): Price {
 	if (m.includes('haiku')) {
 		return v !== null && v < 4.5 ? HAIKU_LEGACY : HAIKU_CURRENT
 	}
+	// shortcut: a GPT or Grok model the feed lacks is priced as Sonnet; add their tiers if the feed often misses them.
 	return SONNET
 }
 

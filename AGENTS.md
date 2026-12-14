@@ -99,9 +99,11 @@ Break one of these and the product silently reports wrong numbers or leaks acces
   refreshes are in-process**: single `web` instance assumed. Add a shared store before running
   replicas; two instances refreshing one Claude token would log the account out.
 - **Pool tokens never leave the server.** `claude_account.oauth_sealed` is encrypted with
-  `BETTER_AUTH_SECRET` and read only in `lib/claude-oauth.ts`; `poolAccounts()` rows carry it, so
+  `BETTER_AUTH_SECRET` and read only in `lib/pool-oauth.ts`; `poolAccounts()` rows carry it, so
   a loader maps them to plain fields before returning. The pool answers only for a user an admin
-  set `pool_enabled` on, and re-checks the device limit like every device endpoint.
+  set `pool_enabled` on, and re-checks the device limit like every device endpoint. ChatGPT
+  (Codex) and Grok accounts are pooled on self-hosted servers only: every pool path checks
+  `providerAllowed()`, so the hosted origin never holds such a token.
 - **Trust boundaries validate with arktype and a capped body** —
   `readJsonCapped(req, max, Schema)`. Every free-form string needs an explicit
   ceiling; it lands in Postgres verbatim.

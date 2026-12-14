@@ -1,4 +1,5 @@
-import { authenticatePool, MessagesBody, sendPoolMessages } from '../../lib/pool'
+import { withIdentity } from '@usagefleet/shared/usage/pool'
+import { authenticatePool, MessagesBody, sendPool } from '../../lib/pool'
 import { readJsonCapped } from '../../lib/rate-limit'
 
 // Anthropic's own ceiling for a Messages request.
@@ -14,5 +15,11 @@ export async function POST(req: Request) {
 	if (!body.ok) {
 		return body.response
 	}
-	return sendPoolMessages(auth.device, req, body.value)
+	return sendPool(auth.device, req, {
+		clientStreams: body.value.stream ?? false,
+		path: '/messages',
+		payload: withIdentity(body.value),
+		provider: 'claude',
+		reply: 'native',
+	})
 }

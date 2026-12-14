@@ -13,8 +13,11 @@ import {
 	deletePushSubscription,
 	deviceInput,
 	disconnectPoolAccount,
+	grokPollInput,
 	hideClaudeAccount,
 	mergeProjects,
+	pollGrokPoolLogin,
+	poolLoginInput,
 	pushEndpointInput,
 	pushInput,
 	removeAdminKey,
@@ -23,6 +26,7 @@ import {
 	savePushSubscription,
 	setDeviceBlocking,
 	setDeviceNotifyMode,
+	startGrokPoolLogin,
 	startPoolLogin,
 	unmergeProject,
 	updateGroup,
@@ -40,7 +44,7 @@ import {
 } from '../lib/data'
 import { deviceLimit } from '../lib/device-limit'
 import { isAdminEmail, signupEnabled } from '../lib/flags'
-import { poolAccounts } from '../lib/pool'
+import { poolAccounts, providerAllowed } from '../lib/pool'
 import { pushPublicKey, RESET_PUSH_MIN_PCT } from '../lib/reset-push'
 import { getSession } from '../lib/session'
 import { userModule, webModule } from '../lib/web-module'
@@ -93,7 +97,9 @@ export const userWebRoutes = userModule('/api/web')
 	.post('/push/delete', { body: pushEndpointInput }, ({ user, body }) => deletePushSubscription(user, body))
 	.post('/admin-key/save', FORM, async ({ user, request }) => saveAdminKey(user, await request.formData()))
 	.post('/admin-key/remove', FORM, ({ user }) => removeAdminKey(user))
-	.post('/pool/login', ({ user }) => startPoolLogin(user))
+	.post('/pool/login', { body: poolLoginInput }, ({ user, body }) => startPoolLogin(user, body))
+	.post('/pool/grok/start', ({ user }) => startGrokPoolLogin(user))
+	.post('/pool/grok/poll', { body: grokPollInput }, ({ user, body }) => pollGrokPoolLogin(user, body))
 	.post('/pool/connect', FORM, async ({ user, request }) => connectPoolAccount(user, await request.formData()))
 	.post('/pool/disconnect', FORM, async ({ user, request }) => disconnectPoolAccount(user, await request.formData()))
 
@@ -151,15 +157,21 @@ async function poolView(userId: string) {
 		return null
 	}
 	const now = new Date()
+	const providers = (['claude', 'codex', 'grok'] as const).filter(providerAllowed)
 	return {
 		accounts: accounts.map(a => ({
 			id: a.id,
 			name: a.email ?? a.orgName ?? a.id,
+			provider: a.provider,
 			resetsAt: a.fiveHourResetsAt && a.fiveHourResetsAt > now ? a.fiveHourResetsAt.toISOString() : null,
 			...poolUsed([a], now),
 		})),
-		canAdd: settings.poolEnabled,
-		used: poolUsed(accounts, now),
+		canAdd: settings.poolEnabled ? providers : [],
+		// One provider's windows say nothing about another's, so each sums on its own.
+		used: providers.flatMap(provider => {
+			const own = accounts.filter(a => a.provider === provider)
+			return own.length > 0 ? [{ count: own.length, provider, ...poolUsed(own, now) }] : []
+		}),
 	}
 }
 

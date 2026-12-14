@@ -12,6 +12,12 @@ export function siteUrl(): string {
 	return origin.replace(/\/+$/, '')
 }
 
+/** The collector's default endpoint (DEFAULT_ENDPOINT in apps/cli/src/config.ts). */
+export const HOSTED_ORIGIN = 'https://usagefleet.com'
+
+/** Whether this is the hosted service rather than a self-hosted server. */
+export const isHosted = () => siteUrl() === HOSTED_ORIGIN
+
 export const SITE_NAME = 'UsageFleet'
 
 /** Where the project lives in public. */
