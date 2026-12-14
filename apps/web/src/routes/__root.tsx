@@ -22,9 +22,7 @@ import '@/styles/globals.css'
 // theme color and the pre-paint theme script.
 export const Route = createRootRoute({
 	head: () => ({
-		meta: [
-			{ title: SITE_NAME },
-		],
+		meta: [{ title: SITE_NAME }],
 		links: [
 			// Starts the font fetch with the stylesheet instead of after it, so text
 			// paints in Inter rather than swapping out of the fallback mid-load.
