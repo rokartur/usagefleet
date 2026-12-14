@@ -62,7 +62,10 @@ import { createPromiseCache } from './promise-cache'
 // while the TS fold keys each by its own uuid.
 // COLLATE "C": the key is only grouped, never shown, so byte order is enough and
 // sorts ~40% faster than en_US on a 400k-row fold (measured, postgres:17).
-const FOLD_KEY = sql`(CASE WHEN NULLIF(${usageEvents.messageId}, '') IS NOT NULL THEN 'm:' || ${usageEvents.messageId} || '::' || coalesce(${usageEvents.requestId}, '') ELSE 'u:' || ${usageEvents.uuid} END) COLLATE "C"`
+const FOLD_TEXT = sql`(CASE WHEN NULLIF(${usageEvents.messageId}, '') IS NOT NULL THEN 'm:' || ${usageEvents.messageId} || '::' || coalesce(${usageEvents.requestId}, '') ELSE 'u:' || ${usageEvents.uuid} END) COLLATE "C"`
+// Two sort columns, used only in DISTINCT ON, ORDER BY and PARTITION BY: the sort compares the
+// bigint hash and reaches the ~60-char text only on a collision. All-time history 496 -> 459 ms in loadtest/.
+const FOLD_KEY = sql`hashtextextended(coalesce(NULLIF(${usageEvents.messageId}, ''), ${usageEvents.uuid}), 0), ${FOLD_TEXT}`
 // The first cast widens the whole addition to bigint. The ingest cap keeps new
 // rows well inside int4, but rows stored under the older, looser cap can still
 // overflow this sum — and it orders every DISTINCT ON, so one bad row would
@@ -218,7 +221,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
 	const result = await db.execute(sql`
     WITH folded AS (
       SELECT DISTINCT ON (${FOLD_KEY})
-        ${usageEvents.ts} AS ts,
+        (${usageEvents.ts} AT TIME ZONE 'UTC')::date AS day,
         ${usageEvents.deviceId} AS device_id,
         ${GROUP_ID} AS group_id,
         ${usageEvents.claudeAccountId} AS claude_account_id,
@@ -237,7 +240,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
     )
     SELECT
-      to_char(date_trunc('day', folded.ts AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+      to_char(folded.day, 'YYYY-MM-DD') AS day,
       folded.group_id AS group_id,
       folded.model AS model,
       folded.source AS source,
@@ -250,7 +253,9 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       sum(coalesce(folded.cache_creation_1h, 0))::bigint AS cache_creation_1h,
       sum(folded.cache_read_tokens)::bigint AS cache_read
     FROM folded
-    GROUP BY 1, 2, 3, 4, 5, 6
+    -- By the date, not by position 1: that is the formatted text, and hashing a
+    -- to_char() per message cost a fifth of the all-time scan in loadtest/.
+    GROUP BY folded.day, 2, 3, 4, 5, 6
     HAVING (
       sum(folded.input_tokens) + sum(folded.output_tokens) +
       sum(folded.cache_creation_tokens) + sum(folded.cache_read_tokens)
@@ -1110,8 +1115,8 @@ async function loadLiveDashboard(
 	// (day × group × model) cell the same way.
 	const weeklyFolded = foldEvents(filterByWindow(events, weekStart, now))
 	const monthK = monthKey(now)
-	// Redundant while the shared load bounds aggRows to the same month, and kept
-	// so this stays correct if that bound is ever widened.
+	// Not redundant: the rows are cached a minute, so across a month boundary
+	// they can still be last month's.
 	const monthRows = aggRows.filter(r => r.day.startsWith(monthK))
 	const spend: Spend = {
 		month: {
@@ -1175,23 +1180,33 @@ function limitWindows(acct: ClaudeAccountRow, now: Date) {
 }
 
 /**
- * One flight's user-scoped loads, shared by every account view: the two
- * whole-user scans (recent events + current-month daily aggregates) plus the
- * group and device lists are identical per view, so a fleet split over two
- * subscriptions pays the biggest hot-path scan once, not once per account.
- * The aggregate scan is bounded to the current month — the only thing spend
- * takes from it — and both sides bucket in UTC, so the bound is exact.
+ * This UTC month's daily aggregates, cached per user for a minute. Month spend
+ * is their only reader: a figure that moves by cents, so it does not ride the 5s
+ * live flight, where it was a second scan (the whole month against the flight's
+ * week at most) on every poll and every collector guard. Both sides bucket in
+ * UTC, so the bound is exact; a flight in the first minute of a month may still
+ * hold last month's rows, which loadLiveDashboard filters out.
+ */
+const cachedMonthRows = createPromiseCache(60_000, (userId: string) =>
+	loadDailyAggregates(userId, new Date(`${monthKey(new Date())}-01T00:00:00.000Z`)),
+)
+
+/**
+ * One flight's user-scoped loads, shared by every account view: the whole-user
+ * scan of recent events, the month's daily aggregates and the group and device
+ * lists are identical per view, so a fleet split over two subscriptions pays
+ * the biggest hot-path scan once, not once per account.
  *
  * refreshPrices rides along because it has to finish BEFORE splitByShare: that
  * split is cost-weighted, so pricing every event off the fallback tiers would
  * hand the first dashboard of a cold process a different answer than the next
  * poll gives. It is a no-op after the first call.
  */
-function loadSharedRows(userId: string, earliest: Date, monthStart: Date) {
+function loadSharedRows(userId: string, earliest: Date) {
 	return Promise.all([
 		loadRecentEvents(userId, earliest),
 		loadSplitGroups(userId),
-		loadDailyAggregates(userId, monthStart),
+		cachedMonthRows(userId),
 		loadDevicesWithAccounts(userId),
 		refreshPrices(),
 	])
@@ -1217,9 +1232,8 @@ export const getLiveDashboards = createPromiseCache(5000, async (userId: string)
 	// a message still streaming across that start.
 	const starts = views.flatMap(v => (v.account ? [limitWindows(v.account, now).earliestStart.getTime()] : []))
 	const earliest = new Date(Math.min(now.getTime(), ...starts) - 5 * 60 * 1000)
-	const monthStart = new Date(`${monthKey(now)}-01T00:00:00.000Z`)
 	let flight: ReturnType<typeof loadSharedRows> | null = null
-	const shared = () => (flight ??= loadSharedRows(userId, earliest, monthStart))
+	const shared = () => (flight ??= loadSharedRows(userId, earliest))
 	return Promise.all(views.map(view => loadLiveDashboard(view, now, shared)))
 })
 
@@ -1352,12 +1366,13 @@ async function loadWindowAggregates(
 	sets: { view: AccountView; spans: WindowSpan[] }[],
 ): Promise<WindowAggRow[][]> {
 	const perSet: WindowAggRow[][] = sets.map(() => [])
+	const sortedSpans = sets.map(s => s.spans.toSorted((a, b) => a.start - b.start))
 	const setValues: SQL[] = []
-	for (const [i, { view, spans }] of sets.entries()) {
-		if (spans.length === 0) {
+	for (const [i, { view }] of sets.entries()) {
+		const sorted = sortedSpans[i]
+		if (sorted.length === 0) {
 			continue
 		}
-		const sorted = spans.toSorted((a, b) => a.start - b.start)
 		const stamps = (key: 'start' | 'end') =>
 			sql`ARRAY[${sql.join(
 				sorted.map(s => sql`${new Date(s[key]).toISOString()}`),
@@ -1400,7 +1415,7 @@ async function loadWindowAggregates(
     )
     SELECT
       win.win_set AS set,
-      extract(epoch from win.starts[k.b])::bigint AS bin,
+      k.b AS bin,
       folded.group_id AS group_id,
       folded.model AS model,
       sum(folded.input_tokens)::bigint AS input,
@@ -1423,7 +1438,8 @@ async function loadWindowAggregates(
 
 	const rows = result as unknown as {
 		set: number
-		bin: string
+		/** 1-based index into the set's sorted spans, as width_bucket counts. */
+		bin: number
 		group_id: string | null
 		model: string | null
 		input: string
@@ -1444,7 +1460,7 @@ async function loadWindowAggregates(
 			totalTokens: Number(r.input) + Number(r.output) + Number(r.cache_creation) + Number(r.cache_read),
 		}
 		perSet[r.set].push({
-			binStart: Number(r.bin) * 1000,
+			binStart: sortedSpans[r.set][r.bin - 1].start,
 			groupId: r.group_id,
 			model: r.model,
 			totals,
