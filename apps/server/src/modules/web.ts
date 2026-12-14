@@ -28,11 +28,14 @@ import {
 	backfillUngroupedDevices,
 	enforceGroup,
 	ensureSettings,
+	getDashboardAnalysis,
 	getDashboardOverview,
+	getLiveDashboards,
 	listDevices,
 	listGroups,
 	loadDevicesWithAccounts,
 	slottedGroups,
+	toDashboardDTO,
 } from '../lib/data'
 import { deviceLimit } from '../lib/device-limit'
 import { isAdminEmail, signupEnabled } from '../lib/flags'
@@ -57,13 +60,22 @@ export const userWebRoutes = userModule('/api/web')
 		isAdmin: !user.viewer && isAdminEmail(user.email),
 		viewer: user.viewer,
 	}))
+	// A tab opened before /dashboard/live existed reloads this every minute, and reads this
+	// shape. Nothing in the current web client calls it.
 	.get('/dashboard', async ({ user }) => {
 		const [{ accounts, history }, pool] = await Promise.all([getDashboardOverview(user.id), poolView(user.id)])
-		// Only a never-reported account sees the setup rail, so this extra query costs
-		// nothing once data is flowing.
 		const setup = accounts.some(a => a.dash.connected) ? null : await setupState(user.id)
 		return { accounts, history, pool: pool?.accounts ?? [], setup }
 	})
+	.get('/dashboard/live', async ({ user }) => {
+		const [dashboards, pool] = await Promise.all([getLiveDashboards(user.id), poolView(user.id)])
+		// Only a never-reported account sees the setup rail, so this extra query costs
+		// nothing once data is flowing.
+		const setup = dashboards.some(d => d.connected) ? null : await setupState(user.id)
+		return { accounts: dashboards.map(toDashboardDTO), pool: pool?.accounts ?? [], setup }
+	})
+	// Apart from /dashboard/live: these scans take several times longer than the live cards.
+	.get('/dashboard/analysis', ({ user }) => getDashboardAnalysis(user.id))
 	.get('/fleet', ({ user }) => fleetData(user.id))
 	.get('/account', async ({ user }) => ({
 		email: user.email,

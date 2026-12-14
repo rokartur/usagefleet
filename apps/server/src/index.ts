@@ -45,7 +45,15 @@ const app = new Elysia()
 	.use(spaRoutes)
 
 export type App = typeof app
-export type { DashboardDTO, HistoryDTO, HistoryRow, LiveGroupUsage, PastWindow, WindowHistoryDTO } from './lib/data'
+export type {
+	DashboardAnalysis,
+	DashboardDTO,
+	HistoryDTO,
+	HistoryRow,
+	LiveGroupUsage,
+	PastWindow,
+	WindowHistoryDTO,
+} from './lib/data'
 
 function statusOf(error: unknown) {
 	if (typeof error !== 'object' || error === null) {
