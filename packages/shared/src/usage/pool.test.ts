@@ -8,6 +8,7 @@ import {
 	headerReading,
 	limitedUntil,
 	messageUsage,
+	oauthUsageReading,
 	poolHeaders,
 	poolLoad,
 	poolOrder,
@@ -108,6 +109,31 @@ describe(headerReading, () => {
 
 	it('reports a window the reply did not carry as null', () => {
 		expect(headerReading(new Headers()).fiveHourPct).toBeNull()
+	})
+})
+
+describe(oauthUsageReading, () => {
+	it('reads percent utilization and ISO resets', () => {
+		expect(
+			oauthUsageReading({
+				five_hour: { resets_at: '2026-03-10T15:00:00+00:00', utilization: 12.34 },
+				seven_day: { resets_at: '2026-03-14T15:00:00Z', utilization: 43 },
+			}),
+		).toStrictEqual({
+			fiveHourPct: 12.3,
+			fiveHourResetsAt: '2026-03-10T15:00:00.000Z',
+			sevenDayPct: 43,
+			sevenDayResetsAt: '2026-03-14T15:00:00.000Z',
+		})
+	})
+
+	it('reports a missing or junk window as null', () => {
+		expect(oauthUsageReading({ five_hour: null, seven_day: { utilization: 'x' } })).toStrictEqual({
+			fiveHourPct: null,
+			fiveHourResetsAt: null,
+			sevenDayPct: null,
+			sevenDayResetsAt: null,
+		})
 	})
 })
 

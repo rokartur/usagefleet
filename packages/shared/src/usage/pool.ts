@@ -129,6 +129,34 @@ export function headerReading(headers: Headers) {
 	}
 }
 
+/**
+ * The windows Anthropic's oauth/usage endpoint reports, in the shape of {@link headerReading}.
+ * Utilization is in percent here (`{ five_hour: { utilization: 43, resets_at } }`), not a fraction.
+ */
+export function oauthUsageReading(body: unknown) {
+	const root = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {}
+	const window = (key: 'five_hour' | 'seven_day') => {
+		const raw = root[key]
+		const entry = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+		const used = entry.utilization
+		const reset = typeof entry.resets_at === 'string' ? new Date(entry.resets_at) : null
+		return {
+			pct:
+				typeof used === 'number' && Number.isFinite(used)
+					? Math.min(100, Math.max(0, Math.round(used * 10) / 10))
+					: null,
+			resetsAt: reset && !Number.isNaN(reset.getTime()) ? reset.toISOString() : null,
+		}
+	}
+	const [five, seven] = [window('five_hour'), window('seven_day')]
+	return {
+		fiveHourPct: five.pct,
+		fiveHourResetsAt: five.resetsAt,
+		sevenDayPct: seven.pct,
+		sevenDayResetsAt: seven.resetsAt,
+	}
+}
+
 const retryAt = (headers: Headers, now: number) => now + (headerNumber(headers, 'retry-after') ?? 60) * 1000
 
 /**

@@ -25,7 +25,13 @@ interface Windows {
 type Provider = 'claude' | 'codex' | 'grok'
 
 export interface PoolView {
-	accounts: (Windows & { id: string; name: string; provider: Provider; resetsAt: string | null })[]
+	accounts: (Windows & {
+		id: string
+		name: string
+		provider: Provider
+		resetsAt: string | null
+		weekResetsAt: string | null
+	})[]
 	used: (Windows & { count: number; provider: Provider })[]
 	canAdd: Provider[]
 }

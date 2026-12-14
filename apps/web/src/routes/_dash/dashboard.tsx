@@ -9,12 +9,12 @@ export const Route = createFileRoute('/_dash/dashboard')({
 })
 
 function DashboardPage() {
-	const { accounts, history, setup } = Route.useLoaderData()
+	const { accounts, history, pool, setup } = Route.useLoaderData()
 	return (
 		<>
 			{/* The live column polls on its own; this keeps the history chart fresh. */}
 			<AutoRefresh intervalMs={60_000} />
-			<Cockpit accounts={accounts} history={history} setup={setup} />
+			<Cockpit accounts={accounts} history={history} setup={setup} pool={pool} />
 		</>
 	)
 }
