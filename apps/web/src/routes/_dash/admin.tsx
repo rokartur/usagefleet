@@ -216,16 +216,19 @@ function AccountSettings({ account: a }: { account: Account }) {
 							label={t('poolLabel', { email: a.email })}
 						/>
 					</Setting>
-					<Setting title={t('viewer')} help={t('viewerHelp')}>
-						<SettingToggle
-							action={setViewer}
-							name='viewer'
-							userId={a.id}
-							email={a.email}
-							on={a.viewer}
-							label={t('viewerLabel', { email: a.email })}
-						/>
-					</Setting>
+					{/* An admin account is the one viewers read, never a viewer itself. */}
+					{a.deletable && (
+						<Setting title={t('viewer')} help={t('viewerHelp')}>
+							<SettingToggle
+								action={setViewer}
+								name='viewer'
+								userId={a.id}
+								email={a.email}
+								on={a.viewer}
+								label={t('viewerLabel', { email: a.email })}
+							/>
+						</Setting>
+					)}
 				</div>
 				<div className='mt-4 flex flex-wrap gap-2'>
 					<Link
