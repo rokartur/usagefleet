@@ -19,7 +19,7 @@ export async function POST(req: Request) {
 	if (!provider) {
 		return apiError(400, 'invalid_request_error', 'The pool serves claude-*, gpt-* and grok-* models.')
 	}
-	let payload: object
+	let payload: { model: string }
 	try {
 		payload = provider === 'claude' ? withIdentity(toMessagesRequest(body.value)) : toResponsesRequest(body.value)
 	} catch (error) {

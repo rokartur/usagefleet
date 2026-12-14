@@ -54,6 +54,12 @@ describe(poolOrder, () => {
 	it('moves a session off an account that filled up', () => {
 		expect(poolOrder(accounts, 'full', now).map(a => a.id)).toStrictEqual(['b', 'a'])
 	})
+
+	// Nothing would ever clear the reading: no request reaches an account that is left out.
+	it('tries a full account last when its reading names no reset', () => {
+		const unknown = { ...account('unknown', 100, 40), fiveHourResetsAt: null }
+		expect(poolOrder([unknown, ...accounts], undefined, now).map(a => a.id)).toStrictEqual(['b', 'a', 'unknown'])
+	})
 })
 
 describe(poolUsed, () => {
