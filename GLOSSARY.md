@@ -148,8 +148,9 @@ whole **Anthropic account**.
 _Avoid_: slice, portion
 
 **Slice**:
-The part of an **Anthropic account** one **Group** is entitled to. Only a **Group** with
-a live **Device** on that account holds one.
+The percent of the limit one **Group** is entitled to, set by its owner: of one
+**Anthropic account**, or of a pool's sum, where two accounts hold 200%. Only a **Group**
+with a live **Device** on that account holds one.
 _Avoid_: share, budget, slot, quota
 
 **Group percentage**:
@@ -159,7 +160,7 @@ _Avoid_: group usage
 
 **Enforced blocking**:
 An **Admin**'s pin on a **User**: every **Group** that is not watch-only blocks on both
-**Windows** with an equal **Slice**, whatever the **User** set.
+**Windows** with an equal **Slice** (100% over their count), whatever the **User** set.
 _Avoid_: forced mode, lock
 
 ### Cost

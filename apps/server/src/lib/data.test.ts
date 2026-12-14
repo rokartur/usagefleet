@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
 	buildPastWindows,
 	deviceInAccount,
-	enforceGroup,
+	enforceGroups,
 	frozenSplit,
 	groupBlock,
 	groupBudgetPct,
 	guardSwitches,
+	stackForBlock,
 	shouldRecordPoint,
 	sliceLeftPct,
 	slottedGroups,
@@ -623,9 +624,9 @@ describe(sliceLeftPct, () => {
 describe(slottedGroups, () => {
 	it('slices only groups with a live device on the account', () => {
 		const groupRows = [
-			{ id: 'laptops', sliceWeight: 1, watchOnly: false },
-			{ id: 'server', sliceWeight: 1, watchOnly: false },
-			{ id: 'watch', sliceWeight: 1, watchOnly: true },
+			{ id: 'laptops', slicePct: 40, watchOnly: false },
+			{ id: 'server', slicePct: 40, watchOnly: false },
+			{ id: 'watch', slicePct: 100, watchOnly: true },
 		]
 		const onAccount = [
 			{ groupId: 'laptops', revoked: false },
@@ -634,21 +635,21 @@ describe(slottedGroups, () => {
 			{ groupId: 'watch', revoked: false },
 			{ groupId: null, revoked: false },
 		]
-		expect(slottedGroups(onAccount, groupRows)).toStrictEqual(new Map([['laptops', 1]]))
+		expect(slottedGroups(onAccount, groupRows)).toStrictEqual(new Map([['laptops', 0.4]]))
 	})
 
-	it('splits the account by weight: 2, 1, 1 is a half and two quarters', () => {
+	it('gives each group its own percent, whatever the others add up to', () => {
 		const groupRows = [
-			{ id: 'main', sliceWeight: 2, watchOnly: false },
-			{ id: 'a', sliceWeight: 1, watchOnly: false },
-			{ id: 'b', sliceWeight: 1, watchOnly: false },
+			{ id: 'main', slicePct: 60, watchOnly: false },
+			{ id: 'a', slicePct: 30, watchOnly: false },
+			{ id: 'b', slicePct: 30, watchOnly: false },
 		]
 		const onAccount = groupRows.map(g => ({ groupId: g.id, revoked: false }))
 		expect(slottedGroups(onAccount, groupRows)).toStrictEqual(
 			new Map([
-				['main', 1 / 2],
-				['a', 1 / 4],
-				['b', 1 / 4],
+				['main', 0.6],
+				['a', 0.3],
+				['b', 0.3],
 			]),
 		)
 	})
@@ -686,9 +687,19 @@ describe(groupBlock, () => {
 	const fiveReset = new Date('2026-06-18T15:00:00Z')
 	const weekReset = new Date('2026-06-21T00:00:00Z')
 	const fableReset = new Date('2026-06-22T00:00:00Z')
-	const dash = (session: number, weekly: number, fable: number) => ({
+	const dash = (session: number, weekly: number, fable: number, sessionCost = 4) => ({
 		fiveHourResetsAt: fiveReset,
-		groups: [{ groupId: 'a', sessionBudgetPct: session, weeklyBudgetPct: weekly }],
+		groups: [
+			{
+				groupId: 'a',
+				sessionBudgetPct: session,
+				sessionCostLimitUsd: 10,
+				sessionCostUsd: sessionCost,
+				weeklyBudgetPct: weekly,
+				weeklyCostLimitUsd: null,
+				weeklyCostUsd: 0,
+			},
+		],
 		modelLimits: [
 			{ groups: [{ budgetPct: fable, groupId: 'a' }], label: 'Fable', resetsAt: fableReset, window: '7d' },
 		],
@@ -698,6 +709,7 @@ describe(groupBlock, () => {
 
 	it('blocks on a per-model limit under the switch of its window', () => {
 		expect(groupBlock(dash(10, 10, 104), 'a', both)).toStrictEqual({
+			costLimitUsd: null,
 			model: 'Fable',
 			pct: 104,
 			resetsAt: fableReset,
@@ -716,6 +728,75 @@ describe(groupBlock, () => {
 
 	it('leaves a group under every slice alone', () => {
 		expect(groupBlock(dash(99, 99, 99), 'a', both)).toBeNull()
+	})
+
+	it('blocks on a dollar cap under the switch of its window', () => {
+		const spent = dash(10, 10, 0, 12)
+		expect(groupBlock(spent, 'a', both)).toStrictEqual({
+			costLimitUsd: 10,
+			model: null,
+			pct: 120,
+			resetsAt: fiveReset,
+			window: 'session',
+		})
+		expect(groupBlock(spent, 'a', { ...both, blockOnSessionLimit: false })).toBeNull()
+	})
+})
+
+describe(stackForBlock, () => {
+	const now = new Date('2026-06-18T12:00:00Z')
+	const weekReset = new Date('2026-06-21T00:00:00Z')
+	const group = (groupId: string, weekly: number, cost: number, slicePct: number | null, watchOnly = false) => ({
+		groupId,
+		name: groupId,
+		sessionAccountPct: 0,
+		sessionBudgetPct: 0,
+		sessionCostLimitUsd: null,
+		sessionCostUsd: 0,
+		slicePct,
+		watchOnly,
+		weeklyAccountPct: weekly,
+		weeklyBudgetPct: 0,
+		weeklyCostLimitUsd: 50,
+		weeklyCostUsd: cost,
+	})
+	const account = (accountId: string, groups: ReturnType<typeof group>[]) => ({
+		accountId,
+		connected: true,
+		fiveHourResetsAt: null,
+		groups,
+		modelLimits: [],
+		reportedAt: now,
+		sevenDayResetsAt: weekReset,
+	})
+
+	it('reads a group against its percent of the whole pool and its dollars summed over it', () => {
+		const pool = stackForBlock(
+			[account('one', [group('a', 12, 20, 10)]), account('two', [group('a', 6, 35, 10)]), account('other', [])],
+			new Set(['one', 'two']),
+		)
+		if (!pool) {
+			throw new Error('the pool reported')
+		}
+		expect(pool.groups).toMatchObject([{ groupId: 'a', weeklyBudgetPct: 90, weeklyCostUsd: 55 }])
+		expect(groupBlock(pool, 'a', { blockOnSessionLimit: false, blockOnWeeklyLimit: true })).toMatchObject({
+			costLimitUsd: 50,
+			pct: 110,
+			window: 'weekly',
+		})
+	})
+
+	it('takes what watch-only groups spent off the top of the pool', () => {
+		const pool = stackForBlock(
+			[account('one', [group('a', 10, 0, 10), group('w', 100, 0, null, true)]), account('two', [])],
+			new Set(['one', 'two']),
+		)
+		// Two accounts hold 200 points; the watch group spent 100, so a 10% slice is 10 of the 100 left.
+		expect(pool?.groups.find(g => g.groupId === 'a')?.weeklyBudgetPct).toBe(100)
+	})
+
+	it('is null for a pool no account of which reported', () => {
+		expect(stackForBlock([account('other', [])], new Set(['one']))).toBeNull()
 	})
 })
 
@@ -741,19 +822,19 @@ describe(guardSwitches, () => {
 	})
 })
 
-describe(enforceGroup, () => {
+describe(enforceGroups, () => {
 	it('takes heavy groups back to equal blocking slices and leaves a watch-only one out', () => {
 		const stored = [
-			{ blockOnSessionLimit: false, blockOnWeeklyLimit: false, id: 'heavy', sliceWeight: 6, watchOnly: false },
-			{ blockOnSessionLimit: false, blockOnWeeklyLimit: true, id: 'light', sliceWeight: 1, watchOnly: false },
-			{ blockOnSessionLimit: false, blockOnWeeklyLimit: false, id: 'watch', sliceWeight: 1, watchOnly: true },
+			{ blockOnSessionLimit: false, blockOnWeeklyLimit: false, id: 'heavy', slicePct: 90, watchOnly: false },
+			{ blockOnSessionLimit: false, blockOnWeeklyLimit: true, id: 'light', slicePct: 10, watchOnly: false },
+			{ blockOnSessionLimit: false, blockOnWeeklyLimit: false, id: 'watch', slicePct: 100, watchOnly: true },
 		]
 		const onAccount = [
 			{ groupId: 'heavy', revoked: false },
 			{ groupId: 'light', revoked: false },
 			{ groupId: 'watch', revoked: false },
 		]
-		const enforced = stored.map(g => enforceGroup(g))
+		const enforced = enforceGroups(stored)
 		expect(slottedGroups(onAccount, enforced)).toStrictEqual(
 			new Map([
 				['heavy', 0.5],
@@ -764,6 +845,6 @@ describe(enforceGroup, () => {
 			enforced.filter(g => !g.watchOnly).every(g => g.blockOnSessionLimit && g.blockOnWeeklyLimit),
 		).toBeTruthy()
 		expect(enforced[2]).toBe(stored[2])
-		expect(stored[0]?.sliceWeight).toBe(6)
+		expect(stored[0]?.slicePct).toBe(90)
 	})
 })

@@ -37,17 +37,22 @@ export const groups = pgTable(
 		name: text('name').notNull(),
 		color: text('color').notNull().default('#6366f1'),
 		// When on, this group's devices refuse new prompts once the group has eaten
-		// its budget slice (its weighted share of the account limit) for that window.
-		// Enforced by `usagefleet guard` via GET /api/v1/limits; owners toggle them
-		// per group in the group dialog.
+		// its budget slice (its slice_pct of the limit) or its cost limit for that window.
+		// Enforced by `usagefleet guard` via GET /api/v1/limits and by the pool routes;
+		// owners toggle them per group in the group dialog.
 		blockOnSessionLimit: boolean('block_on_session_limit').notNull().default(false),
 		blockOnWeeklyLimit: boolean('block_on_weekly_limit').notNull().default(false),
 		// Shown on the dashboard but claims no slice: the other groups split the
 		// account without it, and its own percentage reads against the whole account.
 		watchOnly: boolean('watch_only').notNull().default(false),
-		// The group's slice is sliceWeight / the sum over slice-holding groups on the
-		// account: 2, 1, 1 gives a half and two quarters.
+		// Unread since slice_pct replaced it; drop it one release later (docs/recipes.md, "Change the schema").
 		sliceWeight: integer('slice_weight').notNull().default(1),
+		// Percent of the limit the group may spend: of one account, or of a pool's sum (two accounts hold
+		// 200, so 10 is 20 points). The groups may add up to less or more than 100.
+		slicePct: real('slice_pct').notNull().default(100),
+		// Dollars at list prices the group may spend in one 5h or weekly window; null is no cap.
+		sessionCostLimitUsd: real('session_cost_limit_usd'),
+		weeklyCostLimitUsd: real('weekly_cost_limit_usd'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 	},
 	t => [index('groups_owner_idx').on(t.ownerId)],
@@ -273,7 +278,7 @@ export const userSettings = pgTable('user_settings', {
 	// can't be self-granted (lib/device-limit.ts).
 	deviceLimit: integer('device_limit'),
 	// Admin-only: every non-watch-only group blocks on both windows on an equal
-	// slice and no device opts out, whatever is stored (enforceGroup, guardSwitches).
+	// slice and no device opts out, whatever is stored (enforceGroups, guardSwitches).
 	enforcedBlocking: boolean('enforced_blocking').notNull().default(false),
 	// Admin-only: this user may connect Claude accounts and serve them to their devices
 	// through POST /api/v1/pool/v1/messages.

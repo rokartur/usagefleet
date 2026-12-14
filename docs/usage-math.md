@@ -229,25 +229,31 @@ What keeps this honest:
 holding a live (non-revoked) device on *this* account get one — a group that
 never touches a subscription cannot eat its budget, and a group whose only device
 was revoked stops claiming a slice (its historical events still weigh in the
-split). Each such group's slice is its `slice_weight` over the sum of theirs
-(default 1 each, i.e. equal slices), so **with two equal groups, a group sitting
-at half the account reads 100%**, and weights 2, 1, 1 budget a half and two
-quarters. A watch-only group (e.g. a VPS you want to see but not budget) gets no
+split). Each such group's slice is its own `slice_pct` of the account, set by the
+owner, so **a group at 50% sitting at half the account reads 100%**. The slices are
+not normalized: they may add up to less than 100% (the rest is nobody's) or more
+(the owner overbooked on purpose). A watch-only group (e.g. a VPS you want to see but not budget) gets no
 slice and is scaled by 1,
 i.e. it reads its plain share of the account. What it spent comes off the top
 first: slotted groups slice the `100 - watch%` left in that window, so with watch
-at 10% and two equal groups each budget is 45% of the account. So is a group with no live device
+at 10% and two groups at 50% each budget is 45% of the account. So is a group with no live device
 left on the account: it switched away, so it holds no slice there, only history.
 Deliberately uncapped: past 100% that group is eating another's slice, which is
 the thing worth seeing. Rounding happens once, at the end — rounding the share
 first would multiply the error by 1/slice.
 
 An account under an admin's `enforced_blocking` reads every non-watch-only group
-at weight 1 with both switches on, whatever is stored (`enforceGroup()`), so the
+at an equal `100 / n` percent with both switches on, whatever is stored (`enforceGroups()`), so the
 owner cannot dodge the guard with a heavy group. Watch-only groups keep their
 stored settings and stay off the top: two groups and a watch one split 50/50, and
 the guard leaves watch-only devices to their own toggle. Every split loads its groups through
 `loadSplitGroups()` for that; a new one reading `groups` directly would bypass it.
+
+A group may also carry a dollar cap per 5h and per weekly window
+(`session_cost_limit_usd`, `weekly_cost_limit_usd`): its list-price cost in the window
+(`sessionCostUsd`, the sum of its models' `costUsd`) read against the cap. It blocks
+under the same switch as the window's percentage (`groupBlock()`), and the block reports
+the cost as a percent of the cap.
 
 The group table also carries the plain cost-share figure (“by cost”) beside the
 attributed one whenever the two disagree — the same split as if the account had
@@ -265,8 +271,11 @@ A device that logs in through the pool spends the pool, not one account, so the 
 client folds each provider's pooled accounts into one live dashboard (`stackPool()` in
 `apps/web/src/lib/stack-pool.ts`). Percentages stay in points of one account and sum:
 two accounts at 44 and 0 read 44 of 200. A group's slice is of the whole pool
-(`poolBudgetPct()`, `groupBudgetPct()` over the pool's account count). The server
-still splits per account; nothing here is stored.
+(`poolBudgetPct()`, `groupBudgetPct()` over the pool's account count): a group at 10%
+of a two-account pool holds 20 points, wherever it spends them. Dollars sum the same way.
+The server still splits per account; nothing here is stored. The guard and the pool block
+read the same stacking on the server (`stackForBlock()` in `apps/server/src/lib/data.ts`),
+so a group refused there is the group the card shows past 100%.
 
 ## Past windows card
 

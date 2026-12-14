@@ -28,7 +28,7 @@ test.each(LOCALES.flatMap(locale => RICH.map(message => [locale, ...message] as 
  *  would silently print the fallback instead of the value. */
 test.each(LOCALES)('%s interpolates the values the dashboard passes', locale => {
 	const t = createTranslator({ locale, messages: MESSAGES[locale] })
-	expect(t('dash.groups.slots', { share: 3 })).toContain('3')
+	expect(t('dash.groups.slots', { pct: '30' })).toContain('30')
 	expect(t('dash.groups.deleted', { name: 'Laptops' })).toContain('Laptops')
 	expect(t('dash.admin.lead', { count: 7, fallback: 1 })).toContain('7')
 	expect(t('dash.limits.deviceLimitReached', { limit: 2 })).toContain('2')

@@ -27,13 +27,25 @@ function safeColor(v: string): string {
 	return /^#[0-9a-fA-F]{6}$/.test(v) ? v : '#6366f1'
 }
 
-/** A group's slice weight from the form; the dialog's number input enforces the same range. */
-function sliceWeight(value: unknown): number {
-	const weight = Number(value)
-	if (!Number.isInteger(weight) || weight < 1 || weight > 100) {
-		throw httpError(400, 'Slice weight must be a whole number from 1 to 100')
+/** A group's percent of the limit from the form; the dialog's number input enforces the same range. */
+function slicePct(value: unknown): number {
+	const pct = Number(value)
+	if (!Number.isFinite(pct) || pct < 0.1 || pct > 100) {
+		throw httpError(400, 'Share of the limit must be from 0.1 to 100 percent')
 	}
-	return weight
+	return Math.round(pct * 10) / 10
+}
+
+/** A group's dollar cap for one window; a blank field is no cap. */
+function costLimitUsd(value: FormDataEntryValue | null): number | null {
+	if (value === null || value === '') {
+		return null
+	}
+	const usd = Number(value)
+	if (!Number.isFinite(usd) || usd < 0.01 || usd > 1_000_000) {
+		throw httpError(400, 'A cost limit must be from $0.01 to $1,000,000')
+	}
+	return Math.round(usd * 100) / 100
 }
 
 /** Longest device or group name we store. Both columns are `text`, so nothing
@@ -90,13 +102,15 @@ export async function createGroup(user: User, formData: FormData) {
 		id: randomUUID(),
 		name,
 		ownerId: user.id,
-		sliceWeight: sliceWeight(formData.get('sliceWeight')),
+		slicePct: slicePct(formData.get('slicePct')),
+		sessionCostLimitUsd: costLimitUsd(formData.get('sessionCostLimitUsd')),
+		weeklyCostLimitUsd: costLimitUsd(formData.get('weeklyCostLimitUsd')),
 		// Enforced blocking exempts watch-only groups, so a new one would dodge it.
 		watchOnly: formData.has('watchOnly') && !(await ensureSettings(user.id)).enforcedBlocking,
 	})
 }
 
-/** Edit a group's color, name, slice weight, its two blocking switches and watch-only. */
+/** Edit a group's color, name, share of the limit, cost limits, its two blocking switches and watch-only. */
 export async function updateGroup(user: User, formData: FormData) {
 	const id = String(formData.get('id'))
 	const color = safeColor(String(formData.get('color') ?? '#6366f1'))
@@ -108,7 +122,9 @@ export async function updateGroup(user: User, formData: FormData) {
 		blockOnWeeklyLimit?: boolean
 		color: string
 		name?: string
-		sliceWeight?: number
+		slicePct?: number
+		sessionCostLimitUsd?: number | null
+		weeklyCostLimitUsd?: number | null
 		watchOnly?: boolean
 	} = enforcedBlocking
 		? { color }
@@ -116,7 +132,9 @@ export async function updateGroup(user: User, formData: FormData) {
 				blockOnSessionLimit: formData.has('blockOnSessionLimit'),
 				blockOnWeeklyLimit: formData.has('blockOnWeeklyLimit'),
 				color,
-				sliceWeight: sliceWeight(formData.get('sliceWeight')),
+				slicePct: slicePct(formData.get('slicePct')),
+				sessionCostLimitUsd: costLimitUsd(formData.get('sessionCostLimitUsd')),
+				weeklyCostLimitUsd: costLimitUsd(formData.get('weeklyCostLimitUsd')),
 				watchOnly: formData.has('watchOnly'),
 			}
 	// An absent field and a blank one mean the same thing here: leave the stored

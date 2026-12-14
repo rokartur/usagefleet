@@ -147,12 +147,13 @@ const en = {
 	},
 	groups: {
 		atCap: ' · group limit reached, delete one to add another',
-		blockSession: 'Block at 100% of the 5-hour slice',
+		blockSession: 'Block at 100% of the 5-hour share or cost limit',
 		blockSessionDescription: "Refuse new prompts on this group's devices until the 5-hour window resets.",
-		blockWeekly: 'Block at 100% of the weekly slice',
+		blockWeekly: 'Block at 100% of the weekly share or cost limit',
 		blockWeeklyDescription: 'Same, for the weekly window. Per-model limits follow the switch of their window.',
 		blocking: 'Blocking',
-		blockingHint: "Enforced by the collector's prompt hook, installed by <cmd>usagefleet login</cmd>.",
+		blockingHint:
+			"Enforced by the collector's prompt hook, installed by <cmd>usagefleet login</cmd>, and by the server for requests through the pool.",
 		blocksAt: 'blocks at 100% · {windows}',
 		// Short chips joined with " + " into blocksAt's {windows}.
 		blocksSession: '5h',
@@ -173,6 +174,12 @@ const en = {
 		colorSlate: 'Slate',
 		colorTeal: 'Teal',
 		colorViolet: 'Violet',
+		costLimitChip: '{limit} / {window}',
+		costLimitNone: 'No limit',
+		costLimitSession: 'Per 5-hour window',
+		costLimitWeekly: 'Per week',
+		costLimits: 'Cost limit',
+		costLimitsDescription: 'Dollars at API list prices. Leave blank for no cost limit.',
 		create: 'Create group',
 		createFailed: "Couldn't create group",
 		created: 'Group created',
@@ -190,7 +197,7 @@ const en = {
 		emptyDescription:
 			'A group is a set of devices sharing one slice of your limits, e.g. "Laptops". Create one, then pick it on a device.',
 		emptyTitle: 'No groups yet',
-		enforced: ' · blocking, weights and watch-only enforced by an admin, only an admin can change them',
+		enforced: ' · blocking, shares, cost limits and watch-only enforced by an admin, only an admin can change them',
 		enforcedHint:
 			'An admin enforced blocking on this account: every group that is not watch-only blocks on both windows and holds an equal slice, and no device in it opts out. Watch-only groups keep their settings. Only an admin can change it.',
 		name: 'Name',
@@ -199,18 +206,17 @@ const en = {
 		save: 'Save',
 		saving: 'Saving…',
 		savingGroup: 'Saving group…',
+		share: '{pct}% of the limit',
+		slicePct: 'Share of the limit',
+		slicePctDescription:
+			'Of the whole limit: a pool of two accounts holds 200%, so 10% is 20 points. The groups can add up to less or more than 100%.',
 		// The "{count} / {limit}" pair renders next to this, so it is not repeated here.
-		sliceWeight: 'Slice weight',
-		sliceWeightDescription:
-			'How many parts of the account limit this group gets. Weights 2, 1, 1 split it into a half and two quarters.',
-		slots: 'groups · the account limit splits into {share, plural, one {# part} other {# parts}}',
-		slotsPerAccount: 'groups · the slice differs per Claude account, see the dashboard',
-		weight: '{weight, plural, one {# part} other {# parts}}',
+		slots: 'groups · {pct}% of the limit given out',
 		updateFailed: "Couldn't update group",
 		updated: 'Group updated',
 		watchOnly: 'Watch only',
 		watchOnlyDescription:
-			"Show this group's usage without giving it a slice. The other groups split the account without it, and its percentage is of the whole account.",
+			"Show this group's usage without giving it a share. What it spends comes off the top of every other group's share, and its percentage is of the whole limit.",
 	},
 	limits: {
 		deviceLimitReached: 'Device limit reached ({limit}). Revoke a device to add another.',
@@ -257,6 +263,7 @@ const en = {
 		movedBadge: '{count} moved',
 		sliceHint:
 			"A group's percentage is its slice of the account limit, so 100% means it used its share. Anthropic reports the account total; the split per group is our estimate.",
+		costOf: '{spent} of {limit}',
 		sliceAverage: 'Avg',
 		sliceColumn: 'Slice',
 		sliceReal: 'real {left}',
@@ -612,13 +619,14 @@ const pl: typeof en = {
 	},
 	groups: {
 		atCap: ' · limit grup osiągnięty, usuń jedną, żeby dodać kolejną',
-		blockSession: 'Blokuj przy 100% udziału w oknie 5-godzinnym',
+		blockSession: 'Blokuj przy 100% udziału lub limitu kosztu w oknie 5-godzinnym',
 		blockSessionDescription:
 			'Odrzucaj nowe prompty na urządzeniach tej grupy, dopóki okno 5-godzinne się nie zresetuje.',
-		blockWeekly: 'Blokuj przy 100% udziału tygodniowego',
+		blockWeekly: 'Blokuj przy 100% udziału lub limitu kosztu tygodniowego',
 		blockWeeklyDescription: 'To samo, dla okna tygodniowego. Limity modeli podlegają przełącznikowi swojego okna.',
 		blocking: 'Blokowanie',
-		blockingHint: 'Egzekwowane przez hook promptu w kolektorze, instalowany przez <cmd>usagefleet login</cmd>.',
+		blockingHint:
+			'Egzekwowane przez hook promptu w kolektorze, instalowany przez <cmd>usagefleet login</cmd>, a dla zapytań przez pulę przez serwer.',
 		blocksAt: 'blokuje przy 100% · {windows}',
 		// Short chips joined with " + " into blocksAt's {windows}.
 		blocksSession: '5h',
@@ -639,6 +647,12 @@ const pl: typeof en = {
 		colorSlate: 'Grafitowy',
 		colorTeal: 'Morski',
 		colorViolet: 'Fioletowy',
+		costLimitChip: '{limit} / {window}',
+		costLimitNone: 'Bez limitu',
+		costLimitSession: 'Na okno 5-godzinne',
+		costLimitWeekly: 'Na tydzień',
+		costLimits: 'Limit kosztu',
+		costLimitsDescription: 'Dolary według cennika API. Puste pole to brak limitu kosztu.',
 		create: 'Utwórz grupę',
 		createFailed: 'Nie udało się utworzyć grupy',
 		created: 'Utworzono grupę',
@@ -656,7 +670,8 @@ const pl: typeof en = {
 		emptyDescription:
 			'Grupa to zestaw urządzeń dzielących jeden udział w Twoich limitach, np. "Laptopy". Utwórz jedną, a potem wskaż ją na urządzeniu.',
 		emptyTitle: 'Brak grup',
-		enforced: ' · blokady, wagi i tryb podglądu wymuszone przez administratora, tylko on może je zmienić',
+		enforced:
+			' · blokady, udziały, limity kosztu i tryb podglądu wymuszone przez administratora, tylko on może je zmienić',
 		enforcedHint:
 			'Administrator wymusił blokady na tym koncie: każda grupa poza grupami tylko do podglądu blokuje w obu oknach i ma równy udział, a żadne jej urządzenie nie może się wyłączyć. Grupy tylko do podglądu zachowują swoje ustawienia. Tylko administrator może to zmienić.',
 		name: 'Nazwa',
@@ -665,18 +680,17 @@ const pl: typeof en = {
 		save: 'Zapisz',
 		saving: 'Zapisywanie…',
 		savingGroup: 'Zapisywanie grupy…',
+		share: '{pct}% limitu',
+		slicePct: 'Udział w limicie',
+		slicePctDescription:
+			'Z całego limitu: pula dwóch kont to 200%, więc 10% to 20 punktów. Grupy mogą razem mieć mniej lub więcej niż 100%.',
 		// The "{count} / {limit}" pair renders next to this, so it is not repeated here.
-		sliceWeight: 'Waga udziału',
-		sliceWeightDescription:
-			'Ile części limitu konta dostaje ta grupa. Wagi 2, 1, 1 dzielą je na połowę i dwie ćwiartki.',
-		slots: 'grup · limit konta dzielony na {share, plural, one {# część} few {# części} many {# części} other {# części}}',
-		slotsPerAccount: 'grup · udział zależy od konta Claude, zobacz pulpit',
-		weight: '{weight, plural, one {# część} few {# części} many {# części} other {# części}}',
+		slots: 'grup · rozdano {pct}% limitu',
 		updateFailed: 'Nie udało się zaktualizować grupy',
 		updated: 'Zaktualizowano grupę',
 		watchOnly: 'Tylko podgląd',
 		watchOnlyDescription:
-			'Pokazuj zużycie tej grupy bez przydzielania jej udziału. Pozostałe grupy dzielą konto bez niej, a jej procent liczony jest od całego konta.',
+			'Pokazuj zużycie tej grupy bez przydzielania jej udziału. To, co wyda, schodzi z góry z udziału każdej innej grupy, a jej procent liczony jest od całego limitu.',
 	},
 	limits: {
 		deviceLimitReached: 'Osiągnięto limit urządzeń ({limit}). Odwołaj jedno, żeby dodać kolejne.',
@@ -723,6 +737,7 @@ const pl: typeof en = {
 		movedBadge: 'przeniesione: {count}',
 		sliceHint:
 			'Procent grupy to jej przydział limitu konta, więc 100% znaczy, że zużyła swoją część. Anthropic podaje sumę konta, podział na grupy to nasze oszacowanie.',
+		costOf: '{spent} z {limit}',
 		sliceAverage: 'Śr.',
 		sliceColumn: 'Przydział',
 		sliceReal: 'realnie {left}',

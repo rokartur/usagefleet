@@ -714,6 +714,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 						label: '5h',
 						pct: (g: LiveGroupUsage) => g.sessionBudgetPct,
 						watchPct: (watchPctOf(dash.groups, g => g.sessionAccountPct) * 100) / dash.limit,
+						cost: (g: LiveGroupUsage) => ({ limit: g.sessionCostLimitUsd, spent: g.sessionCostUsd }),
 					},
 				]
 			: []),
@@ -722,6 +723,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 			label: t('week'),
 			pct: (g: LiveGroupUsage) => g.weeklyBudgetPct,
 			watchPct: (watchPctOf(dash.groups, g => g.weeklyAccountPct) * 100) / dash.limit,
+			cost: (g: LiveGroupUsage) => ({ limit: g.weeklyCostLimitUsd, spent: g.weeklyCostUsd }),
 		},
 		...dash.modelLimits.map(limit => ({
 			key: limit.model,
@@ -729,6 +731,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 			// Absent from the split means no events of this model in its window.
 			pct: (g: LiveGroupUsage) => limit.groups.find(x => x.groupId === g.groupId)?.budgetPct ?? 0,
 			watchPct: (watchPctOf(limit.groups, g => g.accountPct) * 100) / limit.limit,
+			cost: undefined,
 		})),
 	]
 	return (
@@ -778,6 +781,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 												slotted={g.slicePct !== null}
 												watchPct={w.watchPct}
 											/>
+											{w.cost && <GroupCost {...w.cost(g)} />}
 										</td>
 									))}
 									<td className='px-3 py-3 whitespace-nowrap'>
@@ -851,6 +855,19 @@ function GroupWindow({
 			</span>
 			<span className={cn('w-14 shrink-0 text-right font-medium', overrun(pct))}>{formatPct(pct)}</span>
 		</div>
+	)
+}
+
+/** Dollars the group spent in a window at list prices, against its cap when it has one. */
+function GroupCost({ spent, limit }: { spent: number; limit: number | null }) {
+	const t = useTranslations('dash.overview')
+	if (limit === null) {
+		return <span className='mt-1.5 block text-xs text-secondary'>{formatUsd(spent)}</span>
+	}
+	return (
+		<span className={cn('mt-1.5 block text-xs', spent >= limit ? 'text-danger' : 'text-secondary')}>
+			{t('costOf', { limit: formatUsd(limit), spent: formatUsd(spent) })}
+		</span>
 	)
 }
 

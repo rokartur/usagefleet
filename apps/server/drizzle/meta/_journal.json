@@ -337,6 +337,13 @@
       "when": 1797257396433,
       "tag": "0047_drop_project_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797275112516,
+      "tag": "0048_group_slice_pct",
+      "breakpoints": true
     }
   ]
 }
