@@ -31,7 +31,7 @@ function AdminUserPage() {
 			<Link to='/admin' className='text-sm text-secondary underline underline-offset-2'>
 				{t('back')}
 			</Link>
-			{/* The loader is this page's only feed: a frozen snapshot would read "collector offline" 15 min in. */}
+			{/* The loader is this page's only feed: a frozen snapshot would mark every device offline 15 min in. */}
 			<AutoRefresh intervalMs={60_000} />
 			<div className={views.length > 1 ? 'grid items-start gap-6 lg:grid-cols-2' : undefined}>
 				{views.map(({ id, email, accounts, history }) => (

@@ -79,14 +79,16 @@ function StatusLine({ dash, now, pollDown }: { dash: DashboardDTO; now: number; 
 	const t = useTranslations('dash.overview')
 	const locale = useLocale()
 	const reportAge = now && dash.reportedAt ? now - Date.parse(dash.reportedAt) : 0
-	const stale = pollDown || reportAge > LIMITS_STALE_MS
-	const label = pollDown ? t('reconnecting') : stale ? t('collectorOffline') : t('live')
+	// An offline collector gets no badge: the report age beside it already says so.
+	const offline = !pollDown && reportAge > LIMITS_STALE_MS
 	const source = dash.source === 'sub' ? t('sourceSub') : dash.source === 'api' ? t('sourceApi') : t('sourceNone')
 	return (
 		<p className='flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary'>
-			<Badge tone={stale ? 'warning' : 'success'} size='sm'>
-				{label}
-			</Badge>
+			{!offline && (
+				<Badge tone={pollDown ? 'warning' : 'success'} size='sm'>
+					{pollDown ? t('reconnecting') : t('live')}
+				</Badge>
+			)}
 			<span>
 				{source}
 				{now && dash.reportedAt ? t('updated', { age: formatRelative(dash.reportedAt, locale) }) : ''}
