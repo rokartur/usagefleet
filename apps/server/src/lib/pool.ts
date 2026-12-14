@@ -10,6 +10,7 @@ import {
 	headerReading,
 	limitedUntil,
 	messageUsage,
+	oauthUsageReading,
 	poolHeaders,
 	poolOrder,
 	responseUsage,
@@ -437,16 +438,8 @@ function recordReading(account: PoolAccount, device: Device, headers: Headers) {
 		return
 	}
 	const now = new Date()
-	const windows = reportedWindows(reading)
 	Promise.all([
-		db
-			.update(claudeAccounts)
-			.set({ ...windows, limitSource: 'sub', limitsReportedAt: now, updatedAt: now })
-			.where(eq(claudeAccounts.id, account.id)),
-		recordLimitSample(account, '5h', reading.fiveHourPct, windows.fiveHourResetsAt ?? null),
-		recordLimitSample(account, '7d', reading.sevenDayPct, windows.sevenDayResetsAt ?? null),
-		recordLimitChangePoint(account, '5h', reading.fiveHourPct, now, windows.fiveHourResetsAt ?? null),
-		recordLimitChangePoint(account, '7d', reading.sevenDayPct, now, windows.sevenDayResetsAt ?? null),
+		storeReading(account, reading, now),
 		db.update(devices).set({ lastSeenAt: now }).where(eq(devices.id, device.id)),
 		// The device holds a budget slice on every account it runs on (withAccountIds).
 		db
@@ -456,7 +449,61 @@ function recordReading(account: PoolAccount, device: Device, headers: Headers) {
 				set: { seenAt: now },
 				target: [deviceAccounts.deviceId, deviceAccounts.claudeAccountId],
 			}),
+	]).catch(error => console.error('pool: limits reading not stored', error))
+}
+
+type Reading = NonNullable<ReturnType<typeof readingOf>>
+
+/** Stores one account's windows the way a collector's limits post does. */
+async function storeReading(account: PoolAccount, reading: Reading, now: Date) {
+	const windows = reportedWindows(reading)
+	await Promise.all([
+		db
+			.update(claudeAccounts)
+			.set({ ...windows, limitSource: 'sub', limitsReportedAt: now, updatedAt: now })
+			.where(eq(claudeAccounts.id, account.id)),
+		recordLimitSample(account, '5h', reading.fiveHourPct, windows.fiveHourResetsAt ?? null),
+		recordLimitSample(account, '7d', reading.sevenDayPct, windows.sevenDayResetsAt ?? null),
+		recordLimitChangePoint(account, '5h', reading.fiveHourPct, now, windows.fiveHourResetsAt ?? null),
+		recordLimitChangePoint(account, '7d', reading.sevenDayPct, now, windows.sevenDayResetsAt ?? null),
 		recalibrateAccount(account, now),
 		freezeClosedWindows(account, now),
-	]).catch(error => console.error('pool: limits reading not stored', error))
+	])
+}
+
+const READING_MAX_AGE_MS = 60_000
+
+/**
+ * Reads each pooled Claude account's windows from oauth/usage, the endpoint the collector reads.
+ * Replies through the pool are not the only traffic on an account, so their headers alone go stale.
+ */
+export async function refreshPoolReadings(userId: string) {
+	const now = new Date()
+	const stale = (await poolAccounts(userId, 'claude')).filter(
+		a => !a.limitsReportedAt || now.getTime() - a.limitsReportedAt.getTime() > READING_MAX_AGE_MS,
+	)
+	await Promise.all(
+		stale.map(account =>
+			readOauthUsage(account)
+				.then(reading => reading && storeReading(account, reading, now))
+				// The page renders the last stored reading when Anthropic does not answer.
+				.catch(error => console.error('pool: oauth/usage reading failed', error)),
+		),
+	)
+}
+
+async function readOauthUsage(account: PoolAccount) {
+	const token = await poolAccessToken(account)
+	if (!token) {
+		return null
+	}
+	const res = await fetch('https://api.anthropic.com/api/oauth/usage', {
+		headers: { 'anthropic-beta': 'oauth-2025-04-20', authorization: `Bearer ${token}` },
+		signal: AbortSignal.timeout(5000),
+	})
+	if (!res.ok) {
+		throw new Error(`oauth/usage HTTP ${res.status}`)
+	}
+	const reading = oauthUsageReading(await res.json())
+	return reading.fiveHourPct === null && reading.sevenDayPct === null ? null : reading
 }

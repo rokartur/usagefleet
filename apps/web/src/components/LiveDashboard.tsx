@@ -627,6 +627,7 @@ export function Meter({
 	chart,
 	resets,
 	segments,
+	limit = 100,
 }: {
 	label: string
 	pct: number
@@ -635,6 +636,8 @@ export function Meter({
 	chart?: ReactNode
 	resets: ReactNode
 	segments: UsageMeterSegment[]
+	/** In percent: a pool of two accounts holds 200. */
+	limit?: number
 }) {
 	const t = useTranslations('dash.usage')
 	const tMeter = useTranslations('dash.usage.meter')
@@ -651,7 +654,7 @@ export function Meter({
 			<UsageMeter
 				label={label}
 				segments={bars}
-				limit={100}
+				limit={limit}
 				projected={projected}
 				mark={mark}
 				chart={chart}

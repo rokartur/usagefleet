@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { DashboardDTO, WindowHistoryDTO } from '@usagefleet/server'
 import { useTranslations } from 'use-intl'
+import { PoolMeters } from '@/components/dashboard/PoolMeters'
 import { UsageExplorer } from '@/components/dashboard/UsageExplorer'
 import { WindowHistory } from '@/components/dashboard/WindowHistory'
 import { accountKey, LiveDashboard } from '@/components/LiveDashboard'
@@ -16,6 +17,7 @@ export function Cockpit({
 	setup,
 	poll,
 	notConnected,
+	pool,
 }: {
 	accounts: { dash: DashboardDTO; windows: WindowHistoryDTO }[]
 	history: ComponentProps<typeof UsageExplorer>['history']
@@ -23,6 +25,7 @@ export function Cockpit({
 	poll?: boolean
 	/** Shown in place of the setup rail while no account has reported limits. */
 	notConnected?: ReactNode
+	pool?: ComponentProps<typeof PoolMeters>['accounts']
 }) {
 	const t = useTranslations('dash.overview')
 	const [selected, setSelected] = useState<string | null>(null)
@@ -58,6 +61,7 @@ export function Cockpit({
 	return (
 		<div className='flex flex-col gap-6'>
 			{connected ? live : (notConnected ?? live)}
+			{pool && <PoolMeters accounts={pool} />}
 			{analysis}
 		</div>
 	)

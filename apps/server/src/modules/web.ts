@@ -38,7 +38,7 @@ import {
 } from '../lib/data'
 import { deviceLimit } from '../lib/device-limit'
 import { isAdminEmail, signupEnabled } from '../lib/flags'
-import { poolAccounts, providerAllowed } from '../lib/pool'
+import { poolAccounts, providerAllowed, refreshPoolReadings } from '../lib/pool'
 import { pushPublicKey, RESET_PUSH_MIN_PCT } from '../lib/reset-push'
 import { getSession } from '../lib/session'
 import { userModule, webModule } from '../lib/web-module'
@@ -56,11 +56,11 @@ export const userWebRoutes = userModule('/api/web')
 	// Only decides whether the nav link renders; the admin routes re-check.
 	.get('/shell', ({ user }) => ({ email: user.email, isAdmin: isAdminEmail(user.email) }))
 	.get('/dashboard', async ({ user }) => {
-		const { accounts, history } = await getDashboardOverview(user.id)
+		const [{ accounts, history }, pool] = await Promise.all([getDashboardOverview(user.id), poolView(user.id)])
 		// Only a never-reported account sees the setup rail, so this extra query costs
 		// nothing once data is flowing.
 		const setup = accounts.some(a => a.dash.connected) ? null : await setupState(user.id)
-		return { accounts, history, setup }
+		return { accounts, history, pool: pool?.accounts ?? [], setup }
 	})
 	.get('/fleet', ({ user }) => fleetData(user.id))
 	.get('/account', async ({ user }) => ({
@@ -143,6 +143,7 @@ async function fleetData(userId: string) {
 
 /** Null hides the section: the pool is off and holds no account the user could still disconnect. */
 async function poolView(userId: string) {
+	await refreshPoolReadings(userId)
 	const [settings, accounts] = await Promise.all([ensureSettings(userId), poolAccounts(userId)])
 	if (!settings.poolEnabled && accounts.length === 0) {
 		return null
@@ -155,6 +156,7 @@ async function poolView(userId: string) {
 			name: a.email ?? a.orgName ?? a.id,
 			provider: a.provider,
 			resetsAt: a.fiveHourResetsAt && a.fiveHourResetsAt > now ? a.fiveHourResetsAt.toISOString() : null,
+			weekResetsAt: a.sevenDayResetsAt && a.sevenDayResetsAt > now ? a.sevenDayResetsAt.toISOString() : null,
 			...poolUsed([a], now),
 		})),
 		canAdd: settings.poolEnabled ? providers : [],
