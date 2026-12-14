@@ -35,7 +35,7 @@ function ShotsPage() {
 
 	// Same shell as _dash.tsx, or the screenshots stop matching the app.
 	return (
-		<AppShell email='you@example.com' isAdmin={false}>
+		<AppShell email='you@example.com' isAdmin={false} viewer={false}>
 			<Cockpit accounts={[{ dash: dashboard, windows }]} history={history} setup={null} />
 		</AppShell>
 	)

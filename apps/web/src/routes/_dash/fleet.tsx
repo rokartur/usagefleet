@@ -29,8 +29,18 @@ import { api, unwrap } from '@/lib/api'
 
 export const Route = createFileRoute('/_dash/fleet')({
 	loader: () => unwrap(api.fleet.get()),
-	component: FleetPage,
+	component: FleetRoute,
 })
+
+/** A viewer reads the fleet with every control off; the server refuses its posts too. */
+function FleetRoute() {
+	const { viewer } = Route.useRouteContext()
+	return (
+		<fieldset disabled={viewer} className='contents'>
+			<FleetPage />
+		</fieldset>
+	)
+}
 
 /** Groups and their devices on one page: a group is a heading with its
  *  settings, its devices are the rows under it. */

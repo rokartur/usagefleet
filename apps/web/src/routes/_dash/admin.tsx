@@ -27,6 +27,7 @@ const createUser = formAction('/api/web/admin/users/create')
 const setUserPassword = formAction('/api/web/admin/users/password')
 const setEnforcedBlocking = formAction('/api/web/admin/enforced-blocking')
 const setPoolEnabled = formAction('/api/web/admin/pool-enabled')
+const setViewer = formAction('/api/web/admin/viewer')
 const deleteUser = formAction('/api/web/admin/users/delete')
 
 export const Route = createFileRoute('/_dash/admin')({
@@ -125,6 +126,7 @@ function AdminPage() {
 								)}
 								{a.enforcedBlocking && <Badge size='sm'>{t('enforcedBlocking')}</Badge>}
 								{a.poolEnabled && <Badge size='sm'>{t('pool')}</Badge>}
+								{a.viewer && <Badge size='sm'>{t('viewer')}</Badge>}
 								{!a.deletable && <Badge size='sm'>{t('admin')}</Badge>}
 							</div>
 						),
@@ -212,6 +214,16 @@ function AccountSettings({ account: a }: { account: Account }) {
 							email={a.email}
 							on={a.poolEnabled}
 							label={t('poolLabel', { email: a.email })}
+						/>
+					</Setting>
+					<Setting title={t('viewer')} help={t('viewerHelp')}>
+						<SettingToggle
+							action={setViewer}
+							name='viewer'
+							userId={a.id}
+							email={a.email}
+							on={a.viewer}
+							label={t('viewerLabel', { email: a.email })}
 						/>
 					</Setting>
 				</div>

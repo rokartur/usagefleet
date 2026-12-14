@@ -202,6 +202,11 @@ _Avoid_: vendor, backend
 A **User** signed in to the web app in one browser.
 _Avoid_: session (bare), login
 
+**Viewer**:
+A **User** an admin pointed at their own account: its **Sign-in session** reads that
+account's data and changes nothing.
+_Avoid_: read-only user, guest, watch-only (that is a group)
+
 **Harness session**:
 One thread of prompts in a **Harness**, stored as one log.
 _Avoid_: session (bare), conversation, chat
