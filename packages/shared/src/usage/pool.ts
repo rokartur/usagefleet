@@ -138,15 +138,7 @@ export function oauthUsageReading(body: unknown) {
 	const window = (key: 'five_hour' | 'seven_day') => {
 		const raw = root[key]
 		const entry = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
-		const used = entry.utilization
-		const reset = typeof entry.resets_at === 'string' ? new Date(entry.resets_at) : null
-		return {
-			pct:
-				typeof used === 'number' && Number.isFinite(used)
-					? Math.min(100, Math.max(0, Math.round(used * 10) / 10))
-					: null,
-			resetsAt: reset && !Number.isNaN(reset.getTime()) ? reset.toISOString() : null,
-		}
+		return { pct: percent(entry.utilization), resetsAt: isoOf(entry.resets_at) }
 	}
 	const [five, seven] = [window('five_hour'), window('seven_day')]
 	return {
@@ -154,7 +146,46 @@ export function oauthUsageReading(body: unknown) {
 		fiveHourResetsAt: five.resetsAt,
 		sevenDayPct: seven.pct,
 		sevenDayResetsAt: seven.resetsAt,
+		modelLimits: oauthModelLimits(root.limits),
 	}
+}
+
+/** The per-model caps in oauth/usage's `limits[]` ("Fable · 24% used"), keyed like the collector's
+ *  `parseOauthUsage` in apps/cli/src/claude-limits.ts so one account reads the same from both. */
+function oauthModelLimits(limits: unknown) {
+	const out: { model: string; window: '5h' | '7d'; pct: number; resetsAt: string | null }[] = []
+	for (const item of Array.isArray(limits) ? limits.slice(0, 16) : []) {
+		const l = typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {}
+		const scope = typeof l.scope === 'object' && l.scope !== null ? (l.scope as Record<string, unknown>) : {}
+		const model =
+			typeof scope.model === 'object' && scope.model !== null ? (scope.model as Record<string, unknown>) : {}
+		const name = [model.id, model.display_name].find((n): n is string => typeof n === 'string' && n !== '')
+		const pct = percent(l.percent)
+		if (name === undefined || pct === null) {
+			continue
+		}
+		out.push({
+			model: name
+				.toLowerCase()
+				.replaceAll(/[^a-z0-9_.-]+/g, '-')
+				.slice(0, 64),
+			pct,
+			resetsAt: isoOf(l.resets_at),
+			window: l.group === 'session' ? '5h' : '7d',
+		})
+	}
+	return out
+}
+
+function percent(used: unknown) {
+	return typeof used === 'number' && Number.isFinite(used)
+		? Math.min(100, Math.max(0, Math.round(used * 10) / 10))
+		: null
+}
+
+function isoOf(at: unknown) {
+	const date = typeof at === 'string' ? new Date(at) : null
+	return date && !Number.isNaN(date.getTime()) ? date.toISOString() : null
 }
 
 const retryAt = (headers: Headers, now: number) => now + (headerNumber(headers, 'retry-after') ?? 60) * 1000
