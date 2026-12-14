@@ -1,0 +1,2 @@
+ALTER TABLE "user_settings" ADD COLUMN "viewer_of" text;--> statement-breakpoint
+ALTER TABLE "user_settings" ADD CONSTRAINT "user_settings_viewer_of_user_id_fk" FOREIGN KEY ("viewer_of") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

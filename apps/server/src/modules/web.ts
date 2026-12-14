@@ -54,7 +54,11 @@ export const publicWebRoutes = webModule('/api/web').get('/session', async ({ re
 
 export const userWebRoutes = userModule('/api/web')
 	// Only decides whether the nav link renders; the admin routes re-check.
-	.get('/shell', ({ user }) => ({ email: user.email, isAdmin: isAdminEmail(user.email) }))
+	.get('/shell', ({ user }) => ({
+		email: user.email,
+		isAdmin: !user.viewer && isAdminEmail(user.email),
+		viewer: user.viewer,
+	}))
 	.get('/dashboard', async ({ user }) => {
 		const [{ accounts, history }, pool] = await Promise.all([getDashboardOverview(user.id), poolView(user.id)])
 		// Only a never-reported account sees the setup rail, so this extra query costs
@@ -65,7 +69,7 @@ export const userWebRoutes = userModule('/api/web')
 	.get('/fleet', ({ user }) => fleetData(user.id))
 	.get('/account', async ({ user }) => ({
 		email: user.email,
-		isAdmin: isAdminEmail(user.email),
+		isAdmin: !user.viewer && isAdminEmail(user.email),
 		pushKey: pushPublicKey(),
 		pushMinPct: RESET_PUSH_MIN_PCT,
 		pool: await poolView(user.id),

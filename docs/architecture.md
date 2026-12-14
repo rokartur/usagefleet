@@ -129,7 +129,8 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
   Anthropic's reported reset), the admin-set `device_limit` (null = no limit), and the admin-only
   `enforced_blocking` pin (every group blocks on both windows on an equal,
   non-watch-only slice and no device opts out, whatever the owner stored; the
-  stored values return when it lifts), and the admin-only `pool_enabled`. Its `*_pct` /
+  stored values return when it lifts), the admin-only `pool_enabled`, and the admin-only
+  `viewer_of` (see "Auth and device limits"). Its `*_pct` /
   `model_limits` columns are dead as of migration 0017, which moved them to
   `claude_account`.
 - `limit_sample` — peak utilization per `(claude_account, window, window_start)`.
@@ -304,6 +305,16 @@ sign-up proves no address and `ADMIN_EMAILS` alone opens `/admin`, the
 reason better-auth's `changeEmail` stays off: with it any session could take an admin
 address. Admin is the env list and never a column, so no session can grant itself the
 panel, and every route of `adminModule` checks it again on the server.
+
+A viewer is an account an admin pointed at their own on `/admin` (`user_settings.viewer_of`),
+meant as one login many people share: the owner connects the pool and issues the device
+tokens, the others watch. `requireUser()` hands every route the owner's id on a `GET` and
+answers `403` to any other method, so a route needs no viewer check of its own, and
+`hooks.before` in `lib/auth.ts` refuses a viewer better-auth's password, profile, delete
+and session-revoke endpoints.
+**Invariant:** a route that writes is never a `GET`, and `requireAdmin()` reads the
+signed-in user, never `requireUser()`: a viewer of an admin would pass with the admin's
+address.
 
 ## One instance
 

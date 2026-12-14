@@ -63,6 +63,19 @@ export const adminWebRoutes = adminModule('/api/web/admin')
 			.set({ poolEnabled: formData.get('poolEnabled') === 'on' })
 			.where(eq(userSettings.userId, userId))
 	})
+	// Make one account a viewer of the admin who flips the switch; see `userSettings.viewerOf`.
+	.post('/viewer', FORM, async ({ admin, request }) => {
+		const formData = await request.formData()
+		const userId = String(formData.get('userId'))
+		if (userId === admin.id) {
+			throw httpError(400, 'An account cannot be a viewer of itself')
+		}
+		await ensureSettings(userId)
+		await db
+			.update(userSettings)
+			.set({ viewerOf: formData.get('viewer') === 'on' ? admin.id : null })
+			.where(eq(userSettings.userId, userId))
+	})
 	.post('/users/delete', FORM, async ({ request }) => {
 		const formData = await request.formData()
 		const [target] = await db
@@ -90,6 +103,7 @@ async function listAccounts() {
 				id: user.id,
 				poolEnabled: userSettings.poolEnabled,
 				username: user.displayUsername,
+				viewerOf: userSettings.viewerOf,
 			})
 			.from(user)
 			.leftJoin(userSettings, eq(userSettings.userId, user.id))
@@ -111,5 +125,6 @@ async function listAccounts() {
 		// Null when the account never saved a settings row.
 		enforcedBlocking: a.enforcedBlocking ?? false,
 		poolEnabled: a.poolEnabled ?? false,
+		viewer: a.viewerOf !== null,
 	}))
 }

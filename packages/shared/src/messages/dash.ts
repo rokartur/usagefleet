@@ -41,6 +41,10 @@ const en = {
 		pool: 'Account pool',
 		poolLabel: 'Let {email} serve subscriptions as a pool',
 		poolHelp: 'Lets this account serve its subscriptions as a pool.',
+		viewer: 'Viewer',
+		viewerLabel: 'Make {email} a viewer of my account',
+		viewerHelp:
+			'Signed in to this account, people see your dashboard and fleet, pool included, and can change nothing. Its own data is hidden while this is on.',
 		lead: '{count, plural, one {# newest account} other {# newest accounts}}. Open one to change its settings.',
 		limitLabel: 'Device limit for {email}',
 		newPassword: 'Password',
@@ -542,6 +546,10 @@ const pl: typeof en = {
 		pool: 'Pula kont',
 		poolLabel: 'Pozwól {email} udostępniać subskrypcje jako pulę',
 		poolHelp: 'Pozwala temu kontu udostępniać swoje subskrypcje jako pulę.',
+		viewer: 'Widz',
+		viewerLabel: 'Zrób z {email} widza mojego konta',
+		viewerHelp:
+			'Zalogowani na to konto widzą Twój dashboard i flotę, razem z pulą, i niczego nie mogą zmienić. Jego własne dane są ukryte, dopóki to jest włączone.',
 		lead: '{count, plural, one {# najnowsze konto} few {# najnowsze konta} many {# najnowszych kont} other {# najnowszych kont}}. Rozwiń konto, żeby zmienić jego ustawienia.',
 		limitLabel: 'Limit urządzeń dla {email}',
 		newPassword: 'Hasło',

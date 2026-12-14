@@ -38,10 +38,21 @@ const railLink =
 	'grid size-[32px] place-items-center rounded-[8px] text-(--text-muted) transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-(--surface-muted) hover:text-foreground data-[status=active]:bg-(--surface-muted) data-[status=active]:text-foreground motion-reduce:transition-none'
 
 /** Arc's app rail laid along the top bar: the mark and breadcrumb on the left, the icon links and account on the right. */
-export function AppShell({ email, isAdmin, children }: { email: string; isAdmin: boolean; children: ReactNode }) {
+export function AppShell({
+	email,
+	isAdmin,
+	viewer,
+	children,
+}: {
+	email: string
+	isAdmin: boolean
+	viewer: boolean
+	children: ReactNode
+}) {
 	const t = useTranslations('common')
 	const pathname = useRouterState({ select: state => state.location.pathname })
-	const links = NAV.filter(n => isAdmin || n.href !== '/admin')
+	// A viewer shares its login, so the page that changes the password is not offered.
+	const links = NAV.filter(n => (isAdmin || n.href !== '/admin') && !(viewer && n.href === '/account'))
 	const page = t(`nav.${NAV.find(n => pathname.startsWith(n.href))?.key ?? 'dashboard'}`)
 
 	return (

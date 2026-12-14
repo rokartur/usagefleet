@@ -10,9 +10,9 @@ export const Route = createFileRoute('/_dash')({
 })
 
 function DashLayout() {
-	const { email, isAdmin } = Route.useRouteContext()
+	const { email, isAdmin, viewer } = Route.useRouteContext()
 	return (
-		<AppShell email={email} isAdmin={isAdmin}>
+		<AppShell email={email} isAdmin={isAdmin} viewer={viewer}>
 			<Outlet />
 		</AppShell>
 	)

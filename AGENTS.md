@@ -49,7 +49,9 @@ line is the rule; the reason and the detail are in the document its heading name
    free-form string has a ceiling: it lands in Postgres verbatim.
 8. Admin is the `ADMIN_EMAILS` env list, never a column, and every admin route checks it
    again on the server. The server confirms no address, so sign-up refuses an admin
-   address and better-auth's email change stays off.
+   address and better-auth's email change stays off. A viewer (`user_settings.viewer_of`)
+   reads its owner's data through `requireUser()`, which refuses it every method but `GET`:
+   a route that writes is never a `GET`, and `requireAdmin()` never goes through it.
 9. There are no plans and no payments. A user has no device limit until an admin sets
    one (`deviceLimit()`).
 10. Pool tokens never leave the server. `claude_account.oauth_sealed` is read only in

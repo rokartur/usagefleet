@@ -1,8 +1,9 @@
 import { isIP } from 'node:net'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { username } from 'better-auth/plugins'
+import { eq } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { isAdminEmail, signupEnabled } from './flags'
@@ -72,6 +73,26 @@ export function assertDeletable(user: { email: string }) {
 	}
 }
 
+/** The account a viewer reads in place of its own, undefined for any other user. */
+export async function viewedAccount(userId: string) {
+	const owners = await db
+		.select({ email: schema.user.email, id: schema.user.id })
+		.from(schema.userSettings)
+		.innerJoin(schema.user, eq(schema.user.id, schema.userSettings.viewerOf))
+		.where(eq(schema.userSettings.userId, userId))
+	return owners.at(0)
+}
+
+// A viewer is one login many people share, so none of them may change or end it for the rest.
+const VIEWER_REFUSED = new Set([
+	'/change-password',
+	'/update-user',
+	'/delete-user',
+	'/revoke-session',
+	'/revoke-sessions',
+	'/revoke-other-sessions',
+])
+
 export const auth = betterAuth({
 	secret,
 	database: drizzleAdapter(db, {
@@ -102,6 +123,12 @@ export const auth = betterAuth({
 		before: createAuthMiddleware(async ctx => {
 			if (ctx.path === '/sign-up/email' && typeof ctx.body?.email === 'string' && isAdminEmail(ctx.body.email)) {
 				throw new APIError('FORBIDDEN', { message: 'This address cannot sign up here.' })
+			}
+			if (VIEWER_REFUSED.has(ctx.path)) {
+				const session = await getSessionFromCtx(ctx)
+				if (session && (await viewedAccount(session.user.id))) {
+					throw new APIError('FORBIDDEN', { message: 'Read-only account' })
+				}
 			}
 		}),
 	},
