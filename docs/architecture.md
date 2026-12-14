@@ -253,8 +253,9 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
 - A request runs on the account its session (`x-session-id`, `session_id` or
   `x-grok-conv-id`, else the device) last ran on,
   where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
-  (`poolOrder`). A `429` parks the account until its reset and moves the request to the next;
-  the client sees `429` only when every account refused.
+  (`poolOrder`). A `429` parks the account for the request's model until its reset, because a
+  cap on one model leaves the others open, and moves the request to the next account. A `403`
+  or an error that says the organization has been disabled moves it too, without parking. The client sees the refusal only when every account refused.
 - Each subscription token is served only to requests that look like its own CLI's: Claude
   Code's identity block and headers, Codex CLI's `originator` and user agent, the Grok CLI's
   client headers. All three claim the version npm lists as latest (`lib/cli-version.ts`): rechecked every six

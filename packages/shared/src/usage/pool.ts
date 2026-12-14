@@ -37,6 +37,9 @@ interface PoolWindows {
 const livePct = (pct: number | null, resetsAt: Date | null, now: Date) =>
 	resetsAt !== null && resetsAt <= now ? 0 : (pct ?? 0)
 
+const fullUntilReset = (pct: number | null, resetsAt: Date | null, now: Date) =>
+	resetsAt !== null && livePct(pct, resetsAt, now) >= 100
+
 /** The fuller of an account's two windows in percent; a window past its reset counts as empty. */
 export function poolLoad(account: PoolWindows, now: Date): number {
 	return Math.max(
@@ -47,7 +50,8 @@ export function poolLoad(account: PoolWindows, now: Date): number {
 
 /**
  * The accounts a request may run on, best first: the session's own account while it has
- * room, because its prompt cache lives there, then the emptiest.
+ * room, because its prompt cache lives there, then the emptiest. A full window with no known
+ * reset stays in, last: left out, no reply could ever correct its reading.
  */
 export function poolOrder<A extends PoolWindows & { id: string }>(
 	accounts: A[],
@@ -55,7 +59,11 @@ export function poolOrder<A extends PoolWindows & { id: string }>(
 	now: Date,
 ): A[] {
 	return accounts
-		.filter(a => poolLoad(a, now) < 100)
+		.filter(
+			a =>
+				!fullUntilReset(a.fiveHourPct, a.fiveHourResetsAt, now) &&
+				!fullUntilReset(a.sevenDayPct, a.sevenDayResetsAt, now),
+		)
 		.toSorted(
 			(a, b) =>
 				Number(b.id === sessionAccountId) - Number(a.id === sessionAccountId) ||

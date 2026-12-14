@@ -63,7 +63,7 @@ type PoolAccount = typeof claudeAccounts.$inferSelect & { oauthSealed: string }
 export interface PoolCall {
 	provider: PoolProvider
 	path: string
-	payload: object
+	payload: { model: string; [passedThrough: string]: unknown }
 	/** 'native' relays the provider's own body, 'chat' translates it to Chat Completions. */
 	reply: 'native' | 'chat'
 	clientStreams: boolean
@@ -73,7 +73,7 @@ export interface PoolCall {
 const MAX_PINS = 10_000
 /** Session key to the account its prompt cache lives on, least recently used first. */
 const pinned = new Map<string, string>()
-/** Account id to the unix ms until which its provider refuses it. */
+/** `account id:model` to the unix ms until which its provider refuses it: a cap on one model leaves the others open. */
 const limited = new Map<string, number>()
 
 /** An Anthropic-shaped error; OpenAI clients read the same `error.message`. */
@@ -124,7 +124,7 @@ const sessionOf = (req: Request) =>
 		200,
 	) ?? null
 
-/** Runs one request on the pool: the session's account first, the next one when the provider answers 429. */
+/** Runs one request on the pool: the session's account first, the next one when the provider answers 429 or 403. */
 export async function sendPool(device: Device, req: Request, call: PoolCall): Promise<Response> {
 	const accounts = await poolAccounts(device.userId, call.provider)
 	if (accounts.length === 0) {
@@ -133,7 +133,8 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	const sessionId = sessionOf(req)
 	const sessionKey = `${device.id}:${sessionId ?? ''}`
 	const now = Date.now()
-	const open = accounts.filter(account => (limited.get(account.id) ?? 0) <= now)
+	const limitKey = (account: PoolAccount) => `${account.id}:${call.payload.model}`
+	const open = accounts.filter(account => (limited.get(limitKey(account)) ?? 0) <= now)
 	const payload = JSON.stringify(call.payload)
 
 	let refused: Response | null = null
@@ -143,9 +144,14 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 			continue
 		}
 		if (res.status === 429) {
-			limited.set(account.id, retryAfter(call.provider, res.headers))
+			park(limitKey(account), retryAfter(call.provider, res.headers))
 			recordReading(account, device, res.headers)
-			refused = new Response(await res.text(), { headers: relayHeaders(res.headers), status: 429 })
+		}
+		// Anthropic names a banned organization in the error text; Claude Code 2.1.346 matches the same words.
+		const disabled = !res.ok && (await res.clone().text()).includes('organization has been disabled')
+		// 403: the provider refuses this account. Not parked: a 403 about the request itself would close the whole pool.
+		if (res.status === 429 || res.status === 403 || disabled) {
+			refused = new Response(await res.text(), { headers: relayHeaders(res.headers), status: res.status })
 			continue
 		}
 		pin(sessionKey, account.id)
@@ -330,6 +336,16 @@ async function askAccount(
 	}
 	await second.body?.cancel()
 	return null
+}
+
+// The model in the key is the client's string, so the map is bounded like the pins.
+function park(limitKey: string, until: number) {
+	limited.delete(limitKey)
+	limited.set(limitKey, until)
+	const oldest = limited.keys().next().value
+	if (limited.size > MAX_PINS && oldest !== undefined) {
+		limited.delete(oldest)
+	}
 }
 
 function pin(sessionKey: string, accountId: string) {
