@@ -22,7 +22,7 @@ Server paths below are under `apps/server/src/`, `lib/usage/` is `packages/share
   the dashboard.
 - [`docs/collector.md`](docs/collector.md) — CLI internals: watch loop, tailer
   offsets, limits reporting, prompt guard, per-OS autostart, self-update.
-- [`README.md`](README.md) — product overview and local development.
+- [`README.md`](README.md) — self-host guide; local development is in `CONTRIBUTING.md`.
   `.env.example` is the authoritative env list.
 - [`apps/cli/README.md`](apps/cli/README.md) — the CLI's user-facing manual.
 
