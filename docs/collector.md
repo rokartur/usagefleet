@@ -270,7 +270,10 @@ the request carries a device token and a log of what the machine is working on,
 so only `login` sets the destination and no env var can redirect it (test in
 `config.test.ts`). `parseEndpoint` keeps the origin only, and `login` exits
 non-zero on a value that is not an http(s) URL rather than fall back to the
-hosted service. A `login` without the flag returns the collector to it.
+hosted service. A `login` without the flag returns the collector to it. The web app
+prints the flag in its install command on every origin but the hosted one
+(`installCommands()` in `packages/shared/src/install-command.ts`), or a self-hoster's
+token would go to the hosted service.
 
 ## Autostart (`service.ts`)
 
@@ -323,8 +326,14 @@ running, keeps reporting, and simply never leaves its version:
 version = manifest major.minor + run number), so installed collectors pick up CLI
 changes within ~6 hours. Treat `apps/cli` edits as shipping to user machines.
 
-## Tests
+## Check a change
 
-`bun run test` in `apps/cli` (vitest). The pure pieces — parser, store, config,
-guard, hook, pi-hook, notifier, uploader, service, claude-limits — are covered; keep new
-logic in that shape rather than inside the loop.
+The pure pieces (parser, store, config, guard, hook, pi-hook, notifier, uploader,
+service, claude-limits) are covered; keep new logic in that shape rather than inside
+the loop.
+
+- `bunx vitest run <name>` in `apps/cli`, where `<name>` is the file you changed.
+- `bunx tsc --noEmit` in `apps/cli`: `release.yml` gates every publish on it.
+- A new settings key: `bunx vitest run store` fails until `normalize()` carries it.
+- The guard: `bunx vitest run guard` holds the fail-open cases. A change that can exit
+  non-zero on a network or parse error breaks the invariant.

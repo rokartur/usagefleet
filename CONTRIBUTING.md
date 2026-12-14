@@ -39,13 +39,16 @@ one logical change.
 
 ## What to know before changing things
 
-- [`docs/architecture.md`](docs/architecture.md) — request flow, data model,
-  auth, device limits. Read before touching routes, schema or ingest.
-- [`docs/usage-math.md`](docs/usage-math.md) — fold, windows, the group split,
-  pricing. Read before changing any number on the dashboard.
-- [`docs/collector.md`](docs/collector.md) — CLI internals.
-- [`AGENTS.md`](AGENTS.md) — the invariants, in short form. They are the part
+- [`AGENTS.md`](AGENTS.md): the invariants, in short form. They are the part
   that silently produces wrong numbers when broken.
+- [`docs/README.md`](docs/README.md): which document to read for the code you
+  change, the helpers that already exist, and how to write a document.
+- [`docs/recipes.md`](docs/recipes.md): the steps for a route, a mutation, a
+  query, a migration, a collector command and a UI string.
+- [`GLOSSARY.md`](GLOSSARY.md): what account, limit, session and window mean here.
+
+A document cites code by path and name, and `packages/shared/src/docs.test.ts`
+fails when a cited file or function is gone. Rename code, fix its document.
 
 Usage math lives in `packages/shared/src/usage/` as pure functions with vitest
 cover; routes and components read it, never reimplement it. New math needs a
