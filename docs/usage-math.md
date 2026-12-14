@@ -313,11 +313,11 @@ half.
 
 ## Usage explorer
 
-The explorer (`UsageExplorer.tsx`) is a client-side pivot over the same all-time
-`HistoryRow[]` the history route already loads: pick a period, a metric (cost,
-billable, total, input, output, cache read) and a dimension (group, model,
-device, source), and it buckets by day or by month once the span passes
-`MAX_DAILY_COLUMNS`. It adds no math of its own — token metrics come from
+The explorer (`UsageExplorer.tsx`) and the overview's trend are one client-side pivot
+(`lib/usage-view.ts::usageView`) over the same all-time `HistoryRow[]` the history route
+already loads: pick a period, a metric (cost, billable, total, input, output, cache read)
+and a dimension (group, model, device, source), and it buckets by day or by month once
+the span passes `MAX_DAILY_COLUMNS`. It adds no math of its own — token metrics come from
 `billableTokens`/`recordTotal` in `usage/fold.ts`, cost is the per-cell
 `costUsd` the server already priced. Nothing here is limit-shaped either.
 

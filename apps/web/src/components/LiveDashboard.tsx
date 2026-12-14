@@ -1,12 +1,14 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { AnimatedCounter } from '@rokartur/ui/animated-counter'
 import { Badge } from '@rokartur/ui/badge'
 import { SearchField } from '@rokartur/ui/search-field'
+import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
+import { SkeletonPlaceholder } from '@rokartur/ui/skeleton'
+import { SparklinePlot, SparklineRoot } from '@rokartur/ui/sparkline'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@rokartur/ui/tooltip'
 import { IconCheck, IconChevronRight, IconEyeOff } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
-import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
+import type { DashboardDTO, HistoryDTO, LiveGroupUsage } from '@usagefleet/server'
 import {
 	formatPct,
 	formatPctNumber,
@@ -17,29 +19,32 @@ import {
 } from '@usagefleet/shared/format'
 import { TOKEN_PLACEHOLDER } from '@usagefleet/shared/install-command'
 import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
-import { billableTokens, LIMITS_STALE_MS } from '@usagefleet/shared/usage'
+import { billableTokens, LIMITS_STALE_MS, utcDay } from '@usagefleet/shared/usage'
 import { cn } from 'cn'
 import { useLocale, useTranslations } from 'use-intl'
 import { ConfirmAction } from '@/components/ConfirmAction'
+import { UsageTrend } from '@/components/dashboard/UsageTrend'
+import type { TrendView } from '@/components/dashboard/UsageTrend'
 import { InstallCommand } from '@/components/InstallCommand'
 import { RelativeTime } from '@/components/RelativeTime'
 import { clockLabel, ResetCountdown } from '@/components/ResetCountdown'
 import type { UsageMeterSegment } from '@/components/usage-meter'
 import { UsageMeter } from '@/components/usage-meter'
-import { overrun, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
+import { Num, overrun, PANEL, Section, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@/components/usage-ui'
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
 import { stackPool } from '@/lib/stack-pool'
 import type { StackedDashboard } from '@/lib/stack-pool'
+import { periodBounds, usageView } from '@/lib/usage-view'
 
 const POLL_MS = 5000
 const NO_POOL: Parameters<typeof stackPool>[1] = []
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
 const IN_USE_MS = 5 * 60 * 1000
 const GROUP_SEARCH_FROM = 6
-/** Each of the overview's panels: Arc's surface, tighter than a Section. */
-const TILE = 'min-w-0 rounded-(--radius-surface) border bg-surface p-4'
+/** The periods the overview's trend offers; the history page has the rest. */
+const TREND_PERIODS = ['7d', '30d', '90d'] as const
 const BUCKETS = [
 	{ key: 'tokensIn', tokens: (t: TokenTotals) => t.inputTokens, fill: 'bg-foreground/90' },
 	{ key: 'tokensOut', tokens: (t: TokenTotals) => t.outputTokens, fill: 'bg-foreground/65' },
@@ -219,16 +224,21 @@ export function LiveDashboard({
 	setup,
 	poll = true,
 	pool = NO_POOL,
+	history,
 }: {
 	initial: DashboardDTO[]
 	setup: SetupState | null
 	poll?: boolean
 	pool?: Parameters<typeof stackPool>[1]
+	/** Every account's usage per day, for the trend. Undefined while it loads. */
+	history?: HistoryDTO
 }) {
 	const t = useTranslations('dash.overview')
 	const tUsage = useTranslations('dash.usage')
+	const tCommon = useTranslations('common')
 	/** Key of the account shown (see {@link accountKey}), null for the first. */
 	const [selected, setSelected] = useState<string | null>(null)
+	const [period, setPeriod] = useState<(typeof TREND_PERIODS)[number]>('30d')
 	const [polled, setPolled] = useState<DashboardDTO[]>(initial)
 	const dashes = stackPool(poll ? polled : initial, pool)
 	const [lastOk, setLastOk] = useState(() => Date.now())
@@ -321,68 +331,119 @@ export function LiveDashboard({
 		? t('fullMark', { clock: clockLabel(projection.fullAt, locale) ?? '' })
 		: undefined
 
+	const [lo, hi] = periodBounds(period, '', '')
+	const raw = history
+		? usageView(history.rows, { dim: 'group', hi, lo, metric: 'billable', today: utcDay(new Date()) })
+		: null
+	const trend: TrendView | null = raw && {
+		...raw,
+		series: raw.series.map(s => {
+			const group = history?.groups.find(g => g.id === s.key)
+			return {
+				...s,
+				color: group?.color ?? 'var(--text-muted)',
+				label: group?.name ?? tUsage(s.key === 'ungrouped' ? 'ungrouped' : 'deletedGroup'),
+			}
+		}),
+	}
+	const periodControl = (
+		<div className='[&_label]:sr-only'>
+			<SegmentedControlRoot
+				label={tUsage('period')}
+				value={period}
+				onValueChange={next => setPeriod(next as (typeof TREND_PERIODS)[number])}
+				options={TREND_PERIODS.map(p => ({ label: p, value: p }))}
+			>
+				<SegmentedControlList />
+			</SegmentedControlRoot>
+		</div>
+	)
+
 	return (
 		<div className='flex flex-col gap-4'>
 			<StatusLine dash={dash} now={now} pollDown={pollDown} />
 			{dashes.length > 1 && (
-				<div className={TILE}>
+				<div className={cn(PANEL, 'px-2 pt-3 pb-1')}>
 					<AccountSwitcher dashes={dashes} selected={accountKey(dash)} onSelect={setSelected} now={now} />
 				</div>
 			)}
-			<div className='grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-4'>
-				{dash.hasFiveHour && (
+			{/* The limits come first in the markup: on a narrow screen they are what you opened the page for. */}
+			<div className='grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
+				<section className={cn(PANEL, 'divide-y xl:col-start-2 xl:row-start-1')}>
+					<h2 className='flex min-h-13 items-center px-5 text-sm font-medium'>{t('limitsNow')}</h2>
+					{dash.hasFiveHour && (
+						<Meter
+							label={t('fiveHourSession')}
+							pct={dash.fiveHourPct}
+							limit={dash.limit}
+							projected={dash.sessionProjection?.pct}
+							mark={projection ? sessionMark(projection, nextLabel, fullLabel) : undefined}
+							resets={
+								<ResetCountdown
+									resetsAt={dash.fiveHourResetsAt}
+									projection={dash.sessionProjection}
+									steps={dash.fiveHourResets}
+								/>
+							}
+							segments={dash.groups.map(g => ({
+								color: g.color,
+								id: groupKey(g.groupId),
+								label: g.name,
+								value: g.sessionAccountPct,
+							}))}
+						/>
+					)}
 					<Meter
-						label={t('fiveHourSession')}
-						pct={dash.fiveHourPct}
+						label={tUsage('weekly')}
+						pct={dash.sevenDayPct}
 						limit={dash.limit}
-						projected={dash.sessionProjection?.pct}
-						mark={projection ? sessionMark(projection, nextLabel, fullLabel) : undefined}
-						resets={
-							<ResetCountdown
-								resetsAt={dash.fiveHourResetsAt}
-								projection={dash.sessionProjection}
-								steps={dash.fiveHourResets}
-							/>
-						}
+						resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} steps={dash.sevenDayResets} />}
 						segments={dash.groups.map(g => ({
 							color: g.color,
 							id: groupKey(g.groupId),
 							label: g.name,
-							value: g.sessionAccountPct,
+							value: g.weeklyAccountPct,
 						}))}
 					/>
-				)}
-				<Meter
-					label={tUsage('weekly')}
-					pct={dash.sevenDayPct}
-					limit={dash.limit}
-					resets={<ResetCountdown resetsAt={dash.sevenDayResetsAt} steps={dash.sevenDayResets} />}
-					segments={dash.groups.map(g => ({
-						color: g.color,
-						id: groupKey(g.groupId),
-						label: g.name,
-						value: g.weeklyAccountPct,
-					}))}
-				/>
-				{dash.modelLimits.map(limit => (
-					<Meter
-						key={limit.model}
-						label={limit.label}
-						pct={limit.pct}
-						limit={limit.limit}
-						resets={<ResetCountdown resetsAt={limit.resetsAt} steps={limit.resets} />}
-						segments={limit.groups.map(g => ({
-							color: g.color,
-							id: groupKey(g.groupId),
-							label: g.name,
-							value: g.accountPct,
-						}))}
-					/>
-				))}
-				<Spend dash={dash} />
+					{dash.modelLimits.map(limit => (
+						<Meter
+							key={limit.model}
+							label={limit.label}
+							pct={limit.pct}
+							limit={limit.limit}
+							resets={<ResetCountdown resetsAt={limit.resetsAt} steps={limit.resets} />}
+							segments={limit.groups.map(g => ({
+								color: g.color,
+								id: groupKey(g.groupId),
+								label: g.name,
+								value: g.accountPct,
+							}))}
+						/>
+					))}
+					<Spend dash={dash} />
+				</section>
+				<div className='grid min-w-0 xl:col-start-1 xl:row-start-1'>
+					{trend ? (
+						<UsageTrend
+							view={trend}
+							metric='billable'
+							metricLabel={tUsage('metricBillable')}
+							title={t('trendTitle')}
+							actions={periodControl}
+						/>
+					) : (
+						<Section title={t('trendTitle')} actions={periodControl}>
+							{history ? (
+								<p className='text-sm text-secondary'>{tUsage('emptyDescription')}</p>
+							) : (
+								<SkeletonPlaceholder label={tCommon('loading')} lines={6} />
+							)}
+						</Section>
+					)}
+				</div>
 			</div>
 			<OutsideCallout dash={dash} now={now} />
-			<GroupList dash={dash} dashes={dashes} now={now} />
+			<GroupList dash={dash} dashes={dashes} now={now} trend={trend} />
 		</div>
 	)
 }
@@ -403,7 +464,12 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 		.toSorted((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))
 	const points = (n: number) => formatPctNumber(Math.max(0, n))
 	return (
-		<section className='grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2.5 rounded-[16px] border px-5 py-4 text-xs sm:grid-cols-[10rem_minmax(0,1fr)]'>
+		<section
+			className={cn(
+				PANEL,
+				'grid grid-cols-1 items-center gap-x-4 gap-y-2.5 px-5 py-4 text-xs sm:grid-cols-[10rem_minmax(0,1fr)]',
+			)}
+		>
 			<h3 className='col-span-full flex items-center gap-2 text-sm font-normal' title={t('outsideHint')}>
 				<span aria-hidden className='size-2 rounded-[2px] bg-(--text-muted)' />
 				{dash.hasFiveHour
@@ -603,8 +669,9 @@ export function Meter({
 			? [...segments, { color: 'var(--text-muted)', id: 'outside', label: t('outside'), value: outside }]
 			: segments
 	return (
-		<div className={cn(TILE, 'flex flex-col gap-3')}>
+		<div className='flex flex-col gap-2 px-5 py-4'>
 			<UsageMeter
+				compact
 				label={label}
 				segments={bars}
 				limit={limit}
@@ -634,7 +701,18 @@ export function Meter({
 
 /** The groups with usage on this account, one row each against its slice, one
  *  column per limit window. A row opens onto the group's machines and the models they ran. */
-function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: DashboardDTO[]; now: number }) {
+function GroupList({
+	dash,
+	dashes,
+	now,
+	trend,
+}: {
+	dash: StackedDashboard
+	dashes: DashboardDTO[]
+	now: number
+	/** The period the trend above shows, for each group's own line and total. */
+	trend: TrendView | null
+}) {
 	// Where a group that left this account went: the one its devices are on now.
 	const accountName = useAccountName()
 	const movedTo = (g: LiveGroupUsage) => {
@@ -644,6 +722,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 		return other ? accountName(other) : null
 	}
 	const t = useTranslations('dash.overview')
+	const tUsage = useTranslations('dash.usage')
 	const headingId = useId()
 	const [query, setQuery] = useState('')
 	const needle = query.trim().toLowerCase()
@@ -688,8 +767,8 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 		})),
 	]
 	return (
-		<section aria-labelledby={headingId} className={cn(TILE, 'flex flex-col gap-3')}>
-			<div className='flex flex-wrap items-center justify-between gap-2'>
+		<section aria-labelledby={headingId} className={PANEL}>
+			<div className='flex min-h-13 flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5'>
 				<h2 id={headingId} className='text-sm font-medium'>
 					<abbr title={t('sliceHint')} className='no-underline'>
 						{t('groups')}
@@ -717,20 +796,30 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 				)}
 			</div>
 			{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
-			<div className='@container relative overflow-x-auto'>
+			<div className='@container relative overflow-x-auto px-2'>
 				<table className='w-full min-w-[36rem] text-sm tabular-nums'>
 					<thead>
-						<tr className='border-b border-border text-left text-xs text-secondary'>
-							<th className='px-3 pb-2 font-medium'>
+						<tr className='border-b border-(--border-subtle) text-left text-xs text-secondary'>
+							<th className='px-3 py-2.5 font-normal'>
 								<span className='sr-only'>{t('groups')}</span>
 							</th>
+							{trend && (
+								<>
+									<th className='px-3 py-2.5 font-normal max-xl:hidden'>
+										{trend.monthly ? tUsage('trendMonthly') : tUsage('trendDaily')}
+									</th>
+									<th className='px-3 py-2.5 text-right font-normal whitespace-nowrap'>
+										{tUsage('metricBillable')}
+									</th>
+								</>
+							)}
 							{windows.map(w => (
-								<th key={w.key} className='px-3 pb-2 font-medium'>
+								<th key={w.key} className='px-3 py-2.5 font-normal'>
 									{w.label}
 								</th>
 							))}
-							<th className='px-3 pb-2 font-medium'>{t('sliceColumn')}</th>
-							<th className='px-3 pb-2 font-medium'>{t('lastUseColumn')}</th>
+							<th className='px-3 py-2.5 font-normal'>{t('sliceColumn')}</th>
+							<th className='px-3 py-2.5 font-normal'>{t('lastUseColumn')}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -739,6 +828,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 							const moved = movedAway(g)
 							const isOpen = open.has(key)
 							const detailId = `${headingId}-${key}`
+							const usage = trend?.series.find(s => s.key === key)
 							return (
 								<Fragment key={key}>
 									<tr
@@ -768,7 +858,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 												</button>
 												{g.watchOnly && <WatchOnlyMark />}
 											</span>
-											<span className='mt-1 block pl-10 text-xs text-secondary'>
+											<span className='mt-1 block pl-10 text-xs whitespace-nowrap text-secondary'>
 												{t('groupContents', {
 													devices: g.devices.length,
 													models: g.models.length,
@@ -776,6 +866,38 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 											</span>
 											{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
 										</th>
+										{trend && (
+											<>
+												<td
+													className='px-3 py-3 max-xl:hidden'
+													style={
+														{
+															'--accent': g.color,
+															'--accent-strong': g.color,
+														} as CSSProperties
+													}
+												>
+													{usage && (
+														<SparklineRoot
+															data={usage.trend}
+															label={g.name}
+															width={96}
+															height={22}
+															interactive={false}
+															className='w-24'
+														>
+															<SparklinePlot />
+														</SparklineRoot>
+													)}
+												</td>
+												<td className='px-3 py-3 text-right font-medium'>
+													{formatTokens(usage?.metric ?? 0)}
+													<span className='block text-xs font-normal text-secondary'>
+														{formatUsd(usage?.cost ?? 0)}
+													</span>
+												</td>
+											</>
+										)}
 										{windows.map(w => (
 											<td key={w.key} className={cn('px-3 py-3', moved && 'opacity-60')}>
 												<GroupWindow
@@ -796,7 +918,7 @@ function GroupList({ dash, dashes, now }: { dash: StackedDashboard; dashes: Dash
 									</tr>
 									{isOpen && (
 										<tr id={detailId} className='border-b border-(--border-subtle) last:border-0'>
-											<td colSpan={windows.length + 3} className='px-3 pb-4'>
+											<td colSpan={windows.length + (trend ? 5 : 3)} className='px-3 pb-4'>
 												{/* Pinned to the scroller's visible width: on a phone the table scrolls sideways, the detail does not. */}
 												<div className='sticky left-3 w-[calc(100cqw-1.5rem)]'>
 													<GroupDetail group={g} maxTokens={maxTokens} />
@@ -918,17 +1040,19 @@ function LastUseCell({ group: g, now }: { group: LiveGroupUsage; now: number }) 
 	}
 	const live = now > 0 && now - Date.parse(last.lastUsedAt) < IN_USE_MS
 	return (
-		<span className='flex items-center gap-2'>
-			{live && (
-				<span title={t('inUseNow')} className='size-2 shrink-0 rounded-full bg-success'>
-					<span className='sr-only'>{t('inUseNow')}</span>
-				</span>
-			)}
-			<span className='max-w-32 truncate'>{last.name}</span>
-			<span className='text-xs text-secondary'>
+		<>
+			<span className='flex items-center gap-2'>
+				{live && (
+					<span title={t('inUseNow')} className='size-2 shrink-0 rounded-full bg-success'>
+						<span className='sr-only'>{t('inUseNow')}</span>
+					</span>
+				)}
+				<span className='max-w-32 truncate'>{last.name}</span>
+			</span>
+			<span className='mt-1 block text-xs text-secondary'>
 				<RelativeTime date={new Date(last.lastUsedAt)} />
 			</span>
-		</span>
+		</>
 	)
 }
 
@@ -1036,13 +1160,15 @@ export function SliceBar({ label, pct, color }: { label: string; pct: number; co
 	)
 }
 
-/** Laid out like a meter beside it: label row, then the figure on the same baseline. */
+/** The last row of the limits panel: label and figure on one baseline, like a meter's head. */
 function Spend({ dash }: { dash: DashboardDTO }) {
 	const t = useTranslations('dash.overview')
 	return (
-		<div className={cn(TILE, 'flex flex-col gap-4')}>
-			<p className='flex min-h-7 items-center text-base font-medium'>{t('spendWeek')}</p>
-			<AnimatedCounter value={dash.spend.week.costUsd} prefix='$' decimals={2} locale='en-US' animateOnView />
+		<div className='flex flex-col gap-1 px-5 py-4'>
+			<p className='flex items-baseline justify-between gap-3 text-sm font-medium'>
+				{t('spendWeek')}
+				<Num value={dash.spend.week.costUsd} format={formatUsd} />
+			</p>
 			<p className='text-xs text-secondary'>
 				{formatTokens(billableTokens(dash.spend.week.totals))} · {formatUsd(dash.spend.month.costUsd)}{' '}
 				{t('month')}

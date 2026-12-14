@@ -11,10 +11,12 @@ import {
 } from '@rokartur/ui/password-field'
 import { useToastStack } from '@rokartur/ui/toast-stack'
 import { createFileRoute } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { useTranslations } from 'use-intl'
 import { PoolAccounts } from '@/components/PoolAccounts'
 import { ResetPushToggle } from '@/components/ResetPushToggle'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { PANEL } from '@/components/usage-ui'
 import { api, unwrap } from '@/lib/api'
 import { authClient } from '@/lib/auth-client'
 
@@ -32,7 +34,7 @@ function AccountPage() {
 	const tPush = useTranslations('dash.resetPush')
 
 	return (
-		<div className='flex flex-col gap-10'>
+		<div className={cn(PANEL, 'divide-y')}>
 			<Section title={t('appearance')} description={t('appearanceDescription')}>
 				<ThemeToggle />
 			</Section>
@@ -94,7 +96,7 @@ function Section({
 	children: React.ReactNode
 }) {
 	return (
-		<section className='grid gap-4 rounded-(--radius-surface) border bg-surface p-6 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10'>
+		<section className='grid gap-4 p-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10'>
 			<div>
 				<h2 className='text-sm font-medium'>{title}</h2>
 				{description && <p className='mt-1 text-sm text-secondary'>{description}</p>}

@@ -12,7 +12,7 @@
     },
     "apps/cli": {
       "name": "@usagefleet/cli",
-      "version": "1.2.216",
+      "version": "1.2.241",
       "bin": {
         "usagefleet": "dist/index.js",
       },
@@ -54,7 +54,7 @@
         "@elysia/eden": "2.0.0-rc.2",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/inter": "^5.3.0",
-        "@rokartur/ui": "3.0.0",
+        "@rokartur/ui": "^3.2.0",
         "@tabler/icons-react": "^3.54.0",
         "@tanstack/react-router": "^1.170.39",
         "@usagefleet/shared": "workspace:*",
@@ -339,7 +339,7 @@
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.85.0", "", { "os": "win32", "cpu": "x64" }, "sha512-pBebIPUpKKhWrhSMWhy8TdAZBewiXnfxmaAGxhzxM1068GagqFaTwgKlU6e+UyJ2sPR+VoHouhXuGJkQjsrDvA=="],
 
-    "@rokartur/ui": ["@rokartur/ui@3.0.0", "https://npm.pkg.github.com/download/@rokartur/ui/3.0.0/258f52ca4f1e57af73a8d3d0f2d72aabf6ad5b04", { "peerDependencies": { "@fontsource-variable/geist": "^5.3.0", "@fontsource-variable/inter": "^5.3.0", "@tabler/icons-react": "^3.50.0", "@ui-sdk/core": "^0.1.0-beta.24", "@ui-sdk/react": "^0.1.0-beta.24", "@xyflow/react": "^12.10.0", "cn": "^0.5.2", "motion": "^14.9.0", "react": "^19.2.0", "react-dom": "^19.2.0", "shiki": "^3.20.0", "tailwindcss": "^4.1.18" }, "bin": { "rokartur-ui": "bin/rokartur-ui.mjs" } }, "sha512-wGE5NXdgGe9Qphe61ByFrnFVWNSajy27MNkdVsg+LPDIwYTDfJmKyrM7IoOqfF1pp0hQ8X9bVyXq1gN2izkALQ=="],
+    "@rokartur/ui": ["@rokartur/ui@3.2.0", "https://npm.pkg.github.com/download/@rokartur/ui/3.2.0/ecaf3a33c6ee738d9863bdd7aa1e5ed271f4b9d1", { "peerDependencies": { "@fontsource-variable/geist": "^5.3.0", "@fontsource-variable/inter": "^5.3.0", "@tabler/icons-react": "^3.50.0", "@ui-sdk/core": "^0.1.0-beta.24", "@ui-sdk/react": "^0.1.0-beta.24", "@xyflow/react": "^12.10.0", "cn": "^0.5.2", "motion": "^14.9.0", "react": "^19.2.0", "react-dom": "^19.2.0", "shiki": "^3.20.0", "tailwindcss": "^4.1.18" }, "bin": { "rokartur-ui": "bin/rokartur-ui.mjs" } }, "sha512-LQdz9TEzAz4DUMeQIBQs5iv7Z08AYEXtd3S96thrNh0DxbfLODfCyAUUYPqgZBuUD6Mo9QkbdllXzZPYNaTrCw=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.11", "", { "os": "android", "cpu": "arm" }, "sha512-A5kXfGKvKWWZE0TtPrfsvT+q4Y5d1QG8gGUzpYjGydM+fARM9MuX90PrXYXe0XbsDVgyxxNzHo6giCj90bsFNw=="],
 

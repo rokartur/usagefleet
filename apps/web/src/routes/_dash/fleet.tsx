@@ -12,6 +12,7 @@ import {
 import { IconDevices, IconTrash } from '@tabler/icons-react'
 import { createFileRoute } from '@tanstack/react-router'
 import { formatPctNumber, formatUsd, OS_LABEL } from '@usagefleet/shared/format'
+import { cn } from 'cn'
 import { useTranslations } from 'use-intl'
 import { AddDeviceForm } from '@/components/AddDeviceForm'
 import { AutoRefresh } from '@/components/AutoRefresh'
@@ -24,6 +25,7 @@ import {
 } from '@/components/devices/DeviceActions'
 import { GroupFormDialog } from '@/components/groups/GroupFormDialog'
 import { RelativeTime } from '@/components/RelativeTime'
+import { PANEL } from '@/components/usage-ui'
 import { deleteGroup } from '@/lib/actions'
 import { api, unwrap } from '@/lib/api'
 
@@ -106,7 +108,7 @@ function FleetPage() {
 					{groupsAtCap && !atCap && <span className='text-warning'>{tGroups('atCap')}</span>}
 					{enforced && <span className='text-warning'>{tGroups('enforced')}</span>}
 				</p>
-				<div className='flex items-center gap-2'>
+				<div className='flex flex-wrap items-center gap-2'>
 					{devices.length > active && (
 						<Button variant='ghost' size='sm' onClick={() => setShowRevoked(!showRevoked)}>
 							{t(showRevoked ? 'hideRevoked' : 'showRevoked', { count: devices.length - active })}
@@ -118,8 +120,8 @@ function FleetPage() {
 			</div>
 
 			{sections.map(({ group: g, items, key }) => (
-				<section key={key} className='rounded-(--radius-surface) border bg-surface p-6'>
-					<div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+				<section key={key} className={PANEL}>
+					<div className='flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5'>
 						<h2 className='flex items-center gap-2 text-sm font-medium'>
 							<span
 								className='size-2 rounded-full'
@@ -186,13 +188,13 @@ function FleetPage() {
 						)}
 					</div>
 					{items.length === 0 ? (
-						<p className='mt-3 text-sm text-secondary'>{t('noneInGroup')}</p>
+						<p className='border-t px-5 py-4 text-sm text-secondary'>{t('noneInGroup')}</p>
 					) : (
-						<ul className='mt-3'>
+						<ul>
 							{items.map(d => (
 								<li
 									key={d.id}
-									className='flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3.5 last:pb-0'
+									className='flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-5 py-3.5 not-first:border-(--border-subtle)'
 								>
 									<div className='min-w-40 flex-1'>
 										<div className='flex flex-wrap items-center gap-2'>
@@ -222,7 +224,12 @@ function FleetPage() {
 									</div>
 									{/* Never seen means the installer hasn't run yet on that
                       machine — worth spotting from across the list. */}
-									<span className={d.lastSeenAt ? 'text-sm text-secondary' : 'text-sm text-warning'}>
+									<span
+										className={cn(
+											'min-w-28 text-right text-sm',
+											d.lastSeenAt ? 'text-secondary' : 'text-warning',
+										)}
+									>
 										<RelativeTime date={d.lastSeenAt} />
 									</span>
 									{!d.revoked && (
@@ -290,7 +297,7 @@ function ViewerFleet() {
 					</h2>
 					<ul className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4'>
 						{s.items.map(d => (
-							<li key={d.id} className='rounded-(--radius-surface) border bg-surface p-4'>
+							<li key={d.id} className={cn(PANEL, 'p-4')}>
 								<span className='flex items-center gap-2 text-sm font-medium'>
 									<span
 										className={`size-2 shrink-0 rounded-full ${statusDot(d.lastSeenAt, now)}`}
