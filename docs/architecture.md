@@ -216,9 +216,11 @@ handlers, and on the `402` path so a parked device still shows as alive.
   the last reported utilization is younger than `LIMITS_STALE_MS`
   (15 min). A stale reading never blocks: the limits leg can die while upload
   keeps working, and nothing decays the stored percentage. Per-model limits
-  count too, under the switch of their window (`5h` session, anything else
-  weekly). With several over, the one resetting last is reported, because the
-  block lasts until then (`groupBlock` in `lib/data.ts`). An account with
+  never block here: the guard does not know the prompt's model, and the other
+  models stay usable. The pool proxy, which sees the model, blocks on them under
+  the switch of their window (`5h` session, anything else weekly). With several
+  over, the one resetting last is reported, because the block lasts until then
+  (`groupBlock` in `lib/data.ts`). An account with
   `user_settings.enforced_blocking` set from `/admin` skips the device toggle
   and the group switches: both windows block from every device, and the Fleet
   page shows those controls, the weights and watch-only locked.
