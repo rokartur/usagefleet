@@ -111,7 +111,9 @@ export async function GET(req: Request) {
 	// admin enforced blocking on the account (guardSwitches). Every limit is
 	// measured against the group's budget slice or dollar cap, so 100% means "ate my share",
 	// not "the account is out" — a group only blocks itself, never its siblings.
-	const block = deviceBlock(dash, device.groupId, switches, Date.now())
+	// The guard does not know the prompt's model, and a model cap (Fable at 100%) leaves the
+	// others usable, so only the pool proxy, which sees the model, blocks on one (`forModel()`).
+	const block = deviceBlock({ ...dash, modelLimits: [] }, device.groupId, switches, Date.now())
 
 	return Response.json(
 		{
