@@ -1,9 +1,11 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsReport } from './claude-limits.js'
 import { loadConfig } from './config.js'
+import { detectOs } from './os.js'
+import { RELEASE_VERSION } from './release.js'
 import { updateStore } from './store.js'
 import type { Config, Store } from './types.js'
 
@@ -67,6 +69,38 @@ afterEach(() => {
 	vi.unstubAllEnvs()
 	vi.unstubAllGlobals()
 	vi.useRealTimers()
+})
+
+describe('agent proxy status', () => {
+	it.each(['agent', undefined] as const)(
+		'reports device details without replaying proxy usage (scope %s)',
+		async only => {
+			const { cfg, logPath } = fixture(0)
+			const agentDir = dirname(logPath)
+			writeFileSync(
+				logPath,
+				`${JSON.stringify({ type: 'usage', provider: 'usagefleet', id: 'proxy-1', timestamp: Date.now() })}\n`,
+			)
+			const heartbeat = { nextAt: 0 }
+			const scan = () =>
+				runOnce({ ...cfg, projectsDir: null, agentDir, only }, undefined, new Map(), new Map(), heartbeat)
+			uploadBatch.mockResolvedValue({ ok: true })
+			vi.useFakeTimers()
+			expect((await scan()).sent).toBe(0)
+			expect(uploadBatch.mock.calls[0][0]).toStrictEqual({
+				collectorVersion: RELEASE_VERSION,
+				hostname: hostname(),
+				os: detectOs(),
+				records: [],
+				sentAt: new Date().toISOString(),
+			})
+			await scan()
+			expect(uploadBatch).toHaveBeenCalledOnce()
+			vi.advanceTimersByTime(300_000)
+			await scan()
+			expect(uploadBatch).toHaveBeenCalledTimes(2)
+		},
+	)
 })
 
 describe('runOnce offset commitment', () => {

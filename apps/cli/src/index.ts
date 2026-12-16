@@ -140,6 +140,7 @@ async function cmdWatch(): Promise<void> {
 	let running = false
 	const dirCache: DirCache = new Map()
 	const tokenOwners = new Map<string, string>()
+	const heartbeat = { nextAt: 0 }
 	const tick = async () => {
 		if (stopping) {
 			return
@@ -147,7 +148,7 @@ async function cmdWatch(): Promise<void> {
 		running = true
 		try {
 			installGuards(cfg.only)
-			const r = await runOnce(cfg, stream, dirCache, tokenOwners)
+			const r = await runOnce(cfg, stream, dirCache, tokenOwners, heartbeat)
 			// Dropped records are real data loss, so they must show up even in a
 			// cycle that uploaded nothing.
 			if (r.sent > 0 || r.dropped > 0) {
