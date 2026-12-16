@@ -246,7 +246,7 @@ function sum<T>(rows: T[], value: (row: T) => number) {
 }
 
 // ISO strings sort as time.
-function latest(at: (string | null)[]) {
+export function latest(at: (string | null)[]) {
 	return (
 		at
 			.filter(a => a !== null)
