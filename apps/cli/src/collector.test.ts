@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsReport } from './claude-limits.js'
+import { loadConfig } from './config.js'
 import { updateStore } from './store.js'
 import type { Config, Store } from './types.js'
 
@@ -335,6 +336,54 @@ describe('reportLimitsOnce account check', () => {
 		postLimits.mockResolvedValue('ok')
 		return { ...fixture(0).cfg, storePath: join(dir, 'config.json') }
 	}
+
+	it('only scans and reports agent even with a signed-in Claude Code and explicit private paths', async () => {
+		const { storePath } = signedInAs('private', 'private')
+		const { logPath } = fixture(1)
+		const agentDir = join(dirname(storePath), 'sessions')
+		mkdirSync(agentDir)
+		writeFileSync(
+			join(agentDir, 'work.jsonl'),
+			`${JSON.stringify({
+				type: 'usage',
+				provider: 'anthropic',
+				id: 'm1',
+				account: 'work',
+				timestamp: Date.now(),
+			})}\n`,
+		)
+		writeFileSync(
+			join(dirname(storePath), 'accounts.json'),
+			JSON.stringify({
+				anthropic: [
+					{
+						type: 'oauth',
+						name: 'work',
+						accountId: 'work',
+						access: 'work-token',
+						refresh: 'r',
+						expires: Date.now() + 60_000,
+					},
+				],
+			}),
+		)
+		vi.stubEnv('USAGEFLEET_CONFIG', storePath)
+		vi.stubEnv('USAGEFLEET_PROJECTS', dirname(logPath))
+		vi.stubEnv('USAGEFLEET_AGENT', agentDir)
+		updateStore(storePath, store => {
+			store.only = 'agent'
+			store.token = 'uf_work'
+		})
+		const cfg = loadConfig()
+		expect(cfg).toMatchObject({ projectsDir: null, desktopDir: null, piDirs: [], jcodeDir: null, pjDir: null })
+		uploadBatch.mockResolvedValue({ accepted: 1, duplicates: 0, ok: true })
+		expect((await runOnce(cfg)).sent).toBe(1)
+		expect(uploadBatch.mock.calls[0][0].accountExtId).toBe('work')
+		expect(savedOffset(cfg, logPath)).toBeUndefined()
+		expect((await reportLimitsOnce(cfg))?.account?.extId).toBe('work')
+		expect(postLimits).toHaveBeenCalledOnce()
+		expect(loadConfig().only).toBe('agent')
+	})
 
 	it('posts a reading whose token belongs to the signed-in account', async () => {
 		await reportLimitsOnce(signedInAs('acc-a', 'acc-a'))

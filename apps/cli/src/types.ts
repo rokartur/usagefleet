@@ -107,6 +107,7 @@ export interface LimitsMark {
  */
 export interface Store {
 	version: 1
+	only?: 'agent'
 	token?: string
 	/** The self-hosted server `login --endpoint` named; absent means the hosted one. */
 	endpoint?: string
@@ -163,7 +164,8 @@ export interface Config {
 	accountTokens: Record<string, string>
 	/** The single JSON file backing every persisted value (see store.ts). */
 	storePath: string
-	projectsDir: string
+	only?: 'agent'
+	projectsDir: string | null
 	/** Claude Desktop agent-mode sessions root to also scan, or null to disable. */
 	desktopDir: string | null
 	/** pi agent sessions roots to also scan (empty to disable). */

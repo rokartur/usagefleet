@@ -70,6 +70,7 @@ function normalize(raw: Partial<Store>): Store {
 		notifyMode: raw.notifyMode,
 		notifyReset: raw.notifyReset,
 		notifyThresholds: raw.notifyThresholds,
+		only: raw.only,
 		piDir: raw.piDir,
 		pjDir: raw.pjDir,
 		projectsDir: raw.projectsDir,

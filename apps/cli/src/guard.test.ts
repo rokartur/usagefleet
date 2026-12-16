@@ -10,6 +10,14 @@ vi.mock(import('./config.js'), () => ({
 }))
 
 describe(runGuard, () => {
+	it('ignores a cached non-agent hook without contacting the server', async () => {
+		loadConfig.mockReturnValue({ only: 'agent' })
+		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ blocked: true }))
+		await expect(runGuard()).resolves.toBe(0)
+		expect(fetch).not.toHaveBeenCalled()
+		fetch.mockRestore()
+	})
+
 	it('blocks when the hook runs without a device token', async () => {
 		loadConfig.mockImplementation(() => {
 			throw new Error('USAGEFLEET_TOKEN is not set')

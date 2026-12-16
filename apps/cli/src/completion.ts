@@ -22,7 +22,7 @@ export const commands: readonly { name: string; args?: string; meaning: string }
 	{ name: 'completion', args: '<zsh|fish>', meaning: 'print a shell completion script' },
 	{
 		name: 'login',
-		args: '<token> [--endpoint <url>]',
+		args: '<token> [--only agent|all] [--endpoint <url>]',
 		meaning: 'pair this device, install the service and prompt guard',
 	},
 	{ name: 'uninstall', meaning: 'remove the service and the guard' },

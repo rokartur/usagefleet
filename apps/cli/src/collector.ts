@@ -68,9 +68,10 @@ export async function runOnce(
 	// Each scan root is tagged with the app that owns it. Claude Code's projects
 	// dir is scanned whole; the Claude Desktop sessions root is filtered to its
 	// `.claude/projects` subtree (see PROJECTS_SUBPATH).
-	const roots: { dir: string; source: UsageSource; onlyProjects: boolean }[] = [
-		{ dir: cfg.projectsDir, onlyProjects: false, source: 'cli' },
-	]
+	const roots: { dir: string; source: UsageSource; onlyProjects: boolean }[] = []
+	if (cfg.projectsDir) {
+		roots.push({ dir: cfg.projectsDir, onlyProjects: false, source: 'cli' })
+	}
 	if (cfg.desktopDir) {
 		roots.push({ dir: cfg.desktopDir, onlyProjects: true, source: 'desktop' })
 	}
@@ -190,11 +191,14 @@ export async function runOnce(
 	// on every save, and a crash mid-cycle only costs a re-upload the server
 	// dedups. Only our own section is replaced, so a token written by a
 	// concurrent `usagefleet login` survives.
-	const pruned = pruneMissingFiles(state, files)
-	const prunedJcode = pruneGoneSessions(
-		state.jcode,
-		jcodeSessions.map(s => s.fp),
-	)
+	// Leave inactive offsets intact without statting private project paths.
+	const pruned = pruneMissingFiles(state, files, cfg.only === 'agent' ? cfg.agentDir : undefined)
+	const prunedJcode =
+		cfg.only !== 'agent' &&
+		pruneGoneSessions(
+			state.jcode,
+			jcodeSessions.map(s => s.fp),
+		)
 	if (pruned || prunedJcode || advanced) {
 		updateStore(cfg.storePath, store => {
 			store.state.files = state.files
@@ -232,7 +236,7 @@ async function sendChunk(
 ): Promise<'ok' | UploadFailure> {
 	const res = await uploadBatch(
 		{
-			accountExtId: accountExtId ?? detectClaudeAccount()?.extId,
+			accountExtId: accountExtId ?? (cfg.only === 'agent' ? undefined : detectClaudeAccount()?.extId),
 			collectorVersion: RELEASE_VERSION,
 			hostname: hostname(),
 			os: detectOs(),
@@ -389,11 +393,18 @@ function pruneGoneSessions(sessions: Record<string, JcodeSessionState>, listed: 
  * path: a root now read through a symlink (~/.pi -> .dotfiles/.pi).
  * Returns whether anything was removed.
  */
-function pruneMissingFiles(state: { files: Record<string, FileState> }, scanned: { fp: string }[]): boolean {
+function pruneMissingFiles(
+	state: { files: Record<string, FileState> },
+	scanned: { fp: string }[],
+	activeDir?: string | null,
+): boolean {
 	const seen = new Set(scanned.map(f => f.fp))
 	const seenInodes = new Set(scanned.map(f => state.files[f.fp]?.inode))
 	let removed = false
 	for (const [fp, file] of Object.entries(state.files)) {
+		if (activeDir !== undefined && dirname(fp) !== activeDir) {
+			continue
+		}
 		if (seen.has(fp) || (existsSync(fp) && !seenInodes.has(file.inode))) {
 			continue
 		}
@@ -418,6 +429,9 @@ export async function reportLimitsOnce(
 	},
 ): Promise<LimitsReport | null> {
 	const others = await otherLogins(cfg)
+	if (cfg.only === 'agent') {
+		return reportOtherLogins(cfg, others, undefined, log)
+	}
 	const logins: Logins = {}
 	for (const { account, harness } of others) {
 		if (harness) {
@@ -442,7 +456,8 @@ async function reportOtherLogins(
 	logins: OtherLogin[],
 	reportedExtId: string | undefined,
 	log: Log,
-): Promise<void> {
+): Promise<LimitsReport | null> {
+	let first: LimitsReport | null = null
 	const reported = new Set(reportedExtId ? [reportedExtId] : [])
 	for (const { account, label, token } of logins) {
 		if (reported.has(account.extId)) {
@@ -456,11 +471,13 @@ async function reportOtherLogins(
 			log('warn', `limits fetch failed for the ${label} login · ${(error as Error).message}`)
 			continue
 		}
+		first ??= { ...report, account }
 		const outcome = await postLimits({ ...report, account }, cfg)
 		if (outcome !== 'ok') {
 			log('warn', `limits upload failed for the ${label} login · ${outcome}`)
 		}
 	}
+	return first
 }
 
 interface OtherLogin {
