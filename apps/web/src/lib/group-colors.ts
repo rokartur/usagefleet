@@ -1,7 +1,5 @@
-/** Palette a group's colour is picked from. Kept to hand-picked hues that stay
- *  legible as a 8px dot on both the light and the dark surface, so charts and
- *  group dots never render a colour the theme can't carry. No red or amber:
- *  those mean an overrun and an offline collector. */
+/** Suggested colors stay legible as small dots on both themes and avoid
+ * red and amber, which signal overruns and offline collectors. */
 export const GROUP_COLORS = [
 	{ hex: '#6366f1', name: 'Indigo' },
 	{ hex: '#8b5cf6', name: 'Violet' },
