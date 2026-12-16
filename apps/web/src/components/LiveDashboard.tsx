@@ -662,6 +662,7 @@ function GroupBoard({
 		.toSorted((a, b) => Number(a.slicePct === null) - Number(b.slicePct === null) || w.groupPct(b) - w.groupPct(a))
 	const current = picked === null ? shown[0] : shown.find(g => groupKey(g.groupId) === picked)
 
+	const bars = windows.filter(x => x.key === '5h' || x.key === 'week' || x.key === 'fable')
 	const columns = 5
 	// Against the busiest model on the account, so bars compare across groups.
 	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
@@ -731,13 +732,13 @@ function GroupBoard({
 									<span className='sr-only'>{t('groups')}</span>
 								</th>
 								<th className='px-3 py-2.5 font-normal max-lg:hidden'>{t('sliceColumn')}</th>
-								<th className='px-3 py-2.5 font-normal'>
-									{t('sliceUsed')} · {w.label}
+								<th className='px-3 py-2.5 font-normal'>{t('sliceUsed')}</th>
+								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>
+									{t('ofLimitColumn')} · {w.label}
 								</th>
 								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>
-									{t('ofLimitColumn')}
+									{tUsage('cost')} · {w.label}
 								</th>
-								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>{tUsage('cost')}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -768,26 +769,46 @@ function GroupBoard({
 														<GroupDot color={g.color} />
 														<span className='truncate font-medium'>{g.name}</span>
 													</button>
-													{g.watchOnly && <WatchOnlyMark />}
-												</span>
-												<span className='mt-1 block pl-4 text-xs whitespace-nowrap text-secondary'>
-													{t('groupContents', {
-														devices: g.devices.length,
-														models: g.models.length,
-													})}
 												</span>
 												{moved && <MovedNote group={g} movedTo={movedTo(g)} />}
 											</th>
 											<td className='px-3 py-3 whitespace-nowrap max-lg:hidden'>
-												<SliceCell group={g} hasFiveHour={dash.hasFiveHour} />
+												{g.slicePct !== null && (
+													<>
+														{formatPct(g.slicePct)}
+														{g.weeklySliceLeftPct !== null && (
+															<span className='block text-xs text-secondary'>
+																{t('sliceReal', {
+																	left: `${t('week')} ${formatPct(g.weeklySliceLeftPct)}`,
+																})}
+															</span>
+														)}
+													</>
+												)}
 											</td>
 											<td className={cn('px-3 py-3 sm:min-w-44', moved && 'opacity-60')}>
-												<GroupWindow
-													pct={w.groupPct(g)}
-													color={g.color}
-													slotted={g.slicePct !== null}
-													watchPct={w.watchPct}
-												/>
+												<div className='grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1'>
+													{bars.map(bar => (
+														<Fragment key={bar.key}>
+															<span
+																className={cn(
+																	'text-xs',
+																	bar.key === w.key
+																		? 'font-medium'
+																		: 'text-secondary',
+																)}
+															>
+																{bar.label}
+															</span>
+															<GroupWindow
+																pct={bar.groupPct(g)}
+																color={g.color}
+																slotted={g.slicePct !== null}
+																watchPct={bar.watchPct}
+															/>
+														</Fragment>
+													))}
+												</div>
 											</td>
 											<td className='px-3 py-3 text-right max-sm:hidden'>
 												{formatPct((w.points(dash, g.groupId) / w.limit) * 100)}
@@ -875,7 +896,7 @@ function GroupWindow({
 	const at = (p: number) => `${(Math.min(max, Math.max(0, p * left)) / max) * 100}%`
 	return (
 		<div className='flex items-center gap-3'>
-			<span className='relative flex h-1.5 min-w-16 flex-1 rounded-full bg-(--surface-muted)' aria-hidden>
+			<span className='relative flex h-1.5 min-w-16 flex-1 rounded-full bg-current/10' aria-hidden>
 				<span
 					className={cn('rounded-l-full', pct >= 100 || 'rounded-r-full', pct > 0 && 'min-w-1')}
 					style={{ backgroundColor: color, width: at(Math.min(100, pct)) }}
