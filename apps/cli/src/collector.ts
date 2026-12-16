@@ -62,6 +62,7 @@ export async function runOnce(
 	},
 	dirCache: DirCache = new Map(),
 	tokenOwners = new Map<string, string>(),
+	heartbeat?: { nextAt: number },
 ): Promise<CycleResult> {
 	const { state } = readStore(cfg.storePath)
 
@@ -207,7 +208,35 @@ export async function runOnce(
 		})
 	}
 
+	await reportAgentStatus(cfg, result, heartbeat)
 	return result
+}
+
+// The proxy books agent requests itself. A machine using only the proxy
+// can go forever without a batch carrying its device details.
+async function reportAgentStatus(cfg: Config, result: CycleResult, heartbeat?: { nextAt: number }) {
+	if (!cfg.agentDir || result.failed || (heartbeat && Date.now() < heartbeat.nextAt)) {
+		return
+	}
+	if (cfg.only !== 'agent' && !existsSync(cfg.agentDir)) {
+		return
+	}
+	if (heartbeat) {
+		heartbeat.nextAt = Date.now() + 5 * 60_000
+	}
+	// A batch routed to a different fleet does not refresh the default device.
+	if (result.sent === 0 || Object.values(cfg.accountTokens).some(token => token !== cfg.token)) {
+		await uploadBatch({ ...deviceStatus(), records: [] }, cfg)
+	}
+}
+
+function deviceStatus() {
+	return {
+		collectorVersion: RELEASE_VERSION,
+		hostname: hostname(),
+		os: detectOs(),
+		sentAt: new Date().toISOString(),
+	}
 }
 
 /**
@@ -237,11 +266,8 @@ async function sendChunk(
 	const res = await uploadBatch(
 		{
 			accountExtId: accountExtId ?? (cfg.only === 'agent' ? undefined : detectClaudeAccount()?.extId),
-			collectorVersion: RELEASE_VERSION,
-			hostname: hostname(),
-			os: detectOs(),
+			...deviceStatus(),
 			records,
-			sentAt: new Date().toISOString(),
 		},
 		cfg,
 	)

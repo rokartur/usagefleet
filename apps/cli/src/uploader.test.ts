@@ -31,6 +31,12 @@ function mockFetch(status: number, body = '{}') {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('uploadBatch failure classification', () => {
+	it('leaves a failed empty status batch to the next heartbeat', async () => {
+		mockFetch(503)
+		await expect(uploadBatch(payload, cfg)).resolves.toStrictEqual({ fatal: 'transient', ok: false })
+		expect(fetch).toHaveBeenCalledOnce()
+	})
+
 	it('2xx → ok with counts', async () => {
 		mockFetch(200, JSON.stringify({ accepted: 3, duplicates: 1 }))
 		await expect(uploadBatch(payload, cfg)).resolves.toStrictEqual({

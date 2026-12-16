@@ -37,8 +37,10 @@ export type UploadResult = { ok: true; accepted?: number; duplicates?: number } 
  * classified failure so the caller advances or retains the file offset correctly.
  */
 export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<UploadResult> {
+	// Empty batches only refresh device status. The next heartbeat is their retry.
+	const retries = payload.records.length ? MAX_ATTEMPTS : 0
 	let delay = 1000
-	for (let attempt = 0; attempt <= MAX_ATTEMPTS; attempt++) {
+	for (let attempt = 0; attempt <= retries; attempt++) {
 		let res: Response | null = null
 		try {
 			res = await fetch(`${endpoint()}/api/v1/usage`, {
@@ -68,7 +70,7 @@ export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<U
 		}
 
 		const fallback = Math.min(delay, 60_000) + Math.floor(Math.random() * 500)
-		if (attempt < MAX_ATTEMPTS) {
+		if (attempt < retries) {
 			await sleep(retryAfterMs(res?.headers.get('retry-after'), fallback))
 		}
 		delay *= 2
