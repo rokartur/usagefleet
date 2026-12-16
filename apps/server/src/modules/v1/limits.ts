@@ -4,6 +4,7 @@ import { type } from 'arktype'
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../../db'
 import { claudeAccounts, deviceAccounts, devices } from '../../db/schema'
+import { acceptsEmail, collectorDomain, visibleAccount } from '../../lib/collector-domain'
 import {
 	freezeClosedWindows,
 	deviceBlock,
@@ -94,11 +95,20 @@ export async function GET(req: Request) {
 			? db
 					.select({ id: claudeAccounts.id })
 					.from(claudeAccounts)
-					.where(and(eq(claudeAccounts.userId, device.userId), eq(claudeAccounts.extId, askedExtId)))
+					.where(
+						and(
+							eq(claudeAccounts.userId, device.userId),
+							eq(claudeAccounts.extId, askedExtId),
+							visibleAccount(),
+						),
+					)
 					.limit(1)
 					.then(r => r[0])
 			: undefined,
 	])
+	if (collectorDomain() && !asked) {
+		return Response.json({ blocked: false, group: null, reportedAt: null })
+	}
 	// A prompt is measured against the subscription it runs on: the one the harness
 	// named, else the one the device last reported; a pooled one is measured with its whole pool.
 	const dash = limitDashboard(dashboards, pool, asked?.id ?? device.claudeAccountId)
@@ -150,6 +160,11 @@ export async function POST(req: Request) {
 		return body.response
 	}
 	const b = body.value
+	if (!acceptsEmail(b.account?.email)) {
+		// The pool refreshes its own readings. A private login must never
+		// create an account, change a device binding or revive a hidden card.
+		return Response.json({ ok: true, skipped: true })
+	}
 	const now = new Date()
 
 	const set = {

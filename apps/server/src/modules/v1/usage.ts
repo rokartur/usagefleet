@@ -4,6 +4,7 @@ import { type } from 'arktype'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../../db'
 import { claudeAccounts, devices, usageEvents } from '../../db/schema'
+import { collectorDomain, visibleAccount } from '../../lib/collector-domain'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
 import { readJsonCapped } from '../../lib/rate-limit'
@@ -105,7 +106,17 @@ export async function POST(req: Request) {
 
 	let accepted = 0
 	if (records.length > 0) {
+		const restricted = collectorDomain()
 		const claudeAccountId = await batchAccount(device, batch.accountExtId)
+		if (restricted && !claudeAccountId) {
+			return Response.json({
+				accepted: 0,
+				duplicates: 0,
+				skipped: batch.records.length,
+				clamped: 0,
+				clockOffsetMs: clock?.ms ?? null,
+			})
+		}
 		const rows = records.map(r => ({
 			id: randomUUID(),
 			userId: device.userId,
@@ -178,17 +189,18 @@ export async function POST(req: Request) {
 
 /** The account a batch was metered on. The collector's reading wins when it names
  *  an account this user already has; otherwise (older collector, API key, or an
- *  account whose first limits post has not landed yet) the device's current one. */
-async function batchAccount(
+ *  account whose first limits post has not landed yet) the device's current one. A filtered server never guesses. */
+export async function batchAccount(
 	device: { userId: string; claudeAccountId: string | null },
-	extId: string | undefined,
+	extId?: string,
 ): Promise<string | null> {
+	const fallback = collectorDomain() ? null : device.claudeAccountId
 	if (!extId) {
-		return device.claudeAccountId
+		return fallback
 	}
 	const [row] = await db
 		.select({ id: claudeAccounts.id })
 		.from(claudeAccounts)
-		.where(and(eq(claudeAccounts.userId, device.userId), eq(claudeAccounts.extId, extId)))
-	return row?.id ?? device.claudeAccountId
+		.where(and(eq(claudeAccounts.userId, device.userId), eq(claudeAccounts.extId, extId), visibleAccount()))
+	return row?.id ?? fallback
 }
