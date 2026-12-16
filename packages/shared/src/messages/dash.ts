@@ -437,7 +437,7 @@ const en = {
 		ofDays: '{count, plural, one {of # day} other {of # days}}',
 		outsideHint:
 			'Anthropic counted this, but no collector reported usage behind it: claude.ai, the mobile app, or a machine without the collector.',
-		outsideQuiet: 'Quiet collectors',
+		outsideQuiet: 'Quiet groups',
 		outsideSurfaces: 'This week, per Anthropic',
 		outsideTitle: 'Outside the fleet: {session} of the session, {week} of the week',
 		outsideTitleWeek: 'Outside the fleet: {week} of the week',
@@ -918,7 +918,7 @@ const pl: typeof en = {
 		ofDays: '{count, plural, one {z # dnia} other {z # dni}}',
 		outsideHint:
 			'Anthropic to naliczył, ale żaden kolektor nie zgłosił stojącego za tym użycia: claude.ai, aplikacja mobilna albo maszyna bez kolektora.',
-		outsideQuiet: 'Ciche kolektory',
+		outsideQuiet: 'Nieaktywne grupy',
 		outsideSurfaces: 'Ten tydzień według Anthropic',
 		outsideTitle: 'Spoza floty: {session} sesji, {week} tygodnia',
 		outsideTitleWeek: 'Spoza floty: {week} tygodnia',

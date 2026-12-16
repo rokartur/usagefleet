@@ -27,7 +27,7 @@ import { Num, overrun, PANEL, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
-import { stackPool } from '@/lib/stack-pool'
+import { latest, stackPool } from '@/lib/stack-pool'
 import type { ResetStep, StackedDashboard } from '@/lib/stack-pool'
 
 const POLL_MS = 5000
@@ -35,7 +35,7 @@ const NO_POOL: Parameters<typeof stackPool>[1] = []
 // A turn waiting on a long tool call writes no usage for minutes; the collector itself sends every 15 s.
 const IN_USE_MS = 5 * 60 * 1000
 const GROUP_SEARCH_FROM = 6
-// The fleet page lists every device; past this many, badges would bury the callout.
+// Past this many groups, badges would bury the callout.
 const QUIET_SHOWN = 8
 const BUCKETS = [
 	{ key: 'tokensIn', tokens: (t: TokenTotals) => t.inputTokens, fill: 'bg-foreground/90' },
@@ -538,7 +538,7 @@ function AccountBar({ label, pct }: { label: string; pct: number }) {
 }
 
 /** What the meters' grey share was and where to look for it: Anthropic's own
- *  weekly split by surface, and the collectors on this account that went quiet.
+ *  weekly split by surface, and the groups whose collectors all went quiet.
  *  Quiet needs the viewer's clock, so that row waits for mount (`now` is 0 before). */
 function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 	const t = useTranslations('dash.usage')
@@ -548,8 +548,9 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 		return null
 	}
 	const quiet = dash.groups
-		.flatMap(g => g.devices)
-		.filter(d => now > 0 && (d.lastSeenAt === null || now - Date.parse(d.lastSeenAt) > LIMITS_STALE_MS))
+		.filter(g => now > 0 && g.devices.length > 0)
+		.map(g => ({ groupId: g.groupId, name: g.name, lastSeenAt: latest(g.devices.map(d => d.lastSeenAt)) }))
+		.filter(g => g.lastSeenAt === null || now - Date.parse(g.lastSeenAt) > LIMITS_STALE_MS)
 		.toSorted((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))
 	const points = (n: number) => formatPctNumber(Math.max(0, n))
 	return (
@@ -583,10 +584,10 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 				<>
 					<span className='text-secondary'>{t('outsideQuiet')}</span>
 					<ul className='flex flex-wrap gap-1.5'>
-						{quiet.slice(0, QUIET_SHOWN).map(d => (
-							<li key={d.id}>
+						{quiet.slice(0, QUIET_SHOWN).map(g => (
+							<li key={groupKey(g.groupId)}>
 								<Badge size='sm'>
-									{d.name} · <RelativeTime date={d.lastSeenAt} />
+									{g.name} · <RelativeTime date={g.lastSeenAt} />
 								</Badge>
 							</li>
 						))}
