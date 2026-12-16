@@ -2,9 +2,11 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { type } from 'arktype'
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '../db'
 import { claudeAccounts } from '../db/schema'
+
+export const connectedPoolAccount = () => isNotNull(claudeAccounts.oauthSealed)
 
 // Each provider issues subscription tokens only to its own CLI's public OAuth client.
 const CLIENTS = {

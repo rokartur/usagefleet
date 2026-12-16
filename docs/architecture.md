@@ -167,6 +167,13 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 
 ## Ingest API contract
 
+Self-hosters can set `COLLECTOR_ACCOUNT_DOMAIN` to an exact email domain.
+The server skips limits reports without a matching address. It only accepts usage
+for a known matching Anthropic account or an explicitly connected pool account.
+Unknown IDs never inherit the device’s last login. This filters reports on receipt.
+Collectors still transmit their payloads. The reported address is not proof of ownership.
+Existing history stays in the database.
+
 All three endpoints: `x-api-key` or `Authorization: Bearer <device token>` →
 `authenticateDevice()` (hash lookup, revoked check) → device-limit re-check
 (`deviceWithinLimit()`: a lowered limit parks devices without revoking them, so every

@@ -35,6 +35,7 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set to the public origin, e.g. https://usage.example.com}
       # "true" opens self-service sign-up; by default accounts are created on /admin.
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      COLLECTOR_ACCOUNT_DOMAIN: ${COLLECTOR_ACCOUNT_DOMAIN:-}
       # Comma-separated emails allowed into the /admin panel, and the password
       # their accounts are created with at boot. See .env.example.
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}

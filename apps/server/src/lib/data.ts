@@ -59,6 +59,7 @@ import type {
 	PointWindow,
 	StoredModelLimit,
 } from '../db/schema'
+import { visibleAccount } from './collector-domain'
 import { createPromiseCache } from './promise-cache'
 
 // The logical-message fold key: (messageId, requestId) when present, else the
@@ -861,7 +862,10 @@ function accountFilterSql(view: { account: { id: string } | null; absorbsUnstamp
  */
 export async function listAccountViews(userId: string): Promise<AccountView[]> {
 	const [rows, deviceRows] = await Promise.all([
-		db.select().from(claudeAccounts).where(eq(claudeAccounts.userId, userId)),
+		db
+			.select()
+			.from(claudeAccounts)
+			.where(and(eq(claudeAccounts.userId, userId), visibleAccount())),
 		loadDevicesWithAccounts(userId),
 	])
 	const liveOn = new Set(deviceRows.filter(d => !d.revoked).flatMap(d => d.accountIds))
@@ -2423,7 +2427,11 @@ export async function listDevices(userId: string) {
 			.leftJoin(groups, and(eq(devices.groupId, groups.id), eq(groups.ownerId, userId)))
 			.leftJoin(
 				claudeAccounts,
-				and(eq(devices.claudeAccountId, claudeAccounts.id), eq(claudeAccounts.userId, userId)),
+				and(
+					eq(devices.claudeAccountId, claudeAccounts.id),
+					eq(claudeAccounts.userId, userId),
+					visibleAccount(),
+				),
 			)
 			.where(eq(devices.userId, userId))
 			.orderBy(desc(devices.createdAt))

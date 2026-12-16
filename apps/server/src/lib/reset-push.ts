@@ -6,6 +6,7 @@ import { sendNotification } from 'web-push'
 import { db } from '../db'
 import { claudeAccounts, limitSamples, pushSubscriptions } from '../db/schema'
 import type { LimitWindow } from '../db/schema'
+import { visibleAccount } from './collector-domain'
 
 /** A window has to have reached this before its reset is worth a push: the 5h one
  *  resets several times a day, and "back to 0%" only matters near the wall. */
@@ -76,6 +77,7 @@ export async function sendDueResetPushes(now: Date): Promise<void> {
 		.innerJoin(claudeAccounts, eq(claudeAccounts.id, limitSamples.claudeAccountId))
 		.where(
 			and(
+				visibleAccount(),
 				isNull(limitSamples.resetNotifiedAt),
 				gte(limitSamples.peakPct, RESET_PUSH_MIN_PCT),
 				gt(limitSamples.windowStart, new Date(now.getTime() - WINDOW_MS['7d'] - HOUR_MS)),
