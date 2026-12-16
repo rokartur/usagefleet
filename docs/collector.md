@@ -25,6 +25,16 @@ one. It runs after the service so a completion failure can never fail the
 install, and self-update re-runs `login`, which keeps completions in step with
 new commands.
 
+## Agent only
+
+`login --only agent` saves the scope in the store before starting the service.
+`loadConfig()` disables all other scan roots, including explicit overrides.
+The collector skips Claude Code account detection and credential reads, and
+reports limits for the Anthropic logins in agent's accounts file. After the
+service restarts, login removes the other UsageFleet hooks. Each watch tick
+maintains only the agent plugin. A plain login preserves this scope, including
+during self-update. `login --only all` restores the default scope.
+
 ## The watch loop
 
 Every `USAGEFLEET_INTERVAL` seconds (default 15) `runOnce()`:

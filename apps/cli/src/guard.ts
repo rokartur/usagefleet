@@ -61,6 +61,10 @@ export async function runGuard(harness: Harness = 'claude'): Promise<number> {
 		return 2
 	}
 
+	// A running client may still have the removed hook cached. Agent uses its own plugin.
+	if (cfg.only === 'agent') {
+		return 0
+	}
 	const extId = harness === 'claude' ? detectClaudeAccount()?.extId : cfg.logins[harness]
 	let view: GuardView | null
 	try {

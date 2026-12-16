@@ -32,6 +32,7 @@ export function parseEndpoint(raw: string): string | null {
 /** Resolve config from env first, then the stored settings (see store.ts). */
 export function loadConfig(): Config {
 	const file = readStore()
+	const agentOnly = file.only === 'agent'
 	// Use `||` (not `??`) so an empty-string env var falls back to the config
 	// file — launchd/systemd units may inject empty USAGEFLEET_* values.
 	const token = process.env.USAGEFLEET_TOKEN || file.token || ''
@@ -49,12 +50,17 @@ export function loadConfig(): Config {
 		accountTokens: file.accountTokens ?? {},
 		agentDir: resolveOptionalDir(process.env.USAGEFLEET_AGENT, file.agentDir, defaultAgentSessionsDir()),
 		batchSize,
-		desktopDir: resolveOptionalDir(process.env.USAGEFLEET_DESKTOP, file.desktopDir, defaultDesktopSessionsDir()),
-		jcodeDir: resolveOptionalDir(process.env.USAGEFLEET_JCODE, file.jcodeDir, defaultJcodeSessionsDir()),
+		desktopDir: agentOnly
+			? null
+			: resolveOptionalDir(process.env.USAGEFLEET_DESKTOP, file.desktopDir, defaultDesktopSessionsDir()),
+		jcodeDir: agentOnly
+			? null
+			: resolveOptionalDir(process.env.USAGEFLEET_JCODE, file.jcodeDir, defaultJcodeSessionsDir()),
 		logins: file.logins ?? {},
-		piDirs: resolvePiDirs(process.env.USAGEFLEET_PI, file.piDir),
-		pjDir: resolveOptionalDir(process.env.USAGEFLEET_PJ, file.pjDir, defaultPjSessionsDir()),
-		projectsDir: process.env.USAGEFLEET_PROJECTS || file.projectsDir || defaultProjectsDir(),
+		only: file.only,
+		piDirs: agentOnly ? [] : resolvePiDirs(process.env.USAGEFLEET_PI, file.piDir),
+		pjDir: agentOnly ? null : resolveOptionalDir(process.env.USAGEFLEET_PJ, file.pjDir, defaultPjSessionsDir()),
+		projectsDir: agentOnly ? null : process.env.USAGEFLEET_PROJECTS || file.projectsDir || defaultProjectsDir(),
 		storePath: storePath(),
 		token,
 	}

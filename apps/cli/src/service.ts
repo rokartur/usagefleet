@@ -144,7 +144,11 @@ function programArgs(): string[] {
  *  every `watch` tick again, so a removed guard is back within one interval. Same
  *  binary, different entry point: the service watches, the hooks run the
  *  unadvertised `guard` command. */
-export function installGuards(): void {
+export function installGuards(only?: Config['only']): void {
+	if (only === 'agent') {
+		installAgentPlugin()
+		return
+	}
 	const guardProg = [...programArgs().slice(0, -1), 'guard']
 	installPromptHook(guardProg)
 	installPiGuard([...guardProg, '--harness', 'pi'])
@@ -338,8 +342,17 @@ export function install(): void {
 	if (shadow) {
 		console.log(warn('path', `another usagefleet runs first · rm ${tilde(shadow)}`))
 	}
-	const env = presentEnv()
-	installGuards()
+	// Keep the device token and scope together. A missing store must never
+	// leave a service with a working token and the default (all) scope.
+	const env = presentEnv().filter(
+		([key]) =>
+			cfg.only !== 'agent' ||
+			(!EXTRA_PASSTHROUGH_ENV.has(key) && key !== 'USAGEFLEET_TOKEN' && key !== 'USAGEFLEET_CONFIG'),
+	)
+	if (cfg.only === 'agent') {
+		env.push(['USAGEFLEET_CONFIG', cfg.storePath])
+	}
+	installGuards(cfg.only)
 
 	if (process.platform === 'darwin') {
 		const envXml = env.map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}</string>`).join('\n')
@@ -619,10 +632,14 @@ function removeStableBin(): void {
 	}
 }
 
-export function uninstall(): void {
+export function removeOtherGuards(): void {
 	uninstallPromptHook()
 	uninstallPiGuard()
 	uninstallJcodeGuards()
+}
+
+export function uninstall(): void {
+	removeOtherGuards()
 	uninstallAgentPlugin()
 	if (process.platform === 'darwin') {
 		const path = macPlistPath()

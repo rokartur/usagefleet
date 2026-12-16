@@ -21,6 +21,21 @@ first report, not at login), sets the collector to start with your session and
 writes `~/.config/usagefleet/config.json` (mode `600`). The dashboard fills in
 within a minute.
 
+### Collect only from the agent CLI
+
+Run `usagefleet login uf_work --only agent` for a new install or
+`usagefleet login --only agent` to keep the current device token.
+This removes UsageFleet's Claude Code, pi, jcode and pj hooks and keeps
+the agent plugin enabled. Restart any separate foreground `watch` processes.
+
+The collector reads only agent sessions and the Anthropic logins saved in
+agent. This includes **all** such logins, so keep private ones out of agent.
+Claude Code credentials, usage logs and limits stay private. Previously
+uploaded data stays on the server.
+
+Check the mode with `usagefleet status`. It survives updates and token
+rotation. Run `usagefleet login --only all` to restore the usual sources.
+
 ### One machine, several Claude accounts
 
 If you switch this machine between Claude accounts that belong to different
@@ -215,7 +230,8 @@ it (`usagefleet config` prints this same table):
 
 When run as a service, `login` bakes every `USAGEFLEET_*` value currently set
 (plus `ANTHROPIC_API_KEY` and `CLAUDE_CONFIG_DIR`) into the launchd/systemd
-unit, written mode `600`.
+unit, written mode `600`. In agent-only mode the service reads the device token
+from the same file as the scope and omits the Claude environment variables.
 
 ### Two Claude accounts on one machine
 

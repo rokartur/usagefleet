@@ -146,7 +146,7 @@ async function cmdWatch(): Promise<void> {
 		}
 		running = true
 		try {
-			installGuards()
+			installGuards(cfg.only)
 			const r = await runOnce(cfg, stream, dirCache, tokenOwners)
 			// Dropped records are real data loss, so they must show up even in a
 			// cycle that uploaded nothing.
@@ -233,34 +233,42 @@ async function cmdStatus(): Promise<void> {
 	const tracked = Object.keys(state.files).length
 	const mb = (Object.values(state.files).reduce((a, f) => a + f.offset, 0) / 1_048_576).toFixed(1)
 	const svc = serviceStatus()
-	const creds = await detectClaudeCreds()
-
 	console.log(header())
 	console.log('')
 
 	console.log(serviceLine(svc))
-	console.log(
-		creds
-			? stateLine(
-					'ok',
-					'claude',
-					`${creds.source}${dim(creds.subscriptionType ? ` · ${creds.subscriptionType}` : '')}`,
-				)
-			: stateLine('warn', 'claude', `no login ${dim('· sign in with `claude` or set ANTHROPIC_API_KEY')}`),
-	)
-	console.log(
-		limits
-			? stateLine(
-					limitHealth(limits.fiveHourPct, limits.sevenDayPct),
-					'limits',
-					`${limitsSummary({ ...limits, modelLimits: [] })} ${dim(ago(limits.at))}`,
-				)
-			: stateLine('warn', 'limits', `no reading yet ${dim('· run `usagefleet limits`')}`),
-	)
+	if (cfg.only === 'agent') {
+		console.log(stateLine('ok', 'scope', 'agent only'))
+	} else {
+		const creds = await detectClaudeCreds()
+		console.log(
+			creds
+				? stateLine(
+						'ok',
+						'claude',
+						`${creds.source}${dim(creds.subscriptionType ? ` · ${creds.subscriptionType}` : '')}`,
+					)
+				: stateLine('warn', 'claude', `no login ${dim('· sign in with `claude` or set ANTHROPIC_API_KEY')}`),
+		)
+		console.log(
+			limits
+				? stateLine(
+						limitHealth(limits.fiveHourPct, limits.sevenDayPct),
+						'limits',
+						`${limitsSummary({ ...limits, modelLimits: [] })} ${dim(ago(limits.at))}`,
+					)
+				: stateLine('warn', 'limits', `no reading yet ${dim('· run `usagefleet limits`')}`),
+		)
+	}
 
 	console.log('')
 	console.log(row('endpoint', host(endpoint())))
-	console.log(row('device', `${state.deviceId} · token ${tokenFor(cfg, detectClaudeAccount()?.extId).slice(0, 8)}…`))
+	console.log(
+		row(
+			'device',
+			`${state.deviceId} · token ${(cfg.only === 'agent' ? cfg.token : tokenFor(cfg, detectClaudeAccount()?.extId)).slice(0, 8)}…`,
+		),
+	)
 	const watching = [cfg.projectsDir, cfg.desktopDir, ...cfg.piDirs, cfg.jcodeDir, cfg.pjDir, cfg.agentDir].filter(
 		(d): d is string => !!d,
 	)
@@ -300,6 +308,12 @@ function limitHealth(fiveHour: number | null, sevenDay: number | null): 'ok' | '
  *  whatever is already configured, which is what self-update does: the stored
  *  server stays too, so a self-hosted collector never drifts to the hosted one. */
 async function cmdLogin(): Promise<void> {
+	const only = flag('only')
+	const selectors = process.argv.slice(3).filter(a => a === '--only' || a.startsWith('--only='))
+	if (selectors.length > 1 || (selectors.length && only !== 'agent' && only !== 'all')) {
+		console.error(fail('only', 'use --only agent or --only all'))
+		return process.exit(1)
+	}
 	const rawEndpoint = flag('endpoint')
 	if (process.argv.some(a => a === '--endpoint' || a.startsWith('--endpoint='))) {
 		// Rejected loudly rather than ignored: falling back to the stored or hosted
@@ -325,13 +339,23 @@ async function cmdLogin(): Promise<void> {
 	// prefers the env, so a stale USAGEFLEET_TOKEN in the login shell beat the
 	// argument and got written back over it, silently voiding token rotation. It
 	// also means a rejected value never reaches disk.
-	const token = process.argv.slice(3).find(a => !a.startsWith('-') && a !== rawEndpoint) ?? flag('token')
+	const token =
+		process.argv
+			.slice(3)
+			.find((a, i, args) => !a.startsWith('-') && args[i - 1] !== '--endpoint' && args[i - 1] !== '--only') ??
+		flag('token')
+	if (only && (token || process.env.USAGEFLEET_TOKEN || readStore().token)) {
+		updateStore(storePath(), store => {
+			store.only = only === 'agent' ? 'agent' : undefined
+		})
+	}
+	const agentOnly = readStore().only === 'agent'
 	if (token) {
 		process.env.USAGEFLEET_TOKEN = token
 		// Before install(), so the service it starts already routes this account here.
 		// Logging in once per Claude account is how a machine that switches between
 		// accounts in different fleets keeps each one's usage in its own fleet.
-		const account = detectClaudeAccount()
+		const account = agentOnly ? null : detectClaudeAccount()
 		if (account) {
 			updateStore(storePath(), store => {
 				store.accountTokens = { ...store.accountTokens, [account.extId]: token }
@@ -339,8 +363,13 @@ async function cmdLogin(): Promise<void> {
 			console.log(step('claude account', `${account.email ?? account.extId} reports with this token`))
 		}
 	}
-	const { install } = await import('./service.js')
+	const { install, removeOtherGuards } = await import('./service.js')
 	install()
+	// The previous service could still restore its hooks until install restarted it.
+	if (agentOnly) {
+		removeOtherGuards()
+		console.log(step('scope', 'agent only'))
+	}
 
 	// After the service, so a completion problem can never fail the part that
 	// matters. Self-update re-runs `login`, which keeps completions in step with
@@ -372,6 +401,7 @@ function print(rows: [string, string][]): void {
 function cmdConfig(): void {
 	const knobs: [string, string, string][] = [
 		['token', 'USAGEFLEET_TOKEN', 'device token from the Devices page'],
+		['only', '—', 'login --only agent or --only all'],
 		['endpoint', '—', 'self-hosted server · set only by `login --endpoint <url>`'],
 		['projectsDir', 'USAGEFLEET_PROJECTS', 'override ~/.claude/projects'],
 		['desktopDir', 'USAGEFLEET_DESKTOP', 'override the Claude Desktop dir ("off" disables)'],
