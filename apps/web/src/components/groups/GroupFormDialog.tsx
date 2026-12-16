@@ -1,6 +1,16 @@
 import { useState, useTransition } from 'react'
 import { Button } from '@rokartur/ui/button'
 import { Checkbox } from '@rokartur/ui/checkbox'
+import {
+	ColorPickerArea,
+	ColorPickerBody,
+	ColorPickerField,
+	ColorPickerHeader,
+	ColorPickerHue,
+	ColorPickerPanel,
+	ColorPickerRoot,
+	ColorPickerTrigger,
+} from '@rokartur/ui/color-picker'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogPopup, DialogTrigger } from '@rokartur/ui/dialog'
 import { Input } from '@rokartur/ui/input'
 import {
@@ -19,32 +29,42 @@ import { createGroup, updateGroup } from '@/lib/actions'
 import { GROUP_COLORS, randomGroupColor } from '@/lib/group-colors'
 import { toastPromise } from '@/lib/toast'
 
-/** Swatch picker over the shared palette. Native radios rather than buttons:
- *  arrow-key navigation and form serialisation come for free, so the only state
- *  is the colour a new group opens on. */
 function ColorField({ selected }: { selected?: string }) {
 	const t = useTranslations('dash.groups')
-	const [initial] = useState(() => selected ?? randomGroupColor())
-	// A group saved with a hex outside the palette keeps its swatch, otherwise
-	// editing it would silently show nothing selected. Its label stays the raw
-	// hex, which is the only name that off-palette colour has.
-	const swatches: { hex: string; label: string }[] = [
-		...(GROUP_COLORS.some(c => c.hex === initial) ? [] : [{ hex: initial, label: initial }]),
-		...GROUP_COLORS.map(c => ({ hex: c.hex, label: t(`color${c.name}`) })),
-	]
+	const [color, setColor] = useState(() => selected ?? randomGroupColor())
+	const preset = GROUP_COLORS.find(c => c.hex === color.toLowerCase())
 
 	return (
-		<fieldset className='grid gap-2'>
-			<legend className='mb-2 text-sm font-medium'>{t('color')}</legend>
+		<fieldset aria-label={t('color')} className='grid min-w-0 gap-3'>
+			{!preset && <input type='hidden' name='color' value={color} />}
+			<ColorPickerRoot
+				label={t('color')}
+				value={color}
+				onValueChange={hex => {
+					// Typed colors may include alpha, but groups store only #RRGGBB.
+					setColor(hex.slice(0, 7).toLowerCase())
+				}}
+			>
+				<ColorPickerTrigger />
+				<ColorPickerPanel>
+					<ColorPickerHeader />
+					<ColorPickerBody>
+						<ColorPickerArea />
+						<ColorPickerHue />
+						<ColorPickerField />
+					</ColorPickerBody>
+				</ColorPickerPanel>
+			</ColorPickerRoot>
 			<div className='flex flex-wrap gap-2'>
-				{swatches.map(c => (
+				{GROUP_COLORS.map(c => (
 					<label key={c.hex} className='cursor-pointer'>
 						<input
 							type='radio'
 							name='color'
 							value={c.hex}
-							defaultChecked={c.hex === initial}
-							aria-label={c.label}
+							checked={c === preset}
+							onChange={() => setColor(c.hex)}
+							aria-label={t(`color${c.name}`)}
 							className='peer sr-only'
 						/>
 						<span
