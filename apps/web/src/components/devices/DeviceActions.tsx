@@ -19,7 +19,7 @@ import { useTranslations } from 'use-intl'
 import { ActionForm } from '@/components/ActionForm'
 import type { FormAction } from '@/components/ActionForm'
 import { ConfirmAction } from '@/components/ConfirmAction'
-import { assignDeviceGroup, revokeDevice, setDeviceBlocking, setDeviceNotifyMode } from '@/lib/actions'
+import { assignDeviceGroup, revokeDevice, setDeviceBlocking, setDeviceNotifyMode, setDevicePool } from '@/lib/actions'
 import { toastPromise } from '@/lib/toast'
 
 /** Bulk edits on the checked rows: each pick posts the one-device action once per device. */
@@ -122,16 +122,51 @@ export function DeviceBulkBar({
 
 /** Per-device guard kill switch: off = `usagefleet guard` never refuses a
  *  prompt on this machine, even when its group's blocking switches are on. */
-export function DeviceBlockingToggle({
-	deviceId,
-	deviceName,
-	enabled,
-	disabled = false,
-}: {
+export function DeviceBlockingToggle(props: DeviceSwitchProps) {
+	return (
+		<DeviceSwitch
+			{...props}
+			action={setDeviceBlocking}
+			keys={{ aria: 'blockingLabel', off: 'notBlocked', on: 'canBeBlocked', text: 'blocking' }}
+		/>
+	)
+}
+
+/** Per-device pool switch: off = this machine's token reports usage and cannot send a
+ *  request through the account pool. Shown only on an account an admin gave a pool. */
+export function DevicePoolToggle(props: DeviceSwitchProps) {
+	return (
+		<DeviceSwitch
+			{...props}
+			action={setDevicePool}
+			keys={{ aria: 'poolLabel', off: 'poolDenied', on: 'poolAllowed', text: 'pool' }}
+		/>
+	)
+}
+
+interface DeviceSwitchProps {
 	deviceId: string
 	deviceName: string
 	enabled: boolean
 	disabled?: boolean
+}
+
+/** A device's on/off setting that saves on change. The server reads an absent `enabled` as off. */
+function DeviceSwitch({
+	deviceId,
+	deviceName,
+	enabled,
+	disabled = false,
+	action,
+	keys,
+}: DeviceSwitchProps & {
+	action: typeof setDeviceBlocking
+	keys: {
+		aria: 'blockingLabel' | 'poolLabel'
+		off: 'notBlocked' | 'poolDenied'
+		on: 'canBeBlocked' | 'poolAllowed'
+		text: 'blocking' | 'pool'
+	}
 }) {
 	const t = useTranslations('dash.devices')
 	const form = useRef<HTMLFormElement>(null)
@@ -153,21 +188,22 @@ export function DeviceBlockingToggle({
 	return (
 		<ActionForm
 			ref={form}
-			action={setDeviceBlocking}
+			action={action}
 			loadingMessage={t('updating', { name: deviceName })}
-			successMessage={t(checked ? 'canBeBlocked' : 'notBlocked', { name: deviceName })}
+			successMessage={t(checked ? keys.on : keys.off, { name: deviceName })}
 			errorMessage={t('updateFailed', { name: deviceName })}
 		>
 			<input type='hidden' name='deviceId' value={deviceId} />
 			{checked && <input type='hidden' name='enabled' value='on' />}
 			{/* The switch carries its own accessible name; the text is a visual cue. */}
-			<span className='flex items-center gap-1.5 text-xs text-secondary'>
-				{t('blocking')}
+			{/* Spread to the cell's edges so two stacked switches line up under each other. */}
+			<span className='flex items-center justify-between gap-1.5 text-xs text-secondary'>
+				{t(keys.text)}
 				<Switch
 					checked={checked}
 					onCheckedChange={setChecked}
 					disabled={disabled}
-					aria-label={t('blockingLabel', { name: deviceName })}
+					aria-label={t(keys.aria, { name: deviceName })}
 				/>
 			</span>
 		</ActionForm>

@@ -40,9 +40,9 @@ function Privacy() {
 						'Token counts: input, output, cache creation and cache read.',
 						'The model name, the service tier, and the message, request and session identifiers.',
 						'The timestamp of the message.',
-						'The working directory path and the git branch checked out in it.',
+						'The git branch checked out in the working directory.',
 						'The machine hostname, the operating system, and the collector version.',
-						'The Claude account identifier from your local Claude config, so usage lands on the right subscription.',
+						'The Claude account identifier, with the email address and organization name of that Claude login, from your local Claude config, so usage lands on the right subscription and the dashboard can name it.',
 						'The 5-hour and weekly utilization percentages Anthropic returns in its own response headers.',
 					]}
 				/>
@@ -51,9 +51,9 @@ function Privacy() {
 					from the session. The uploader has no code that can read them.
 				</p>
 				<p>
-					The working directory and branch are the exception worth naming twice: a path can carry a client or
-					project name. The server discards the path on arrival. The branch is stored and deleted with the
-					device.
+					The branch is the exception worth naming twice: its name can carry a client or project name. It is
+					stored and deleted with the device. The working directory path stays on your machine; a collector
+					that predates this sent it too, and the server discards it on arrival.
 				</p>
 			</Clause>
 
@@ -80,16 +80,19 @@ function Privacy() {
 			<Clause title='Who else sees it'>
 				<Bullets items={['The infrastructure the server and its database run on.']} />
 				<p>
-					That is the whole list. There are no analytics scripts, no advertising pixels and no third-party
-					trackers on this site, and your data is never sold or shared for marketing. Some of these providers
-					operate in the United States, under the standard contractual clauses their terms include.
+					That is the whole list. Page views are counted by a script served from our own infrastructure: it
+					sets no cookie and nothing it records goes to a third party. There are no advertising pixels and no
+					third-party trackers on this site, and your data is never sold or shared for marketing. Some of
+					these providers operate in the United States, under the standard contractual clauses their terms
+					include.
 				</p>
 			</Clause>
 
 			<Clause title='Cookies'>
 				<p>
 					One cookie, for your session. It is what keeps you signed in, and there is no version of the app
-					that works without it. Your theme choice is kept in your browser and never sent to us.
+					that works without it. A second one appears only if you switch the language, to remember that
+					choice. Your theme choice is kept in your browser and never sent to us.
 				</p>
 			</Clause>
 

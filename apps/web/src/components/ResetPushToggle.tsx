@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react'
 import { Switch } from '@rokartur/ui/switch'
 import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useTranslations } from 'use-intl'
-import { deletePushSubscription, savePushSubscription } from '@/lib/actions'
+import { savePushSubscription } from '@/lib/actions'
+import { currentPushSubscription, dropPushSubscription, PUSH_WORKER } from '@/lib/push'
 
 type PushState = 'loading' | 'unsupported' | 'blocked' | 'off' | 'on'
-
-const WORKER = '/sw.js'
 
 /** Reset pushes for this browser. The browser's own subscription is the source of truth,
  *  so the switch reads it rather than asking the server. */
@@ -25,7 +24,7 @@ export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 			setState('blocked')
 			return
 		}
-		void currentSubscription().then(sub => setState(sub ? 'on' : 'off'))
+		void currentPushSubscription().then(sub => setState(sub ? 'on' : 'off'))
 	}, [])
 
 	async function toggle(on: boolean) {
@@ -52,17 +51,12 @@ export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 	)
 }
 
-async function currentSubscription() {
-	const registration = await navigator.serviceWorker.getRegistration(WORKER)
-	return (await registration?.pushManager.getSubscription()) ?? null
-}
-
 async function subscribe(publicKey: string): Promise<PushState> {
 	const permission = await Notification.requestPermission()
 	if (permission !== 'granted') {
 		return permission === 'denied' ? 'blocked' : 'off'
 	}
-	await navigator.serviceWorker.register(WORKER)
+	await navigator.serviceWorker.register(PUSH_WORKER)
 	const registration = await navigator.serviceWorker.ready
 	const sub = await registration.pushManager.subscribe({
 		applicationServerKey: publicKey,
@@ -80,10 +74,6 @@ async function subscribe(publicKey: string): Promise<PushState> {
 }
 
 async function unsubscribe(): Promise<PushState> {
-	const sub = await currentSubscription()
-	if (sub) {
-		await deletePushSubscription({ data: { endpoint: sub.endpoint } })
-		await sub.unsubscribe()
-	}
+	await dropPushSubscription()
 	return 'off'
 }

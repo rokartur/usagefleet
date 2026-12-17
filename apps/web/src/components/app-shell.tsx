@@ -26,6 +26,7 @@ import { useTheme } from 'next-themes'
 import { useTranslations } from 'use-intl'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
 import { signOut } from '@/lib/auth-client'
+import { dropPushSubscription } from '@/lib/push'
 import { toastPromise } from '@/lib/toast'
 
 // `key` indexes common.nav, so a label never gets written twice. Kept literal
@@ -101,6 +102,9 @@ function AccountMenu({ email }: { email: string }) {
 
 	async function signOutAndLeave() {
 		const request = (async () => {
+			// While the session can still delete it: this browser's reset pushes belong to the account
+			// signing out, and would otherwise keep arriving for whoever uses the browser next.
+			await dropPushSubscription().catch(() => null)
 			const result = await signOut()
 			if (result.error) {
 				throw new Error('Sign out failed')
