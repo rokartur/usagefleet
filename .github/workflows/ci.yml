@@ -1,13 +1,11 @@
 name: ci
 
-# The check that runs BEFORE main. release.yml does lint and test, and those do
-# gate the publish (they are steps ahead of it in the same job) — but it only
-# triggers on a push to main, so nothing checks a pull request at all.
+# The check that runs BEFORE main. release.yml lints and tests too, but only on a
+# push to main, so nothing else checks a pull request.
 #
-# Deliberately a second workflow rather than a trigger on release.yml: that one
-# holds `id-token: write`, the npm trusted-publishing credential, and must not
-# be reachable from a fork's pull request. This job is read-only and never
-# touches the registry.
+# A second workflow, not a trigger on release.yml: that one holds `id-token: write`,
+# the npm trusted-publishing credential, and must not be reachable from a pull
+# request. This job is read-only and never touches the registry.
 #
 # Scope, so it is not mistaken for more than it is: PRs only, which is every
 # change. A repository ruleset refuses a direct push to main and a merge until
@@ -31,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -46,13 +46,16 @@ jobs:
           node-version: 24
 
       # @rokartur/ui is private on GitHub Packages; NPM_TOKEN is a read:packages classic PAT.
-      - name: Authenticate GitHub Packages
-        run: echo "//npm.pkg.github.com/:_authToken=$PACKAGES_TOKEN" > ~/.npmrc
+      # Written for the install alone and removed with it: lint, tests and the build run
+      # code from the pull request, and none of them needs the token.
+      - name: Install dependencies
         env:
           PACKAGES_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: |
+          trap 'rm -f "$HOME/.npmrc"' EXIT
+          umask 077
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$PACKAGES_TOKEN" > "$HOME/.npmrc"
+          bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
@@ -68,7 +71,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      # apps/cli is gated on publish by its own prepublishOnly; server, shared and
+      # apps/cli is typechecked by its own build (`tsc`) in release.yml; server, shared and
       # web are typechecked by nothing else.
       - name: Typecheck server, shared, web
         run: bun run typecheck

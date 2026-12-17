@@ -3,13 +3,9 @@ name: image
 # On every push to main: build the web image and publish it to GHCR. A
 # self-hoster pulls it (docker-compose.yml) instead of building it, because the
 # build needs a GitHub Packages token for the private @rokartur/ui.
-#
-# The version-bump commit release.yml pushes back does not start this: a push
-# made with GITHUB_TOKEN triggers no workflows.
 on:
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,9 +17,13 @@ concurrency:
 
 jobs:
   image:
+    # A copy of this file on another branch must not publish `latest`.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 

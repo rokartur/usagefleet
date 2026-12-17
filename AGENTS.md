@@ -78,7 +78,9 @@ line is the rule; the reason and the detail are in the document its heading name
   opened also needs the owner's review (`.github/CODEOWNERS`).
 - A merge to `main` publishes `@usagefleet/cli` to npm (`.github/workflows/release.yml`),
   and installed collectors pull it within six hours. No review gate follows the merge, so
-  the collector must keep working against an older server.
+  the collector must keep working against an older server. The job that publishes runs in
+  the `npm` environment, which takes `main` only, and checks out nothing: a step that runs
+  the repository's code belongs in the `build` job before it.
 - A merge to `main` publishes the server image (`.github/workflows/image.yml`), which
   self-hosted servers pull.
 - Migrations run when the container starts. A bad one takes the app down with it.
