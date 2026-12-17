@@ -29,7 +29,7 @@ jobs:
     # macOS for Xcode: the package ships the notifier app built by apps/cli/macos/build.sh.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -42,7 +42,7 @@ jobs:
       # Not the version users get: oxlint strips types off oxlint.config.ts natively
       # (needs >=22.18), while the package itself still supports 20.
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -132,10 +132,14 @@ jobs:
     steps:
       # Trusted publishing needs Node >=22.14 and npm >=11.5.1. An exact npm, not
       # `latest`: this job holds the publish credential.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      # setup-node v7 writes //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}
+      # when registry-url is set, and exports NODE_AUTH_TOKEN only if the job
+      # already set one. This job has none: npm keeps the placeholder and can
+      # send it as the credential. Publish authenticates by OIDC against the
+      # default registry, so registry-url stays unset.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - run: npm install -g npm@12.2.3 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -148,7 +152,7 @@ jobs:
         run: npm publish "./usagefleet-cli-$VERSION.tgz" --ignore-scripts --provenance --access public
 
       - name: Tag the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           target_commitish: ${{ github.sha }}
           tag_name: ${{ needs.build.outputs.tag }}
