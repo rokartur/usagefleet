@@ -148,7 +148,7 @@ jobs:
         run: npm publish "./usagefleet-cli-$VERSION.tgz" --ignore-scripts --provenance --access public
 
       - name: Tag the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           target_commitish: ${{ github.sha }}
           tag_name: ${{ needs.build.outputs.tag }}
