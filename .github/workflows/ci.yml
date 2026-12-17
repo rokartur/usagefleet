@@ -9,9 +9,12 @@ name: ci
 # be reachable from a fork's pull request. This job is read-only and never
 # touches the registry.
 #
-# Scope, so it is not mistaken for more than it is: PRs only. A direct push to
-# main still reaches release.yml without `Build` or the typechecks, and
-# `vite build` strips types rather than checking them.
+# Scope, so it is not mistaken for more than it is: PRs only, which is every
+# change. A repository ruleset refuses a direct push to main and a merge until
+# the `check` job below is green, for admins and workflows too: rename the job
+# and the ruleset waits for a check that never reports. It is the only place
+# `Build` and the typechecks run, and `vite build` strips types rather than
+# checking them.
 on:
   pull_request:
   workflow_dispatch:
@@ -27,17 +30,18 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          # Pinned with packageManager in package.json: the job that publishes to npm runs no tool it did not name.
+          bun-version: 1.4.5
 
       # Matches release.yml: oxlint strips types off oxlint.config.ts natively
       # and needs >=22.18.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
 
