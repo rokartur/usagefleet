@@ -1,8 +1,7 @@
-import { deletePushSubscription } from '@/lib/actions'
-
 export const PUSH_WORKER = '/sw.js'
 
-/** This browser's reset-push subscription, the source of truth for whether it is on. */
+/** This browser's reset-push subscription, or null. It outlives the session that made it, so
+ *  whoever reads it checks it against the signed-in account (ResetPushToggle). */
 export async function currentPushSubscription() {
 	if (!('serviceWorker' in navigator)) {
 		return null
@@ -11,12 +10,9 @@ export async function currentPushSubscription() {
 	return (await registration?.pushManager.getSubscription()) ?? null
 }
 
-/** Ends this browser's reset pushes, on the server first: a row left there would keep pushing
- *  to an endpoint the browser has dropped until the push service reports it gone. */
-export async function dropPushSubscription() {
-	const sub = await currentPushSubscription()
-	if (sub) {
-		await deletePushSubscription({ data: { endpoint: sub.endpoint } })
-		await sub.unsubscribe()
-	}
+/** Ends this browser's reset pushes without the server: the endpoint dies with the subscription,
+ *  and the server drops the row the first time the push service reports it gone. */
+export async function unsubscribeHere() {
+	const sub = await currentPushSubscription().catch(() => null)
+	await sub?.unsubscribe().catch(() => false)
 }

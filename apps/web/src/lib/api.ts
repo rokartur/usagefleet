@@ -2,6 +2,7 @@ import { treaty } from '@elysia/eden'
 import { notFound, redirect } from '@tanstack/react-router'
 import type { App } from '@usagefleet/server'
 import { fromJSON } from 'seroval'
+import { unsubscribeHere } from '@/lib/push'
 
 /** apps/server's `webModule` content type; see `SEROVAL_JSON` there. */
 const SEROVAL_JSON = 'application/x-seroval+json'
@@ -45,6 +46,8 @@ function toError(status: unknown, value: unknown) {
 		return value
 	}
 	if (status === 401) {
+		// The session is over, so nobody is signed in for this browser's reset pushes to belong to.
+		void unsubscribeHere()
 		return redirect({ to: '/login' })
 	}
 	if (status === 403) {

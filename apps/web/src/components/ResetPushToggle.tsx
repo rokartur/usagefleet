@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { Switch } from '@rokartur/ui/switch'
 import { useToastStack } from '@rokartur/ui/toast-stack'
 import { useTranslations } from 'use-intl'
-import { savePushSubscription } from '@/lib/actions'
-import { currentPushSubscription, dropPushSubscription, PUSH_WORKER } from '@/lib/push'
+import { dropPushSubscription, savePushSubscription } from '@/lib/actions'
+import { currentPushSubscription, PUSH_WORKER } from '@/lib/push'
 
 type PushState = 'loading' | 'unsupported' | 'blocked' | 'off' | 'on'
 
-/** Reset pushes for this browser. The browser's own subscription is the source of truth,
- *  so the switch reads it rather than asking the server. */
+/** Reset pushes for this browser. A subscription the browser holds may be one an earlier account
+ *  left behind, so the switch shows on only once the server has stored it for this one. */
 export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 	const t = useTranslations('dash.resetPush')
 	const { toast } = useToastStack()
@@ -24,7 +24,7 @@ export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 			setState('blocked')
 			return
 		}
-		void currentPushSubscription().then(sub => setState(sub ? 'on' : 'off'))
+		void claimSubscription().then(setState)
 	}, [])
 
 	async function toggle(on: boolean) {
@@ -49,6 +49,25 @@ export function ResetPushToggle({ publicKey }: { publicKey: string }) {
 			onCheckedChange={toggle}
 		/>
 	)
+}
+
+/** Stores the browser's subscription under the signed-in account, or ends it when the server will not. */
+async function claimSubscription(): Promise<PushState> {
+	const sub = await currentPushSubscription()
+	if (!sub) {
+		return 'off'
+	}
+	try {
+		await savePushSubscription({ data: sub.toJSON() })
+		return 'on'
+	} catch (error) {
+		// Offline nothing is known and nothing is pushed either way; only the server's refusal ends it.
+		if (error instanceof TypeError) {
+			return 'on'
+		}
+		await sub.unsubscribe()
+		return 'off'
+	}
 }
 
 async function subscribe(publicKey: string): Promise<PushState> {

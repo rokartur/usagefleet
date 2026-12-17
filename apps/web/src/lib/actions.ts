@@ -1,4 +1,5 @@
 import { api, formAction, unwrap } from '@/lib/api'
+import { currentPushSubscription } from '@/lib/push'
 
 // Client side of apps/server/src/lib/actions.ts and the routes in modules/web.ts.
 
@@ -32,6 +33,21 @@ export async function savePushSubscription({ data }: { data: PushSubscriptionJSO
 
 export async function deletePushSubscription({ data }: { data: { endpoint: string } }) {
 	await unwrap(api.push.delete.post(data))
+}
+
+/** Ends this browser's reset pushes, on the server first: a row left there keeps pushing until the
+ *  push service reports the endpoint gone. The browser's side ends even when the server's fails, or
+ *  the account that signed out would go on notifying whoever uses the browser next. */
+export async function dropPushSubscription() {
+	const sub = await currentPushSubscription()
+	if (!sub) {
+		return
+	}
+	try {
+		await deletePushSubscription({ data: { endpoint: sub.endpoint } })
+	} finally {
+		await sub.unsubscribe()
+	}
 }
 
 /** Starts a Claude or ChatGPT sign-in for the pool. The browser holds the verifier until the code is pasted back. */

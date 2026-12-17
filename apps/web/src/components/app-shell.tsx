@@ -25,8 +25,8 @@ import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useTheme } from 'next-themes'
 import { useTranslations } from 'use-intl'
 import { UsageFleetMark } from '@/components/usage-fleet-mark'
+import { dropPushSubscription } from '@/lib/actions'
 import { signOut } from '@/lib/auth-client'
-import { dropPushSubscription } from '@/lib/push'
 import { toastPromise } from '@/lib/toast'
 
 // `key` indexes common.nav, so a label never gets written twice. Kept literal
