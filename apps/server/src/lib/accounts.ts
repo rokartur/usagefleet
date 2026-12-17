@@ -1,7 +1,7 @@
 import { type } from 'arktype'
 import { eq } from 'drizzle-orm'
 import { db } from '../db'
-import { devices } from '../db/schema'
+import { devices, pushSubscriptions } from '../db/schema'
 import { auth } from './auth'
 import { adminEmails } from './flags'
 
@@ -43,8 +43,10 @@ export async function setPassword(userId: string, password: string) {
 		await internalAdapter.linkAccount({ accountId: userId, password: hash, providerId: 'credential', userId })
 		// A row with no password is one nobody could sign in to, so this hands it to whoever holds the
 		// new password. The device tokens made under its earlier holder would go on writing usage to
-		// it and asking its pool: they end with the sessions.
+		// it and asking its pool, and its browsers would go on getting the reset pushes: both end with
+		// the sessions.
 		await db.update(devices).set({ revoked: true }).where(eq(devices.userId, userId))
+		await db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
 	}
 	await internalAdapter.deleteUserSessions(userId)
 }
