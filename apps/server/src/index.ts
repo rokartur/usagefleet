@@ -3,6 +3,7 @@ import { seedAdmins } from './lib/accounts'
 import { auth } from './lib/auth'
 import { oversizedWebBody, withoutForgedIp } from './lib/rate-limit'
 import { sendDueResetPushes } from './lib/reset-push'
+import { assertSameOrigin } from './lib/web-module'
 import { adminWebRoutes } from './modules/admin'
 import * as dashboard from './modules/dashboard'
 import { spaRoutes } from './modules/spa'
@@ -30,7 +31,14 @@ const app = new Elysia()
 		return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } })
 	})
 	// Everything better-auth owns: /api/auth/sign-in, /sign-up, /sign-out.
-	.all('/api/auth/*', RAW, ({ request }) => auth.handler(withoutForgedIp(request)))
+	.all('/api/auth/*', RAW, ({ request, server }) => {
+		// better-auth checks the origin of a sign-in by email and not of one by username, and a sign-in
+		// another site can submit signs the visitor into an account of that site's choosing.
+		if (request.method !== 'GET') {
+			assertSameOrigin(request)
+		}
+		return auth.handler(withoutForgedIp(request, server?.requestIP(request)?.address))
+	})
 	// Liveness probe for the container healthcheck; answers while the DB is down.
 	.get('/api/health', () => Response.json({ status: 'ok' }, { headers: { 'cache-control': 'no-store' } }))
 	.get('/api/dashboard', ({ request }) => dashboard.GET(request))

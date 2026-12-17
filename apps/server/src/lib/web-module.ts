@@ -10,7 +10,7 @@ export const SEROVAL_JSON = 'application/x-seroval+json'
 
 /** The session cookie is SameSite=Lax and rides along from a sibling subdomain, so a
  *  cookie-authenticated route answers only requests the app itself made. */
-function assertSameOrigin(request: Request) {
+export function assertSameOrigin(request: Request) {
 	const site = request.headers.get('sec-fetch-site')
 	if (site !== null) {
 		if (site !== 'same-origin') {

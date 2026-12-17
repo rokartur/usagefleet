@@ -95,6 +95,14 @@ describe(withoutForgedIp, () => {
 		await expect(seen.text()).resolves.toBe('{"email":"a@b.co"}')
 	})
 
+	it('names the connection itself as the caller when no proxy is trusted', () => {
+		delete process.env.TRUST_PROXY
+		expect(withoutForgedIp(signIn(), '203.0.113.7').headers.get('x-forwarded-for')).toBe('203.0.113.7')
+		const bare = new Request('http://x.test/api/auth/sign-in/email', { method: 'POST' })
+		expect(withoutForgedIp(bare, '203.0.113.7').headers.get('x-forwarded-for')).toBe('203.0.113.7')
+		expect(withoutForgedIp(bare)).toBe(bare)
+	})
+
 	it('hands the request on untouched behind a trusted proxy', () => {
 		process.env.TRUST_PROXY = 'true'
 		const req = signIn()

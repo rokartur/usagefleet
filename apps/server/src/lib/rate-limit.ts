@@ -286,15 +286,21 @@ export function clientIp(req: Request): string {
  * The request as better-auth may see it. Its own throttle (3 sign-ins per 10 s) believes an
  * `X-Forwarded-For` of exactly one address even with no proxy configured, so on a port reachable
  * without a proxy every caller would pick its bucket and guess passwords unthrottled. With no
- * trusted proxy the header is the client's own word: dropped, and sign-ins share one bucket, which
- * is what `.env.example` promises for `TRUST_PROXY=false`.
+ * trusted proxy the header is the client's own word, and it is replaced by `peer`, the address the
+ * connection came from. Dropping it alone left every caller in one bucket, where three wrong
+ * sign-ins from anyone locked the form for everyone. Behind a proxy nobody declared, `peer` is the
+ * proxy and the bucket is shared again, which is what `.env.example` promises for `TRUST_PROXY=false`.
  */
-export function withoutForgedIp(req: Request): Request {
-	if (proxyTrusted() || !req.headers.has('x-forwarded-for')) {
+export function withoutForgedIp(req: Request, peer?: string): Request {
+	if (proxyTrusted() || (!peer && !req.headers.has('x-forwarded-for'))) {
 		return req
 	}
 	const headers = new Headers(req.headers)
-	headers.delete('x-forwarded-for')
+	if (peer) {
+		headers.set('x-forwarded-for', peer)
+	} else {
+		headers.delete('x-forwarded-for')
+	}
 	return new Request(req, { headers })
 }
 

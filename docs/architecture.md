@@ -374,7 +374,7 @@ meant as one login many people share: the owner connects the pool and issues the
 tokens, the others watch. `requireUser()` hands every route the owner's id on a `GET` and
 answers `403` to any other method, so a route needs no viewer check of its own, and
 `hooks.before` in `lib/auth.ts` refuses a viewer better-auth's password, profile, delete
-and session-revoke endpoints. Deleting the owner deletes its viewers first
+session-list and session-revoke endpoints. Deleting the owner deletes its viewers first
 (`deleteViewersOf()`): a viewer is one only by that link, and left behind it would be an
 ordinary read-write account in the hands of everyone who shares it. `viewer_of` is
 `ON DELETE RESTRICT`, so a deletion path that forgets fails instead.

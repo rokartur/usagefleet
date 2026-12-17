@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from './atomic-write.js'
@@ -134,4 +134,11 @@ export function updateStore(path: string, mutate: (store: Store) => void): void 
 	mkdirSync(dirname(path), { recursive: true })
 	// 0600: the file holds the device token.
 	writeFileAtomic(path, `${JSON.stringify(store, null, 2)}\n`, 0o600)
+	// The legacy settings file holds the token too and stays for a rollback, written by releases
+	// that set no mode. Tightened here, once the store that replaces it exists.
+	try {
+		chmodSync(legacyPaths().settings, 0o600)
+	} catch {
+		// no legacy file, or not ours to change
+	}
 }

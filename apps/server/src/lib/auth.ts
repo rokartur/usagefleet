@@ -70,6 +70,8 @@ export async function viewedAccount(userId: string) {
 
 // A viewer is one login many people share, so none of them may change or end it for the rest.
 const VIEWER_REFUSED = new Set([
+	// Every session of the shared login, with the other holders' addresses and session tokens.
+	'/list-sessions',
 	'/change-password',
 	'/update-user',
 	'/delete-user',
@@ -106,6 +108,10 @@ export const auth = betterAuth({
 	// address never signs up: its account comes from ADMIN_PASSWORD or another admin.
 	hooks: {
 		before: createAuthMiddleware(async ctx => {
+			// Before the username plugin's own hook, which answers that a name is taken even with sign-up off.
+			if (ctx.path === '/sign-up/email' && !signupEnabled()) {
+				throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' })
+			}
 			if (ctx.path === '/sign-up/email' && typeof ctx.body?.email === 'string' && isAdminEmail(ctx.body.email)) {
 				throw new APIError('FORBIDDEN', { message: 'This address cannot sign up here.' })
 			}
@@ -121,6 +127,8 @@ export const auth = betterAuth({
 	// Last resort for failures that arrive with no callback URL to return to (a
 	// hand-typed endpoint). Without it better-auth serves its own bare
 	// /api/auth/error page; /login at least reads ?error=.
+	// The sign-up form checks nothing ahead of submitting, and open to all this answers which usernames exist.
+	disabledPaths: ['/is-username-available'],
 	onAPIError: { errorURL: '/login' },
 	user: {
 		deleteUser: {
