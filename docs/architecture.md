@@ -268,7 +268,10 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
 - **Invariant:** pool tokens never leave the server. `claude_account.oauth_sealed` is opened
   only in `lib/pool-oauth.ts`. `poolAccounts()` rows carry the sealed column, so a loader maps
   them to plain fields before it returns them.
-- A request runs on the account its session (`x-session-id`, `session_id` or
+- Manual priority on `/account` applies per provider. Each request tries accounts in
+  ascending `pool_priority`, skipping full windows until reset, even mid-session.
+  Unranked accounts follow in creation order. With no ranked accounts, automatic
+  routing runs a request on the account its session (`x-session-id`, `session_id` or
   `x-grok-conv-id`, else the device) last ran on,
   where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
   (`poolOrder`). A `429` parks the account for the request's model until its reset, because a

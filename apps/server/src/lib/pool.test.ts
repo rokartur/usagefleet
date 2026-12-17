@@ -5,11 +5,13 @@ import type * as DataModule from './data'
 import type { GroupBlock } from './data'
 
 // The pool's accounts are the only rows sendPool reads when no reply carries limits or usage.
-let accounts: { id: string; provider: 'claude' }[] = []
+let accounts: { id: string; provider: 'claude'; poolPriority: number | null }[] = []
 
 // Cast as in device-auth.test.ts: the stub is the query builder under test.
 vi.mock(import('../db'), () => ({
-	db: { select: () => ({ from: () => ({ where: async () => accounts }) }) } as unknown as typeof DbModule.db,
+	db: {
+		select: () => ({ from: () => ({ where: () => ({ orderBy: async () => accounts }) }) }),
+	} as unknown as typeof DbModule.db,
 }))
 vi.mock(import('./pool-oauth'), () => ({ poolAccessToken: async account => `token-${account.id}` }))
 vi.mock(import('./cli-version'), () => ({ cliVersion: async () => '1.0.0' }))
@@ -34,6 +36,7 @@ const pooled = (...ids: string[]) =>
 		fiveHourResetsAt: null,
 		id,
 		oauthSealed: 'sealed',
+		poolPriority: null,
 		provider: 'claude' as const,
 		sevenDayPct: 10,
 		sevenDayResetsAt: null,
@@ -66,6 +69,16 @@ afterEach(() => {
 })
 
 describe(sendPool, () => {
+	it('applies a manual reorder to an existing session and fails over on 429', async () => {
+		accounts = pooled('original', 'preferred')
+		const asked = upstream({ preferred: [429] })
+		await send('reordered')
+		accounts = pooled('preferred', 'original').map((a, poolPriority) => ({ ...a, poolPriority }))
+		await send('reordered')
+		await send('reordered')
+		expect(asked).toStrictEqual(['original', 'preferred', 'original', 'original'])
+	})
+
 	it('moves a request off an account that answers 429 and leaves that account alone afterwards', async () => {
 		accounts = pooled('full-1', 'free-1')
 		const asked = upstream({ 'full-1': [429] })

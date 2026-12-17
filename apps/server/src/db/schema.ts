@@ -104,6 +104,8 @@ export const claudeAccounts = pgTable(
 		// from oauth/usage's `seven_day_breakdown`. Says what the outside-the-fleet share was.
 		weeklySurfaces: jsonb('weekly_surfaces').$type<{ key: string; label: string; pct: number }[]>(),
 		limitsReportedAt: timestamp('limits_reported_at', { withTimezone: true }),
+		// Lower comes first within a provider. Unranked accounts follow, all unranked means automatic.
+		poolPriority: integer('pool_priority'),
 		// OAuth tokens of an account in the pool, as JSON sealed with BETTER_AUTH_SECRET. NULL: not in the pool.
 		oauthSealed: text('oauth_sealed'),
 		// Set when the user removes the account from the dashboard (e.g. its subscription ended).

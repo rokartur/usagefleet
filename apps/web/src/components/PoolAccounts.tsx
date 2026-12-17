@@ -3,6 +3,7 @@ import { Button } from '@rokartur/ui/button'
 import { Dialog, DialogBody, DialogHeader, DialogPopup } from '@rokartur/ui/dialog'
 import { Input } from '@rokartur/ui/input'
 import { useToastStack } from '@rokartur/ui/toast-stack'
+import { IconArrowDown, IconArrowUp } from '@tabler/icons-react'
 import { useRouter } from '@tanstack/react-router'
 import { formatPct } from '@usagefleet/shared/format'
 import { useLocale, useTranslations } from 'use-intl'
@@ -13,6 +14,7 @@ import {
 	connectPoolAccount,
 	disconnectPoolAccount,
 	pollGrokPoolLogin,
+	prioritizePoolAccount,
 	startGrokPoolLogin,
 	startPoolLogin,
 } from '@/lib/actions'
@@ -32,7 +34,7 @@ export interface PoolView {
 		resetsAt: string | null
 		weekResetsAt: string | null
 	})[]
-	used: (Windows & { count: number; provider: Provider })[]
+	used: (Windows & { count: number; provider: Provider; manual: boolean })[]
 	canAdd: readonly Provider[]
 }
 
@@ -47,34 +49,60 @@ export function PoolAccounts({ pool }: { pool: PoolView }) {
 		<div>
 			<div className='flex flex-col divide-y border-y'>
 				{pool.accounts.length === 0 && <p className='py-3 text-sm text-secondary'>{t('empty')}</p>}
-				{pool.accounts.map(account => {
-					const clock = mounted ? clockLabel(account.resetsAt, locale) : null
+				{pool.used.map(({ provider, count, manual }) => {
+					const accounts = pool.accounts.filter(a => a.provider === provider)
+					const reorder = count > 1 && pool.canAdd.includes(provider)
 					return (
-						<ActionForm
-							key={account.id}
-							action={disconnectPoolAccount}
-							loadingMessage={t('disconnecting')}
-							successMessage={t('disconnected')}
-							className='flex items-center justify-between gap-4 py-3'
-						>
-							<input type='hidden' name='accountId' value={account.id} />
-							<div className='min-w-0'>
-								<div className='truncate'>{account.name}</div>
-								<div className='text-xs text-secondary tabular-nums'>
-									{t(`provider.${account.provider}`)}
-									{/* xAI reports no windows, so a Grok account has no percentages to show. */}
-									{account.provider !== 'grok' &&
-										` · ${t('windows', {
-											fiveHour: formatPct(account.fiveHourPct),
-											sevenDay: formatPct(account.sevenDayPct),
-										})}`}
-									{clock && ` · ${t('reset', { clock })}`}
+						<div key={provider} className='divide-y'>
+							{reorder && (
+								<div className='flex items-center justify-between gap-2 py-2'>
+									<span className='text-sm font-medium'>
+										{t(`provider.${provider}`)} · {t(manual ? 'manual' : 'auto')}
+									</span>
+									<PriorityButton account={accounts[0]} move={manual ? 'auto' : 'manual'} />
 								</div>
-							</div>
-							<Button type='submit' variant='secondary' size='sm'>
-								{t('disconnect')}
-							</Button>
-						</ActionForm>
+							)}
+							{accounts.map((account, index) => {
+								const clock = mounted ? clockLabel(account.resetsAt, locale) : null
+								return (
+									<div key={account.id} className='flex items-center gap-2 py-3'>
+										{reorder && (
+											<div className='flex shrink-0 gap-1'>
+												<PriorityButton account={account} move='up' disabled={index === 0} />
+												<PriorityButton
+													account={account}
+													move='down'
+													disabled={index === count - 1}
+												/>
+											</div>
+										)}
+										<div className='min-w-0 flex-1'>
+											<div className='truncate'>{account.name}</div>
+											<div className='text-xs text-secondary tabular-nums'>
+												{t(`provider.${account.provider}`)}
+												{/* xAI reports no windows, so a Grok account has no percentages to show. */}
+												{account.provider !== 'grok' &&
+													` · ${t('windows', {
+														fiveHour: formatPct(account.fiveHourPct),
+														sevenDay: formatPct(account.sevenDayPct),
+													})}`}
+												{clock && ` · ${t('reset', { clock })}`}
+											</div>
+										</div>
+										<ActionForm
+											action={disconnectPoolAccount}
+											loadingMessage={t('disconnecting')}
+											successMessage={t('disconnected')}
+										>
+											<input type='hidden' name='accountId' value={account.id} />
+											<Button type='submit' variant='secondary' size='sm'>
+												{t('disconnect')}
+											</Button>
+										</ActionForm>
+									</div>
+								)
+							})}
+						</div>
 					)
 				})}
 			</div>
@@ -104,6 +132,38 @@ export function PoolAccounts({ pool }: { pool: PoolView }) {
 				</div>
 			</div>
 		</div>
+	)
+}
+
+function PriorityButton({
+	account,
+	move,
+	disabled,
+}: {
+	account: PoolView['accounts'][number]
+	move: 'up' | 'down' | 'manual' | 'auto'
+	disabled?: boolean
+}) {
+	const t = useTranslations('dash.pool')
+	const arrow = move === 'up' || move === 'down'
+	const label = arrow ? t(move, { name: account.name }) : t(move === 'manual' ? 'useOrder' : 'useAuto')
+	return (
+		<ActionForm action={prioritizePoolAccount} loadingMessage={t('savingOrder')} successMessage={t('savedOrder')}>
+			<input type='hidden' name='accountId' value={account.id} />
+			<input type='hidden' name='provider' value={account.provider} />
+			<input type='hidden' name='move' value={move} />
+			<Button
+				type='submit'
+				variant='secondary'
+				size='sm'
+				className={arrow ? 'size-8 p-0' : undefined}
+				disabled={disabled}
+				aria-label={label}
+				title={label}
+			>
+				{move === 'up' ? <IconArrowUp size={16} /> : move === 'down' ? <IconArrowDown size={16} /> : label}
+			</Button>
+		</ActionForm>
 	)
 }
 

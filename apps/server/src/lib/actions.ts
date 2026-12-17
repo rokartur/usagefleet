@@ -3,13 +3,14 @@ import type { Locale } from '@usagefleet/shared/i18n'
 import { MESSAGES } from '@usagefleet/shared/messages'
 import { isNotifyMode } from '@usagefleet/shared/notify-modes'
 import { type } from 'arktype'
-import { and, asc, eq, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, ne, sql } from 'drizzle-orm'
 import { createTranslator } from 'use-intl'
 import { db } from '../db'
 import { claudeAccounts, devices, groups, pushSubscriptions } from '../db/schema'
 import { ensureDefaultGroup, ensureSettings } from './data'
 import { deviceLimit } from './device-limit'
 import { generateDeviceToken } from './device-token'
+import { poolAccountOrder } from './pool'
 import {
 	connectClaudeAccount,
 	connectCodexAccount,
@@ -378,10 +379,64 @@ export async function pollGrokPoolLogin(user: User, { deviceCode }: typeof grokP
 	return pollGrokLogin(user.id, deviceCode)
 }
 
-/** Takes a Claude account out of the pool; its usage history stays. */
+const priorityInput = type({
+	accountId: '0 < string <= 256',
+	move: "'up' | 'down' | 'manual' | 'auto'",
+	provider: "'claude' | 'codex' | 'grok'",
+})
+
+export async function prioritizePoolAccount(user: User, formData: FormData) {
+	await requirePoolUser(user.id)
+	const input = priorityInput(Object.fromEntries(formData))
+	if (input instanceof type.errors) {
+		throw httpError(400, 'Invalid pool priority')
+	}
+	const { accountId, move, provider } = input
+	const own = and(
+		eq(claudeAccounts.userId, user.id),
+		eq(claudeAccounts.provider, provider),
+		isNotNull(claudeAccounts.oauthSealed),
+	)
+	await db.transaction(async tx => {
+		// Serialize moves before reading the order so a second click sees the first move.
+		await tx
+			.select({ id: claudeAccounts.id })
+			.from(claudeAccounts)
+			.where(own)
+			.orderBy(claudeAccounts.id)
+			.for('update')
+		const rows = await tx
+			.select({ id: claudeAccounts.id, priority: claudeAccounts.poolPriority })
+			.from(claudeAccounts)
+			.where(own)
+			.orderBy(...poolAccountOrder)
+		const index = rows.findIndex(row => row.id === accountId)
+		if (index === -1) {
+			throw httpError(404, 'Account not in pool')
+		}
+		if (move === 'up' || move === 'down') {
+			const target = index + (move === 'up' ? -1 : 1)
+			if (!rows[target]) {
+				throw httpError(400, 'Invalid pool position')
+			}
+			;[rows[index], rows[target]] = [rows[target], rows[index]]
+		}
+		for (const [position, row] of rows.entries()) {
+			const poolPriority = move === 'auto' ? null : position
+			if (row.priority !== poolPriority) {
+				await tx
+					.update(claudeAccounts)
+					.set({ poolPriority })
+					.where(and(own, eq(claudeAccounts.id, row.id)))
+			}
+		}
+	})
+}
+
+/** Takes a pooled account out of the pool; its usage history stays. */
 export async function disconnectPoolAccount(user: User, formData: FormData) {
 	await db
 		.update(claudeAccounts)
-		.set({ oauthSealed: null })
+		.set({ oauthSealed: null, poolPriority: null })
 		.where(and(eq(claudeAccounts.id, String(formData.get('accountId'))), eq(claudeAccounts.userId, user.id)))
 }

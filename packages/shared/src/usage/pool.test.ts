@@ -56,6 +56,18 @@ describe(poolOrder, () => {
 		expect(poolOrder(accounts, 'full', now).map(a => a.id)).toStrictEqual(['b', 'a'])
 	})
 
+	it('uses manual order even for a pinned session and returns to the first account after reset', () => {
+		const ordered = [account('first', 100, 80), account('second', 85, 10), account('pinned', 0, 0)]
+		expect(poolOrder(ordered, 'pinned', now, true).map(a => a.id)).toStrictEqual(['second', 'pinned'])
+		expect(poolOrder(ordered, 'second', later, true)).toStrictEqual(ordered)
+	})
+
+	it('skips a full week and defers a full window without a reset even when pinned', () => {
+		const unknown = { ...account('unknown', 100, 40), fiveHourResetsAt: null }
+		const ordered = [unknown, account('weekly', 0, 100), account('open', 90, 30)]
+		expect(poolOrder(ordered, 'unknown', now, true).map(a => a.id)).toStrictEqual(['open', 'unknown'])
+	})
+
 	// Nothing would ever clear the reading: no request reaches an account that is left out.
 	it('tries a full account last when its reading names no reset', () => {
 		const unknown = { ...account('unknown', 100, 40), fiveHourResetsAt: null }
