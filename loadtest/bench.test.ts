@@ -195,10 +195,12 @@ async function cases(): Promise<Case[]> {
 // ceiling is enforced on the whole call: past it, its backends are killed until it settles.
 async function withinWallClock<T>(work: Promise<T>): Promise<T> {
 	const state = { settled: false }
-	const done = work.then(
-		() => (state.settled = true),
-		() => (state.settled = true),
-	)
+	const done = work
+		.catch(() => null)
+		.then(() => {
+			state.settled = true
+			return null
+		})
 	let timer: ReturnType<typeof setTimeout> | undefined
 	await Promise.race([
 		done,

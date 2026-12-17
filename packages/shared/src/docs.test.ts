@@ -66,12 +66,9 @@ function deadToken(token: string) {
 		return CODE_WORDS.has(call[1]) ? undefined : `\`${token}\` is not in the code`
 	}
 	const [path, ...symbols] = token.replace(/\/$/, '').split('::')
-	if (
-		!(
-			symbols.length > 0 ||
-			/\.(?:css|md|sql|swift|tsx?|yml)$|^(?:\.github|apps|docs|loadtest|packages)\//.test(path)
-		)
-	) {
+	if (!(
+		symbols.length > 0 || /\.(?:css|md|sql|swift|tsx?|yml)$|^(?:\.github|apps|docs|loadtest|packages)\//.test(path)
+	)) {
 		return
 	}
 	const matches = FILES.filter(file => `/${file}/`.includes(`/${path}/`))

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { batchAccount } from '../modules/v1/usage'
 import { acceptsEmail, visibleAccount } from './collector-domain'
 
@@ -7,14 +7,14 @@ afterEach(() => {
 	vi.unstubAllEnvs()
 })
 
-it('preserves older collectors and unidentified readings by default', async () => {
+test('preserves older collectors and unidentified readings by default', async () => {
 	vi.stubEnv('COLLECTOR_ACCOUNT_DOMAIN', '')
 	expect(acceptsEmail(null)).toBeTruthy()
 	expect(visibleAccount()).toBeUndefined()
 	await expect(batchAccount(device)).resolves.toBe('last-login')
 })
 
-it('requires an exact domain and never assigns unidentified usage to the last login', async () => {
+test('requires an exact domain and never assigns unidentified usage to the last login', async () => {
 	vi.stubEnv('COLLECTOR_ACCOUNT_DOMAIN', ' Example.com ')
 	expect(acceptsEmail('work@EXAMPLE.COM')).toBeTruthy()
 	for (const email of [

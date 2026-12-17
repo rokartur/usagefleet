@@ -46,18 +46,19 @@ export async function cliVersion(cli: Cli, { force = false } = {}): Promise<stri
 }
 
 function check(npm: string, entry: Entry): Promise<void> {
-	entry.flight ??= latestVersion(npm)
-		.then(version => {
-			entry.checkedAt = Date.now()
-			if (version) {
-				entry.value = version
-			}
-			entry.nextCheckAt = entry.checkedAt + (version ? FRESH_MS : RETRY_MS)
-		})
-		.finally(() => {
-			entry.flight = null
-		})
+	entry.flight ??= refresh(npm, entry).finally(() => {
+		entry.flight = null
+	})
 	return entry.flight
+}
+
+async function refresh(npm: string, entry: Entry): Promise<void> {
+	const version = await latestVersion(npm)
+	entry.checkedAt = Date.now()
+	if (version) {
+		entry.value = version
+	}
+	entry.nextCheckAt = entry.checkedAt + (version ? FRESH_MS : RETRY_MS)
 }
 
 async function latestVersion(npm: string): Promise<string | null> {

@@ -18,22 +18,22 @@
 	},
 	"dependencies": {
 		"@usagefleet/shared": "workspace:*",
-		"arktype": "^2.2.5",
-		"better-auth": "^1.7.6",
-		"drizzle-orm": "^0.45.3",
+		"arktype": "^3",
+		"better-auth": "^1.7.30",
+		"drizzle-orm": "^0.45.4",
 		"elysia": "2.0.0-rc.9",
 		"exact-mirror": "^1.2.8",
-		"postgres": "^3.4.9",
+		"postgres": "^4",
 		"seroval": "^1.9.4",
-		"typebox": "^1.4.7",
-		"use-intl": "^4.14.7",
+		"typebox": "^1.4.9",
+		"use-intl": "^4.16.2",
 		"web-push": "^4.0.0"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.3.14",
+		"@types/bun": "^1.4.5",
 		"@types/web-push": "^3.6.4",
 		"drizzle-kit": "^0.31.11",
 		"typescript": "^7.0.2",
-		"vitest": "^5.0.1"
+		"vitest": "^5.1.2"
 	}
 }
