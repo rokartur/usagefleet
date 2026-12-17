@@ -3,6 +3,7 @@ import { cpSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { endpoint } from './config.js'
+import { windowsSystemTool } from './os.js'
 import { notifierAppPath } from './service.js'
 
 const NOTIFIER_EXE = join('Contents', 'MacOS', 'usagefleet-notifier')
@@ -109,7 +110,14 @@ function notifyWindows(title: string, message: string): void {
 		`$n.Item(1).AppendChild($t.CreateTextNode('${psEscape(message)}'))|Out-Null`,
 		"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Microsoft.WindowsPowerShell').Show([Windows.UI.Notifications.ToastNotification]::new($t))",
 	].join(';')
-	spawnQuiet('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script])
+	spawnQuiet(windowsSystemTool('powershell'), [
+		'-NoProfile',
+		'-NonInteractive',
+		'-ExecutionPolicy',
+		'Bypass',
+		'-Command',
+		script,
+	])
 }
 
 /**

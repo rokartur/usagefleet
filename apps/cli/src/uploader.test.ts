@@ -5,6 +5,10 @@ import { fetchGroupLimits, postLimits, uploadBatch, wireBody } from './uploader.
 
 const cfg: Config = {
 	batchSize: 100,
+	accountTokens: {},
+	agentDir: null,
+	logins: {},
+	endpoint: 'https://usagefleet.com',
 	desktopDir: null,
 	jcodeDir: null,
 	pjDir: null,
@@ -121,6 +125,19 @@ describe(postLimits, () => {
 		sevenDayResetsAt: null,
 		source: 'sub',
 	}
+
+	it('uses only the origin loaded with the token and refuses redirects on every leg', async () => {
+		const paired = { ...cfg, endpoint: 'https://self.example' }
+		mockFetch(307)
+		await uploadBatch(payload, paired)
+		await postLimits(report, paired)
+		await fetchGroupLimits(paired)
+		for (const [url, options] of vi.mocked(fetch).mock.calls) {
+			expect(url).toMatch(/^https:\/\/self\.example\/api\/v1\//)
+			expect(options?.redirect).toBe('error')
+		}
+		expect(fetch).toHaveBeenCalledTimes(3)
+	})
 
 	it('2xx → ok', async () => {
 		mockFetch(200)

@@ -32,6 +32,16 @@ function piFile(lines: string[]): string {
 }
 
 describe(tailFile, () => {
+	it('keeps the active pi binding and counts usage when nested content resembles a switch', () => {
+		const binding = { customType: 'claude-account', data: { uuid: 'first' }, type: 'custom' }
+		const nested = JSON.stringify({ tool: binding, data: { uuid: 'other' }, ...JSON.parse(message) })
+		const fp = piFile([header, JSON.stringify(binding), nested, message])
+		const tail = tailFile(fp, undefined, 'pi')
+		expect(tail?.segments).toHaveLength(1)
+		expect(tail?.segments[0]?.records).toHaveLength(2)
+		expect(tail?.nextState.accountExtId).toBe('first')
+	})
+
 	it('fills pi records with the session header cwd', () => {
 		const fp = piFile([header, message])
 		expect(tailFile(fp, undefined, 'pi')?.segments[0]?.records[0]?.cwd).toBe('/Users/artur/Developer/usagefleet')

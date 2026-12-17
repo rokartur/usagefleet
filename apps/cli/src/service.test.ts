@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { windowsSystemTool } from './os.js'
 import {
 	looksLikeCompiledBinary,
 	serviceEnv,
@@ -174,11 +175,11 @@ describe(windowsLauncherVbs, () => {
 	it('runs the collector hidden and logged, restarting it until it exits 0', () => {
 		// window style 0 = no console window; True = wait for its exit code.
 		// Unescaped, the VBS literal is the canonical cmd form:
-		//   cmd /c ""C:\..\usagefleet.exe" "watch" > "C:\logs\usagefleet.log" 2>&1"
+		//   cmd /d /c ""C:\..\usagefleet.exe" "watch" > "C:\logs\usagefleet.log" 2>&1"
 		expect(script).toContain(
 			[
 				'Do',
-				'\tIf sh.Run("cmd /c """"C:\\Program Files\\usagefleet\\usagefleet.exe"" ""watch"" > ""C:\\logs\\usagefleet.log"" 2>&1""", 0, True) = 0 Then Exit Do',
+				'\tIf sh.Run("""C:\\Windows\\System32\\cmd.exe"" /d /c """"C:\\Program Files\\usagefleet\\usagefleet.exe"" ""watch"" > ""C:\\logs\\usagefleet.log"" 2>&1""", 0, True) = 0 Then Exit Do',
 				'\tWScript.Sleep 30000',
 				'Loop',
 			].join('\r\n'),
@@ -196,6 +197,7 @@ describe(windowsTaskXml, () => {
 		const xml = windowsTaskXml('C:\\usagefleet\\watch.vbs', 'AC&ME\\me')
 		expect(xml).toContain('<UserId>AC&amp;ME\\me</UserId>')
 		expect(xml).toContain('<Arguments>//B //Nologo "C:\\usagefleet\\watch.vbs"</Arguments>')
+		expect(xml).toContain(`<Command>${windowsSystemTool('wscript')}</Command>`)
 		expect(xml).toContain('<LogonTrigger>')
 	})
 })

@@ -6,6 +6,7 @@ import { installAgentPlugin, uninstallAgentPlugin } from './agent-plugin.js'
 import { endpoint, loadConfig } from './config.js'
 import { installPromptHook, uninstallPromptHook } from './hook.js'
 import { installJcodeGuards, uninstallJcodeGuards } from './jcode-hook.js'
+import { windowsSystemTool } from './os.js'
 import { installPiGuard, uninstallPiGuard } from './pi-hook.js'
 import { readStore, storePath, updateStore } from './store.js'
 import type { Config } from './types.js'
@@ -232,7 +233,7 @@ function vbs(s: string): string {
 export function windowsLauncherVbs(prog: string[], env: [string, string][], logPath: string): string {
 	const quoted = prog.map(p => `"${p}"`).join(' ')
 	// `cmd /c ""prog" args > "log""` is cmd's canonical form for quoted paths.
-	const cmdLine = `cmd /c "${quoted} > "${logPath}" 2>&1"`
+	const cmdLine = `"${windowsSystemTool('cmd')}" /d /c "${quoted} > "${logPath}" 2>&1"`
 	const envLines = env
 		// A newline would end the VBS statement; such a value can't be represented.
 		.filter(([, v]) => !/[\r\n]/.test(v))
@@ -298,7 +299,7 @@ export function windowsTaskXml(vbsPath: string, userId: string): string {
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>wscript.exe</Command>
+      <Command>${xml(windowsSystemTool('wscript'))}</Command>
       <Arguments>//B //Nologo "${xml(vbsPath)}"</Arguments>
     </Exec>
   </Actions>
@@ -315,7 +316,7 @@ function windowsUserId(): string {
 
 function schtasks(...args: string[]): boolean {
 	try {
-		execFileSync('schtasks', args, { stdio: 'ignore' })
+		execFileSync(windowsSystemTool('schtasks'), args, { stdio: 'ignore' })
 		return true
 	} catch {
 		return false
@@ -342,7 +343,7 @@ export function install(): void {
 		cfg = loadConfig()
 	} catch (error) {
 		console.error(fail('config', (error as Error).message))
-		console.error(hint('  usagefleet login <device-token>'))
+		console.error(hint('  usagefleet login --token-stdin'))
 		return process.exit(1)
 	}
 
@@ -548,13 +549,24 @@ WantedBy=default.target
 			schtasks('/create', '/tn', TASK, '/xml', xmlPath, '/f') ||
 			// Fallback for hosts that reject the XML (locale/schema quirks): a plain
 			// onlogon task. Same launcher, minus restart-on-failure.
-			schtasks('/create', '/tn', TASK, '/sc', 'onlogon', '/f', '/tr', `wscript.exe //B //Nologo "${vbsPath}"`)
+			schtasks(
+				'/create',
+				'/tn',
+				TASK,
+				'/sc',
+				'onlogon',
+				'/f',
+				'/tr',
+				`"${windowsSystemTool('wscript')}" //B //Nologo "${vbsPath}"`,
+			)
 		rmSync(xmlPath, { force: true })
 
 		if (!created) {
 			console.error(fail('service', 'scheduled task rejected · register it manually'))
 			console.error(
-				hint(`  schtasks /create /tn ${TASK} /sc onlogon /tr "wscript.exe //B //Nologo \\"${vbsPath}\\""`),
+				hint(
+					`  schtasks /create /tn ${TASK} /sc onlogon /tr "\\"${windowsSystemTool('wscript')}\\" //B //Nologo \\"${vbsPath}\\""`,
+				),
 			)
 			process.exit(1)
 		}
@@ -625,7 +637,7 @@ export function serviceStatus(): ServiceStatus {
 
 	if (process.platform === 'win32') {
 		// schtasks prints its labels and states in the UI language; the State enum name does not change.
-		const out = query('powershell.exe', [
+		const out = query(windowsSystemTool('powershell'), [
 			'-NoProfile',
 			'-NonInteractive',
 			'-Command',

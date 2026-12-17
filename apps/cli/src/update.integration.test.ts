@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -65,7 +65,7 @@ describe('checkForUpdate', () => {
 			1,
 			expect.stringContaining('npm'),
 			['install', '--global', '@usagefleet/cli@9.9.9'],
-			expect.anything(),
+			expect.objectContaining({ cwd: homedir() }),
 		)
 		expect(spawn).toHaveBeenLastCalledWith(
 			process.execPath,
@@ -133,7 +133,7 @@ describe('checkForUpdate', () => {
 			1,
 			join(root, 'bin', 'bun'),
 			['add', '--global', '@usagefleet/cli@9.9.9'],
-			expect.anything(),
+			expect.objectContaining({ cwd: homedir() }),
 		)
 	})
 
@@ -156,7 +156,7 @@ describe('checkForUpdate', () => {
 			1,
 			`"${join(root, 'bin', 'bun.cmd')}"`,
 			['add', '--global', '@usagefleet/cli@9.9.9'],
-			expect.objectContaining({ shell: true }),
+			expect.objectContaining({ shell: 'C:\\Windows\\System32\\cmd.exe', cwd: homedir() }),
 		)
 	})
 

@@ -12,8 +12,13 @@ then, on that machine:
 
 ```bash
 npm i -g @usagefleet/cli
-usagefleet login uf_xxx
+usagefleet login --token-stdin
 ```
+
+Paste the device token into the hidden prompt. For automation, pipe a single
+line from your secret manager into the same command. Older scripts using a
+positional token still work, but the token can appear in process listings
+and shell history.
 
 Same two commands on macOS, Linux and Windows (in PowerShell chain them with
 `;` — 5.1 has no `&&`). `login` stores the token (the server checks it on the
@@ -23,7 +28,7 @@ within a minute.
 
 ### Collect only from the agent CLI
 
-Run `usagefleet login uf_work --only agent` for a new install or
+Run `usagefleet login --token-stdin --only agent` for a new install or
 `usagefleet login --only agent` to keep the current device token.
 This removes UsageFleet's Claude Code, pi, jcode and pj hooks and keeps
 the agent plugin enabled. Restart any separate foreground `watch` processes.
@@ -43,10 +48,10 @@ fleets (a work subscription and a personal one), run `login` once per account,
 each time while signed into that account in Claude Code:
 
 ```bash
-claude /login                  # sign into the work account
-usagefleet login uf_work       # token from the work fleet
-claude /login                  # sign into the personal account
-usagefleet login uf_personal   # token from your own fleet
+claude /login                    # sign into the work account
+usagefleet login --token-stdin   # token from the work fleet
+claude /login                    # sign into the personal account
+usagefleet login --token-stdin   # token from your own fleet
 ```
 
 `login` binds its token to the Claude account signed in at that moment, and
@@ -59,12 +64,17 @@ The collector reports to `usagefleet.com`. For a server you host yourself, name
 it when you pair the device:
 
 ```bash
-usagefleet login <token> --endpoint https://usage.example.com
+usagefleet login --token-stdin --endpoint https://usage.example.com
 ```
 
 Only `login` sets the server, and no environment variable can change it: the
 request carries your device token and a log of what this machine is working on.
-`login` without `--endpoint` goes back to `usagefleet.com`.
+A plain `login` keeps your server. To return to the hosted service, run
+`usagefleet login --token-stdin --endpoint https://usagefleet.com`.
+Changing servers takes the new server's device token in the same command and
+forgets the per-account tokens kept for the old one: a token is only ever sent
+to the server that issued it. Give the final origin directly. The collector
+refuses redirects.
 
 If `npm i -g` fails with EACCES your global prefix is root-owned: use a Node
 version manager (nvm, fnm, volta) or `npm config set prefix ~/.local` with
@@ -81,7 +91,7 @@ usagefleet limits         # report ONLY your real 5h/weekly limit usage
 usagefleet notify-test    # fire a sample desktop notification
 usagefleet update         # upgrade now (it also self-updates every 6h)
 usagefleet config         # config file location + every env override
-usagefleet login <token>  # pair this device + (re)install the service, idempotent
+usagefleet login --token-stdin  # pair this device + (re)install the service, idempotent
 usagefleet uninstall      # remove it
 usagefleet completion zsh # print a shell completion script (zsh, fish)
 ```
@@ -113,8 +123,8 @@ shell once. `uninstall` removes both again, and self-update keeps them current.
   ping for API keys. Credentials never leave the machine — only the percentages
   do. `usagefleet status` shows which login was found.
 
-Uploaded per record: token counts, model, session id, hostname, working
-directory, git branch. Prompts, responses and file contents are never read.
+Uploaded per record or batch are token counts, model, session ID, hostname
+and Git branch. Working directories, prompts and responses stay on the machine.
 
 ## Desktop notifications
 
@@ -230,8 +240,9 @@ it (`usagefleet config` prints this same table):
 
 When run as a service, `login` bakes every `USAGEFLEET_*` value currently set
 (plus `ANTHROPIC_API_KEY` and `CLAUDE_CONFIG_DIR`) into the launchd/systemd
-unit, written mode `600`. In agent-only mode the service reads the device token
-from the same file as the scope and omits the Claude environment variables.
+unit, written mode `600`. Self-hosted and agent-only services read the device
+token from the same file as the server and scope. Agent-only services also
+omit the Claude environment variables.
 
 ### Two Claude accounts on one machine
 
@@ -243,7 +254,7 @@ own device token and its own state:
 CLAUDE_CONFIG_DIR=~/.claude-work \
   USAGEFLEET_CONFIG=~/.config/usagefleet/work.json \
   USAGEFLEET_PROJECTS=~/.claude-work/projects \
-  usagefleet login uf_...
+  usagefleet login --token-stdin
 ```
 
 Each reports its own account, and the dashboard keeps their limits apart. The
@@ -269,7 +280,7 @@ until you re-run `usagefleet login` under the new one.
 
 - **macOS** — a LaunchAgent (`~/Library/LaunchAgents`, RunAtLoad + KeepAlive),
   booted immediately. Logs in `~/Library/Logs/usagefleet/`. Plist is mode `600`:
-  it holds your token.
+  it can hold your device token.
 - **Linux** — a `systemd --user` unit, plus `loginctl enable-linger $USER` so it
   survives logout. If `systemctl` can't be driven it prints the manual steps.
 - **Linux without systemd** (a Docker container, WSL without it) — no service.
@@ -292,8 +303,9 @@ until you re-run `usagefleet login` under the new one.
 `watch` checks the npm registry at startup and every 6 hours; on a new version
 it runs `npm install -g @usagefleet/cli@<version>` and re-runs `login` to
 restart the service on it. `usagefleet update` does the same on demand. npm is
-called through the absolute path next to the running `node`, because a
-launchd/systemd service gets a minimal PATH.
+resolved next to the running `node` or from absolute PATH entries. The
+manager runs from your home directory so project settings cannot redirect
+the update.
 
 A `watch` that is not the installed service (a container's command, a
 terminal) exits with code 75 after an update, so whatever runs it starts the

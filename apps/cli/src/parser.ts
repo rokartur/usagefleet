@@ -17,6 +17,51 @@ export function str(v: unknown): string | null {
 	return typeof v === 'string' && v.length > 0 ? v : null
 }
 
+// The server's ceilings (RecordSchema in apps/server/src/modules/v1/usage.ts). It answers a record
+// past one with 400, and the collector then retries the same file from the same offset for ever:
+// a branch name of 600 characters in a checked-out repository would stop a machine's reporting.
+const MAX_ID = 200
+const MAX_LABEL = 512
+const MAX_TOKENS = 10_000_000
+const MAX_ACCOUNT_ID = 100
+
+const count = (v: number) => Number.isInteger(v) && v >= 0 && v <= MAX_TOKENS
+// `typeof`: a log line is JSON anyone wrote, and its service tier reaches here unchecked.
+const idOrNull = (v: string | null) => (typeof v !== 'string' || v.length > MAX_ID ? null : v)
+
+/**
+ * The record as the server will take it, or null when it cannot be made to fit. A label is cut and
+ * an optional id dropped; a record whose own id, timestamp or counts are out of range is not usage
+ * any app wrote, so it is skipped here instead of holding up the records behind it.
+ */
+export function fitRecord(record: UsageRecord): UsageRecord | null {
+	const counts = [record.inputTokens, record.outputTokens, record.cacheCreationTokens, record.cacheReadTokens]
+	const split = [record.cacheCreation5m, record.cacheCreation1h]
+	if (
+		record.uuid.length > MAX_ID ||
+		record.timestamp.length > 64 ||
+		!counts.every(count) ||
+		!split.every(v => v === null || count(v))
+	) {
+		return null
+	}
+	return {
+		...record,
+		gitBranch: record.gitBranch === null ? null : record.gitBranch.slice(0, MAX_LABEL),
+		messageId: idOrNull(record.messageId),
+		model: idOrNull(record.model),
+		requestId: idOrNull(record.requestId),
+		serviceTier: idOrNull(record.serviceTier),
+		sessionId: idOrNull(record.sessionId),
+		version: idOrNull(record.version),
+	}
+}
+
+/** The account id a batch may carry, or undefined: the server refuses the whole batch over a longer one. */
+export function fitAccountId(extId: string | undefined): string | undefined {
+	return extId !== undefined && extId.length > MAX_ACCOUNT_ID ? undefined : extId
+}
+
 /** A valid ISO-ish timestamp string, else the current time (never an invalid one). */
 function validTimestamp(v: unknown): string {
 	if (typeof v === 'string' && !Number.isNaN(new Date(v).getTime())) {

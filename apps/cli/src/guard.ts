@@ -77,8 +77,9 @@ export async function runGuard(harness: Harness = 'claude'): Promise<number> {
 	const extId = harness === 'claude' ? detectClaudeAccount()?.extId : cfg.logins[harness]
 	let view: GuardView | null
 	try {
-		const res = await fetch(limitsUrl(extId), {
+		const res = await fetch(limitsUrl(cfg.endpoint, extId), {
 			headers: { 'x-api-key': tokenFor(cfg, extId) },
+			redirect: 'error',
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		})
 		if (!res.ok) {

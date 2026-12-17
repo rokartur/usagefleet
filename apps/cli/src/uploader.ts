@@ -1,5 +1,5 @@
 import type { LimitsReport } from './claude-limits.js'
-import { endpoint, limitsUrl, tokenFor } from './config.js'
+import { limitsUrl, tokenFor } from './config.js'
 import { parseNotifyMode } from './notifier.js'
 import type { BatchPayload, Config, NotifyMode } from './types.js'
 
@@ -43,13 +43,14 @@ export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<U
 	for (let attempt = 0; attempt <= retries; attempt++) {
 		let res: Response | null = null
 		try {
-			res = await fetch(`${endpoint()}/api/v1/usage`, {
+			res = await fetch(`${cfg.endpoint}/api/v1/usage`, {
 				body: wireBody(payload),
 				headers: {
 					'content-type': 'application/json',
 					'x-api-key': tokenFor(cfg, payload.accountExtId),
 				},
 				method: 'POST',
+				redirect: 'error',
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			})
 		} catch {
@@ -128,13 +129,14 @@ function retryAfterMs(header: string | null | undefined, fallback: number): numb
  *  reading is worth less than the next cycle's fresh one. */
 export async function postLimits(report: LimitsReport, cfg: Config): Promise<'ok' | UploadFailure> {
 	try {
-		const res = await fetch(`${endpoint()}/api/v1/limits`, {
+		const res = await fetch(`${cfg.endpoint}/api/v1/limits`, {
 			body: JSON.stringify(report),
 			headers: {
 				'content-type': 'application/json',
 				'x-api-key': tokenFor(cfg, report.account?.extId),
 			},
 			method: 'POST',
+			redirect: 'error',
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
 		return res.ok ? 'ok' : classifyClientError(res.status)
@@ -157,8 +159,9 @@ export interface GroupLimits {
 /** Null when the server cannot answer (offline, rejected, older than this field). */
 export async function fetchGroupLimits(cfg: Config, accountExtId?: string): Promise<GroupLimits | null> {
 	try {
-		const res = await fetch(limitsUrl(accountExtId), {
+		const res = await fetch(limitsUrl(cfg.endpoint, accountExtId), {
 			headers: { 'x-api-key': tokenFor(cfg, accountExtId) },
+			redirect: 'error',
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		})
 		if (!res.ok) {

@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { flagOff } from './config.js'
+import { windowsSystemTool } from './os.js'
 import { RELEASE_VERSION } from './release.js'
 import { readStore } from './store.js'
 import type { Log } from './ui.js'
@@ -19,14 +21,6 @@ const REGISTRY = 'https://registry.npmjs.org'
  *  input that ends up in an `npm install` argv (and on Windows, in a shell), so
  *  anything unexpected is dropped rather than passed along. */
 const VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
-
-/** npm from the same install as the node running us. A launchd/systemd service
- *  gets a minimal PATH that rarely has the user's node manager on it, so the
- *  bare name is only a fallback. */
-function npmCommand(): string {
-	const sibling = join(dirname(process.execPath), process.platform === 'win32' ? 'npm.cmd' : 'npm')
-	return existsSync(sibling) ? sibling : 'npm'
-}
 
 /** Every global install is a little project directory, and the lockfile at its
  *  root names the manager that owns it. npm is the one that leaves none behind,
@@ -71,15 +65,29 @@ function installedVersion(script: string): string | null {
 /** A manager binary sitting next to its own global root (`~/.bun/bin/bun`,
  *  `~/.local/share/pnpm/pnpm`) beats hoping the bare name resolves: launchd and
  *  systemd hand the collector a minimal PATH that has none of them on it. */
-function managerBinary(root: string, bin: string): string {
-	const exe = process.platform === 'win32' ? `${bin}.cmd` : bin
-	for (let dir = root; dir !== dirname(dir); dir = dirname(dir)) {
-		const found = [join(dir, exe), join(dir, 'bin', exe)].find(candidate => existsSync(candidate))
-		if (found) {
-			return found
+export function managerBinary(root: string | null, bin: string, searchPath = process.env.PATH ?? ''): string | null {
+	const dirs: string[] = []
+	if (root) {
+		for (let dir = root; dir !== dirname(dir); dir = dirname(dir)) {
+			dirs.push(dir, join(dir, 'bin'))
 		}
 	}
-	return bin
+	// Explicit paths only. A bare npm.cmd would let cmd.exe search the project first.
+	const names = process.platform === 'win32' ? [`${bin}.exe`, `${bin}.cmd`] : [bin]
+	dirs.push(dirname(process.execPath), ...searchPath.split(delimiter).filter(isAbsolute))
+	for (const dir of dirs) {
+		for (const name of names) {
+			const candidate = join(dir, name)
+			try {
+				if (statSync(candidate).isFile()) {
+					return candidate
+				}
+			} catch {
+				// A missing or unreadable PATH entry must not interrupt collection.
+			}
+		}
+	}
+	return null
 }
 
 /** The upgrade command for the install this collector actually runs from.
@@ -89,13 +97,13 @@ function managerBinary(root: string, bin: string): string {
  *  installs a second copy somewhere else and exits 0. The service keeps running
  *  the untouched original, so the collector re-runs a "successful" upgrade every
  *  six hours and never moves off its version. */
-function updateCommand(script: string, version: string): { cmd: string; args: string[] } {
+function updateCommand(script: string, version: string): { cmd: string | null; args: string[] } {
 	const spec = `${PACKAGE}@${version}`
 	const root = installRoot(script)
 	const manager = root ? MANAGERS.find(m => existsSync(join(root, m.lockfile))) : undefined
 	return manager && root
 		? { cmd: managerBinary(root, manager.bin), args: [...manager.install, spec] }
-		: { cmd: npmCommand(), args: ['install', '--global', spec] }
+		: { cmd: managerBinary(null, 'npm'), args: ['install', '--global', spec] }
 }
 
 /** An `npm install` that never returns would hang the watch loop forever, since
@@ -116,7 +124,8 @@ function pathWithNode(): NodeJS.ProcessEnv {
 	// Windows enumerates it as `Path`; writing a second `PATH` key would leave the
 	// child with two, and which one wins is anyone's guess.
 	const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH'
-	env[key] = [dirname(process.execPath), env[key]].filter(Boolean).join(delimiter)
+	env[key] = [dirname(process.execPath), ...(env[key] ?? '').split(delimiter).filter(isAbsolute)].join(delimiter)
+	env.PWD = homedir()
 	return env
 }
 
@@ -127,8 +136,14 @@ function run(cmd: string, args: string[]): Promise<number | null> {
 		// shell on Windows: node refuses to spawn a .cmd directly since the 2024
 		// argument-injection fix. Every argument here is a literal or VERSION-checked.
 		// cmd.exe splits an unquoted `C:\Program Files\nodejs\npm.cmd` at the space.
-		const shell = process.platform === 'win32'
-		const child = spawn(shell ? `"${cmd}"` : cmd, args, { shell, stdio: 'ignore', env: pathWithNode() })
+		const shell = process.platform === 'win32' && cmd.endsWith('.cmd') ? windowsSystemTool('cmd') : false
+		// Project files can configure a package manager, including which executable runs.
+		const child = spawn(shell ? `"${cmd}"` : cmd, args, {
+			cwd: homedir(),
+			shell,
+			stdio: 'ignore',
+			env: pathWithNode(),
+		})
 		const timer = setTimeout(() => child.kill(), RUN_TIMEOUT_MS)
 		// Node emits 'close' after 'error' for a failed spawn, so both handlers can
 		// run; `settled` makes the first one win. oxlint's promise rule sees the two
@@ -208,6 +223,10 @@ export async function checkForUpdate(log: Log, force = false): Promise<string | 
 	}
 
 	const { cmd, args } = updateCommand(self, latest)
+	if (!cmd || (process.platform === 'win32' && cmd.endsWith('.cmd') && /[%!"]/.test(cmd))) {
+		log('warn', 'package manager unavailable · reinstall the collector manually')
+		return null
+	}
 	const manager = basename(cmd).replace(/\.cmd$/, '')
 	log('ok', `${RELEASE_VERSION} → ${latest} · installing ${PACKAGE} with ${manager}…`)
 	const code = await run(cmd, args)

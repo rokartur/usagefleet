@@ -32,7 +32,9 @@ describe(endpoint, () => {
 		expect(endpoint()).toBe('https://usagefleet.com')
 		withStore({ endpoint: 'https://usage.example.com', token: 't' })
 		expect(endpoint()).toBe('https://usage.example.com')
-		expect(limitsUrl('acc 1')).toBe('https://usage.example.com/api/v1/limits?account=acc%201')
+		expect(limitsUrl(loadConfig().endpoint, 'acc 1')).toBe(
+			'https://usage.example.com/api/v1/limits?account=acc%201',
+		)
 	})
 
 	it('cannot be moved by an env var', () => {
