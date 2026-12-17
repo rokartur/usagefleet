@@ -154,12 +154,16 @@ export async function deleteGroup(user: User, formData: FormData) {
 	const id = String(formData.get('id'))
 	// Reassign this group's devices before deleting so none are left ungrouped.
 	const other = await db
-		.select({ id: groups.id })
+		.select({ id: groups.id, watchOnly: groups.watchOnly })
 		.from(groups)
 		.where(and(eq(groups.ownerId, user.id), ne(groups.id, id)))
-		// A watch-only target would let enforced blocking's devices dodge the guard.
 		.orderBy(asc(groups.watchOnly), asc(groups.createdAt))
 		.limit(1)
+	// Under enforced blocking a watch-only group is no home for a device: it sits outside the guard,
+	// so deleting down to one would switch the admin's blocking off. A fresh Default takes them instead.
+	if (other[0]?.watchOnly && (await ensureSettings(user.id)).enforcedBlocking) {
+		other.length = 0
+	}
 	const hasDevices = (
 		await db
 			.select({ id: devices.id })
@@ -232,6 +236,16 @@ export async function setDeviceBlocking(user: User, formData: FormData) {
 		.update(devices)
 		.set({ blockingEnabled: formData.get('enabled') === 'on' })
 		.where(and(eq(devices.id, deviceId), eq(devices.userId, user.id)))
+}
+
+/** Per-device pool switch: off = this machine's token reports usage and cannot send a request
+ *  through the account pool (authenticatePool). */
+export async function setDevicePool(user: User, formData: FormData) {
+	// Unchecked switches aren't submitted, so absence means "off".
+	await db
+		.update(devices)
+		.set({ poolEnabled: formData.get('enabled') === 'on' })
+		.where(and(eq(devices.id, String(formData.get('deviceId'))), eq(devices.userId, user.id)))
 }
 
 /** Per-device desktop alert preset. The collector picks it up from its next limits
@@ -419,7 +433,9 @@ export async function prioritizePoolAccount(user: User, formData: FormData) {
 			if (!rows[target]) {
 				throw httpError(400, 'Invalid pool position')
 			}
-			;[rows[index], rows[target]] = [rows[target], rows[index]]
+			const moved = rows[index]
+			rows[index] = rows[target]
+			rows[target] = moved
 		}
 		for (const [position, row] of rows.entries()) {
 			const poolPriority = move === 'auto' ? null : position

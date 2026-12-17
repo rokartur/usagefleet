@@ -159,6 +159,8 @@ export type Harness = 'claude' | 'pi' | 'jcode' | 'pj'
 export type Logins = Partial<Record<Exclude<Harness, 'claude'>, string>>
 
 export interface Config {
+	/** Same store snapshot as the credentials, even when login runs mid-upload. */
+	endpoint: string
 	/** Used for any Claude account without a token of its own in `accountTokens`. */
 	token: string
 	accountTokens: Record<string, string>

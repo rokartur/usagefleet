@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "pool_enabled" boolean DEFAULT true NOT NULL;

@@ -8,12 +8,14 @@ import {
 	groupBlock,
 	groupBudgetPct,
 	guardSwitches,
+	rollingCostBlock,
 	stackForBlock,
 	shouldRecordPoint,
 	sliceLeftPct,
 	slottedGroups,
 	splitByShare,
 	windowExpired,
+	windowDurationMs,
 	windowStartOf,
 	withAccountIds,
 } from './data'
@@ -493,6 +495,27 @@ describe(splitByShare, () => {
 	})
 })
 
+describe(windowDurationMs, () => {
+	it('bounds the scan and retention of legacy model windows to 31 days', () => {
+		expect(windowDurationMs('31d')).toBe(31 * 24 * 60 * 60 * 1000)
+		expect(windowDurationMs('1m')).toBe(30 * 24 * 60 * 60 * 1000)
+		for (const key of ['745h', '32d', '5w', '999m']) {
+			expect(windowDurationMs(key)).toBeNull()
+		}
+	})
+
+	it('reads the count and the unit', () => {
+		expect(windowDurationMs('5h')).toBe(5 * 60 * 60 * 1000)
+		expect(windowDurationMs('7d')).toBe(7 * 24 * 60 * 60 * 1000)
+	})
+
+	it('has no length for a window of zero, which would otherwise divide a window start by 0', () => {
+		expect(windowDurationMs('0h')).toBeNull()
+		expect(windowDurationMs('000d')).toBeNull()
+		expect(windowDurationMs('week')).toBeNull()
+	})
+})
+
 describe(windowStartOf, () => {
 	const NOON = new Date('2026-06-18T12:00:00Z')
 	const HOUR = 60 * 60 * 1000
@@ -743,6 +766,51 @@ describe(groupBlock, () => {
 	})
 })
 
+describe(rollingCostBlock, () => {
+	const now = new Date('2026-06-18T12:00:00Z')
+	const both = { blockOnSessionLimit: true, blockOnWeeklyLimit: true }
+	const ids = new Set(['grok-1', 'grok-2'])
+	// One million output tokens of a model at the Sonnet tier: $15.
+	const reply = (hoursAgo: number, claudeAccountId = 'grok-1', groupId = 'a') => ({
+		cacheCreationTokens: 0,
+		cacheReadTokens: 0,
+		claudeAccountId,
+		groupId,
+		inputTokens: 0,
+		model: 'claude-sonnet-4-5',
+		outputTokens: 1_000_000,
+		ts: new Date(now.getTime() - hoursAgo * 3_600_000),
+	})
+	const group = { id: 'a', sessionCostLimitUsd: 40, weeklyCostLimitUsd: null }
+
+	it('blocks a group over its cap on the accounts asked about, until enough spend leaves the window', () => {
+		const events = [reply(4), reply(3, 'grok-2'), reply(1), reply(2, 'claude-1'), reply(1, 'grok-1', 'b')]
+		expect(rollingCostBlock(events, ids, group, both, now)).toStrictEqual({
+			costLimitUsd: 40,
+			model: null,
+			pct: 112.5,
+			// $45 spent: the reply of four hours ago leaving takes it to $30.
+			resetsAt: new Date('2026-06-18T13:00:00Z'),
+			window: 'session',
+		})
+	})
+
+	it('lets through a group under its cap, with no cap, or with the window switched off', () => {
+		const events = [reply(4), reply(3), reply(1)]
+		expect(rollingCostBlock(events.slice(1), ids, group, both, now)).toBeNull()
+		expect(rollingCostBlock([reply(6), ...events.slice(1)], ids, group, both, now)).toBeNull()
+		expect(rollingCostBlock(events, ids, { ...group, sessionCostLimitUsd: null }, both, now)).toBeNull()
+		expect(rollingCostBlock(events, ids, group, { ...both, blockOnSessionLimit: false }, now)).toBeNull()
+	})
+
+	it('reads the weekly cap over seven days and reports the block that lasts longer', () => {
+		const events = [reply(100), reply(4), reply(3), reply(1)]
+		const block = rollingCostBlock(events, ids, { ...group, weeklyCostLimitUsd: 50 }, both, now)
+		expect(block).toMatchObject({ costLimitUsd: 50, pct: 120, window: 'weekly' })
+		expect(block?.resetsAt).toStrictEqual(new Date(now.getTime() + 68 * 3_600_000))
+	})
+})
+
 describe(stackForBlock, () => {
 	const now = new Date('2026-06-18T12:00:00Z')
 	const weekReset = new Date('2026-06-21T00:00:00Z')
@@ -793,6 +861,16 @@ describe(stackForBlock, () => {
 		)
 		// Two accounts hold 200 points; the watch group spent 100, so a 10% slice is 10 of the 100 left.
 		expect(pool?.groups.find(g => g.groupId === 'a')?.weeklyBudgetPct).toBe(100)
+	})
+
+	it('reads the asking group against its set slice when no device of it shows on the pool', () => {
+		const dashboards = [account('one', [group('a', 30, 0, null)]), account('two', [])]
+		const ids = new Set(['one', 'two'])
+		// 30 points of 200 is 15% of the pool: under 100 as a plain share, 150% of a 10% slice.
+		expect(stackForBlock(dashboards, ids)?.groups[0].weeklyBudgetPct).toBe(15)
+		expect(stackForBlock(dashboards, ids, { groupId: 'a', slicePct: 10 })?.groups[0].weeklyBudgetPct).toBe(150)
+		expect(stackForBlock(dashboards, ids, { groupId: 'b', slicePct: 10 })?.groups[0].weeklyBudgetPct).toBe(15)
+		expect(stackForBlock(dashboards, ids, { groupId: 'a', slicePct: null })?.groups[0].weeklyBudgetPct).toBe(15)
 	})
 
 	it('is null for a pool no account of which reported', () => {

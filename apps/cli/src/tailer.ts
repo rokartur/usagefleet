@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
-import { parseAgentLine, parseLine } from './parser.js'
+import { fitAccountId, fitRecord, parseAgentLine, parseLine } from './parser.js'
 import type { FileState, UsageRecord, UsageSource } from './types.js'
 import { dim, line, tilde, yellow } from './ui.js'
 
@@ -36,12 +36,18 @@ function piSessionCwd(fd: number): string | null {
 /** The account a pi session pinned itself to, from the dotfiles claude-accounts extension's
  *  `{"type":"custom","customType":"claude-account","data":{"email","uuid"}}` line. Every
  *  later line in the file ran on it, until the next such line. */
-function piSessionAccount(line: string): string | undefined {
+function piSessionAccount(line: string): { extId: string | undefined } | null {
 	try {
-		const uuid = (JSON.parse(line) as { data?: { uuid?: unknown } } | null)?.data?.uuid
-		return typeof uuid === 'string' && uuid !== '' ? uuid.slice(0, 100) : undefined
+		const entry = JSON.parse(line) as { type?: unknown; customType?: unknown; data?: { uuid?: unknown } } | null
+		// The marker is found by a byte search, so it also matches inside a tool call's arguments.
+		// Only pi's own entry is a switch; anything else is an ordinary line.
+		if (entry?.type !== 'custom' || entry.customType !== 'claude-account') {
+			return null
+		}
+		const uuid = entry.data?.uuid
+		return { extId: typeof uuid === 'string' && uuid !== '' ? uuid.slice(0, 100) : undefined }
 	} catch {
-		return undefined
+		return null
 	}
 }
 
@@ -131,8 +137,9 @@ export function tailFile(
 		const lineStart = consumed.lastIndexOf(0x0a, at) + 1
 		const lineEnd = consumed.indexOf(0x0a, at)
 		const text = consumed.toString('utf-8', lineStart, lineEnd)
-		if (isAccountLine) {
-			account = piSessionAccount(text)
+		const switched = isAccountLine ? piSessionAccount(text) : null
+		if (switched) {
+			account = switched.extId
 		} else if (source === 'agent') {
 			const usage = parseAgentLine(text, sessionCwd, basename(filePath, '.jsonl'))
 			if (usage) {
@@ -160,7 +167,12 @@ export function tailFile(
 	}
 }
 
-function addRecord(segments: AccountSegment[], accountExtId: string | undefined, record: UsageRecord): void {
+function addRecord(segments: AccountSegment[], rawAccount: string | undefined, raw: UsageRecord): void {
+	const record = fitRecord(raw)
+	if (!record) {
+		return
+	}
+	const accountExtId = fitAccountId(rawAccount)
 	const last = segments.at(-1)
 	if (last && last.accountExtId === accountExtId) {
 		last.records.push(record)

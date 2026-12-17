@@ -48,7 +48,12 @@ on :3001.
 
 `index.ts` composes every route and exports `type App`:
 
-- `/api/auth/*`: better-auth's handler.
+- `/api/auth/*`: better-auth's handler. With no trusted proxy (`TRUST_PROXY` unset) the request reaches it
+  without `X-Forwarded-For` (`withoutForgedIp()`): its sign-in throttle would take a lone
+  client-written address as the caller's. With one, `TRUST_PROXY` (a hop count, `clientIp()`) and
+  `TRUSTED_PROXIES` (the proxies' addresses, `trustedProxies()`, better-auth's form) state one
+  promise twice, so `chainFault()` reads each forwarded chain against both and the server logs a
+  disagreement once. `.env.example` has the values for Cloudflare and what each line means.
 - `/api/v1/{usage,limits}` (`modules/v1/`): the collector's ingest API (device-token auth).
 - `/api/v1/pool/v1/{messages,responses,chat/completions,models}` (`modules/v1/pool-*.ts`): the
   account pool: the Claude, ChatGPT (Codex) and Grok subscriptions a user connected on
@@ -184,6 +189,24 @@ in Postgres verbatim. A device outside the limit gets `402` from all three, whic
 treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
+Ceilings bound what one token can make the server keep or hold, all far above a real fleet: ingest
+stores at most 200k rows and 50 billion tokens a device a day and answers `429` past either (the
+collector keeps its offsets, `reserveRows()` counts both before the insert), a limits post that names a new account
+is skipped once the user holds 50, an account keeps a bounded number of change points a day, and a
+device has at most a handful of large bodies in flight at once, each with a deadline (the `sender`
+of `readJsonCapped()`).
+
+A limits post is a device's word. A reset further away than the window it describes is dropped and
+the rest of the report kept (`plausibleReset()` in `modules/v1/limits.ts`): stored, it would pin a
+window open and hold the group's block with it. And a post never writes the percentages of an
+account connected to the pool: the server reads those from the provider itself, so the post only
+binds the device to the account and asks for a fresh reading.
+
+Every route outside `/api/v1/` is refused a body over a few hundred kilobytes before anything reads
+it (`oversizedWebBody()` in `lib/rate-limit.ts`). Elysia and better-auth parse a body before the
+session is known, so without it an anonymous request would make the server buffer the listener's
+whole ceiling, which is sized for the pool's 32 MB.
+
 - `POST /api/v1/usage` — `{ records: [...], sentAt, accountExtId? }`, ≤1000 per batch.
   `accountExtId` is the accountUuid from `~/.claude.json` at send time; rows are
   stamped with that account (else the device's) so a switch keeps history. Responds
@@ -236,7 +259,9 @@ handlers, and on the `402` path so a parked device still shows as alive.
 
 Every route takes a device token as `x-api-key` or `Authorization: Bearer`, so a client needs
 only the base URL (`<site>/api/v1/pool` for Messages clients, `<site>/api/v1/pool/v1` for
-OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled`, and
+OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled` and the
+device's own `devices.pool_enabled` is on (the Fleet page switch, on by default: off leaves a
+token that reports usage and cannot spend a subscription), and
 re-check the device limit like every device endpoint.
 
 | Route | Serves | Upstream |
@@ -283,6 +308,13 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   `x-should-retry: false`, and the request is never sent upstream. Unlike the prompt hook it
   refuses every request, so a reply in progress stops at its next tool call. `GET /v1/limits`
   measures a device on a pooled account against the same whole pool (`lib/data.ts::limitDashboard`).
+  Three things keep the decision off what the device itself reports. The asking device's group is
+  read against the slice it is set to hold even when no device of it shows on the pool's accounts
+  (`configuredSlice()`): presence comes from limits posts, and a device that posted itself onto
+  another account would otherwise be measured against the whole pool. A Claude reading older than
+  `LIMITS_STALE_MS` is read again from Anthropic before the decision. And Grok, which reports no
+  windows and so never gets a dashboard, has the group's dollar caps applied over the last five
+  hours and seven days of what its accounts booked (`rollingCostBlock()`).
 - Each subscription token is served only to requests that look like its own CLI's: Claude
   Code's identity block and headers, Codex CLI's `originator` and user agent, the Grok CLI's
   client headers. All three claim the version npm lists as latest (`lib/cli-version.ts`): rechecked every six
@@ -294,7 +326,13 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   usage shows in the history like any other.
 - The Codex backend only streams and never stores: `v1/responses` forces `stream: true` and
   `store: false`, and a client that asked for no stream gets the closing event's response.
-- Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, the serving
+- A client that hangs up is read for two more seconds (`readClosing()`): the closing event carries
+  the usage, so leaving after the last word would otherwise book nothing. A reply cut before that
+  event is booked as an estimate, one output token per streamed event (`partial()` of the readers
+  in `packages/shared/src/usage/pool.ts`): a reply that books nothing is free to whoever hangs up
+  early, and the group's cost limits would never see it.
+- Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, a prefix ingest
+  refuses from collectors and the fold ranks first, see usage-math.md; the serving
   account, the device's group) and its rate-limit headers are stored like a collector's limits
   post: Anthropic's `anthropic-ratelimit-unified-*`, Codex's `x-codex-primary/secondary-*`
   placed by window length (`codexReading`). Grok replies carry no windows, so a Grok account
@@ -336,7 +374,10 @@ meant as one login many people share: the owner connects the pool and issues the
 tokens, the others watch. `requireUser()` hands every route the owner's id on a `GET` and
 answers `403` to any other method, so a route needs no viewer check of its own, and
 `hooks.before` in `lib/auth.ts` refuses a viewer better-auth's password, profile, delete
-and session-revoke endpoints.
+session-list and session-revoke endpoints. Deleting the owner deletes its viewers first
+(`deleteViewersOf()`): a viewer is one only by that link, and left behind it would be an
+ordinary read-write account in the hands of everyone who shares it. `viewer_of` is
+`ON DELETE RESTRICT`, so a deletion path that forgets fails instead.
 **Invariant:** a route that writes is never a `GET`, and `requireAdmin()` reads the
 signed-in user, never `requireUser()`: a viewer of an admin would pass with the admin's
 address.

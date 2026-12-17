@@ -4,7 +4,7 @@ import { blockMessage, runGuard } from './guard.js'
 const { loadConfig } = vi.hoisted(() => ({ loadConfig: vi.fn() }))
 
 vi.mock(import('./config.js'), () => ({
-	limitsUrl: (extId: string | null | undefined) => `http://127.0.0.1:9/api/v1/limits?account=${extId}`,
+	limitsUrl: (origin: string, extId: string | null | undefined) => `${origin}/api/v1/limits?account=${extId}`,
 	loadConfig,
 	tokenFor: (_cfg: unknown, extId: string | null | undefined) => `token-${extId}`,
 }))
@@ -29,12 +29,13 @@ describe(runGuard, () => {
 	})
 
 	it("asks about the account pi is signed into, with that account's token", async () => {
-		loadConfig.mockReturnValue({ logins: { pi: 'pi-account' } })
+		loadConfig.mockReturnValue({ endpoint: 'http://127.0.0.1:9', logins: { pi: 'pi-account' } })
 		const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ blocked: true }))
 		const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
 		await expect(runGuard('pi')).resolves.toBe(2)
 		expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9/api/v1/limits?account=pi-account', {
 			headers: { 'x-api-key': 'token-pi-account' },
+			redirect: 'error',
 			signal: expect.any(AbortSignal),
 		})
 		fetch.mockRestore()
@@ -53,6 +54,17 @@ describe(blockMessage, () => {
 		expect(
 			blockMessage({ blocked: true, blockedModel: 'Fable', blockedPct: 101, blockedWindow: 'weekly' }),
 		).toContain('101% of its Fable weekly budget')
+	})
+
+	it('prints a group name as plain text, without the escape sequences it may carry', () => {
+		const msg = blockMessage({
+			blocked: true,
+			blockedModel: 'Fa\u0007ble',
+			group: 'ops\u001B[2J\u001B]0;x\u0007\r\n',
+		})
+		expect(msg).toContain('"ops[2J]0;x" has used 100% of its Fable 5h budget')
+		// oxlint-disable-next-line no-control-regex -- the assertion is that none are left
+		expect(msg).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/)
 	})
 
 	// Fail-open is the whole safety property: a tracker outage, an old server, or

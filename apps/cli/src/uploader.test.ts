@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsReport } from './claude-limits.js'
 import type { BatchPayload, Config } from './types.js'
-import { fetchGroupLimits, postLimits, uploadBatch } from './uploader.js'
+import { fetchGroupLimits, postLimits, uploadBatch, wireBody } from './uploader.js'
 
 const cfg: Config = {
 	batchSize: 100,
+	accountTokens: {},
+	agentDir: null,
+	logins: {},
+	endpoint: 'https://usagefleet.com',
 	desktopDir: null,
 	jcodeDir: null,
 	pjDir: null,
@@ -29,6 +33,15 @@ function mockFetch(status: number, body = '{}') {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe(wireBody, () => {
+	it('sends a record without its working directory', () => {
+		const record = { cwd: '/Users/me/clients/acme', gitBranch: 'main', uuid: 'u1' }
+		const sent = JSON.parse(wireBody({ ...payload, records: [record as never] })) as { records: object[] }
+		expect(sent.records).toStrictEqual([{ gitBranch: 'main', uuid: 'u1' }])
+		expect(wireBody({ ...payload, records: [record as never] })).not.toContain('acme')
+	})
+})
 
 describe('uploadBatch failure classification', () => {
 	it('leaves a failed empty status batch to the next heartbeat', async () => {
@@ -112,6 +125,19 @@ describe(postLimits, () => {
 		sevenDayResetsAt: null,
 		source: 'sub',
 	}
+
+	it('uses only the origin loaded with the token and refuses redirects on every leg', async () => {
+		const paired = { ...cfg, endpoint: 'https://self.example' }
+		mockFetch(307)
+		await uploadBatch(payload, paired)
+		await postLimits(report, paired)
+		await fetchGroupLimits(paired)
+		for (const [url, options] of vi.mocked(fetch).mock.calls) {
+			expect(url).toMatch(/^https:\/\/self\.example\/api\/v1\//)
+			expect(options?.redirect).toBe('error')
+		}
+		expect(fetch).toHaveBeenCalledTimes(3)
+	})
 
 	it('2xx → ok', async () => {
 		mockFetch(200)

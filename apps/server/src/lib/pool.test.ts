@@ -2,31 +2,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as DbModule from '../db'
 import type { Device } from '../db/schema'
 import type * as DataModule from './data'
-import type { GroupBlock } from './data'
 
-// The pool's accounts are the only rows sendPool reads when no reply carries limits or usage.
+const booked = vi.fn<(usage: unknown) => void>()
 let accounts: { id: string; provider: 'claude'; poolPriority: number | null }[] = []
 
 // Cast as in device-auth.test.ts: the stub is the query builder under test.
 vi.mock(import('../db'), () => ({
 	db: {
+		insert: () => ({ values: (usage: unknown) => ({ onConflictDoNothing: async () => booked(usage) }) }),
 		select: () => ({ from: () => ({ where: () => ({ orderBy: async () => accounts }) }) }),
 	} as unknown as typeof DbModule.db,
 }))
 vi.mock(import('./pool-oauth'), () => ({ poolAccessToken: async account => `token-${account.id}` }))
 vi.mock(import('./cli-version'), () => ({ cliVersion: async () => '1.0.0' }))
-// The limit the device's group used up on the whole pool, as deviceBlock reports it.
-let groupBlocked: GroupBlock | null = null
+let dashboard: ReturnType<typeof DataModule.stackForBlock> = null
 vi.mock(import('./data'), async importOriginal => ({
 	...(await importOriginal()),
-	deviceBlock: () => groupBlocked,
 	getLiveDashboards: Object.assign(async () => [], { size: () => 0 }),
+	configuredSlice: async () => null,
+	loadRollingCostBlock: async () => null,
 	loadGuardSwitches: async () => ({ blockOnSessionLimit: true, blockOnWeeklyLimit: true }),
-	// Cast as the db stub: deviceBlock above is what reads it.
-	stackForBlock: () => ({ modelLimits: [] }) as unknown as ReturnType<typeof DataModule.stackForBlock>,
+	stackForBlock: () => dashboard,
 }))
 
-const { sendPool } = await import('./pool')
+const { readClosing, sendPool } = await import('./pool')
 
 const device = { groupId: null, id: 'd1', userId: 'u1' } as Device
 
@@ -35,6 +34,7 @@ const pooled = (...ids: string[]) =>
 		fiveHourPct: 10,
 		fiveHourResetsAt: null,
 		id,
+		limitsReportedAt: new Date(),
 		oauthSealed: 'sealed',
 		poolPriority: null,
 		provider: 'claude' as const,
@@ -49,7 +49,7 @@ function upstream(answers: Record<string, (number | Response)[]>) {
 		const id = init.headers.authorization?.replace('Bearer token-', '') ?? ''
 		asked.push(id)
 		const answer = answers[id]?.shift() ?? 200
-		return typeof answer === 'number' ? Response.json({}, { status: answer }) : answer
+		return typeof answer === 'number' ? new Response(null, { status: answer }) : answer
 	})
 	return asked
 }
@@ -65,10 +65,86 @@ const send = (session: string, model = 'claude-sonnet-4-5') =>
 
 afterEach(() => {
 	vi.unstubAllGlobals()
-	groupBlocked = null
+	vi.restoreAllMocks()
+	booked.mockClear()
+	dashboard = null
+})
+
+describe(readClosing, () => {
+	const bytes = (text: string) => new TextEncoder().encode(text)
+
+	it('reads the closing event a reply still had to send, then stops at its end', async () => {
+		const upstream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(bytes('last words'))
+				controller.enqueue(bytes('usage'))
+				controller.close()
+			},
+		}).getReader()
+		const seen: string[] = []
+		await readClosing(upstream, chunk => seen.push(new TextDecoder().decode(chunk)), 1000)
+		expect(seen).toStrictEqual(['last words', 'usage'])
+	})
+
+	it('gives up after the grace on a reply that keeps generating', async () => {
+		const upstream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(bytes('more'))
+			},
+		}).getReader()
+		const seen: Uint8Array[] = []
+		const started = Date.now()
+		await readClosing(upstream, chunk => seen.push(chunk), 50)
+		expect(seen).toHaveLength(1)
+		expect(Date.now() - started).toBeLessThan(1000)
+	})
 })
 
 describe(sendPool, () => {
+	it('reads the closing usage once when a disconnect races an in-flight pull', async () => {
+		accounts = pooled('stream')
+		const client = new AbortController()
+		let stream!: ReadableStreamDefaultController<Uint8Array>
+		const upstreamBody = new ReadableStream<Uint8Array>({
+			start(controller) {
+				stream = controller
+			},
+		})
+		const event = (value: object) => stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(value)}\n\n`))
+		vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+			init.signal?.addEventListener('abort', () => stream.error(new Error('aborted')))
+			return new Response(upstreamBody, { headers: { 'content-type': 'text/event-stream' } })
+		})
+		const result = await sendPool(device, new Request('http://pool.test', { signal: client.signal }), {
+			clientStreams: true,
+			path: '/messages',
+			payload: { model: 'claude', stream: true },
+			provider: 'claude',
+			reply: 'native',
+		})
+		const reader = result.body!.getReader()
+		event({ message: { id: 'm', model: 'claude', usage: { input_tokens: 7 } }, type: 'message_start' })
+		await reader.read()
+		const pending = reader.read()
+		client.abort()
+		event({ type: 'message_delta', usage: { output_tokens: 80 } })
+		stream.close()
+		await expect(pending).resolves.toMatchObject({ done: true })
+		await vi.waitFor(() => expect(booked).toHaveBeenCalledOnce())
+		expect(booked).toHaveBeenCalledWith(
+			expect.objectContaining({ inputTokens: 7, outputTokens: 80, uuid: 'pool:m' }),
+		)
+	})
+
+	it('warns without logging reply content when the provider sent no usable counters', async () => {
+		accounts = pooled('missing')
+		const warn = vi.spyOn(console, 'warn').mockReturnValue()
+		upstream({ missing: [Response.json({ content: 'sensitive' })] })
+		await send('missing')
+		expect(booked).not.toHaveBeenCalled()
+		expect(warn).toHaveBeenCalledWith('pool: claude reply ended without usable usage')
+	})
+
 	it('applies a manual reorder to an existing session and fails over on 429', async () => {
 		accounts = pooled('original', 'preferred')
 		const asked = upstream({ preferred: [429] })
@@ -130,16 +206,41 @@ describe(sendPool, () => {
 		expect(asked).toStrictEqual(['capped-6', 'capped-6'])
 	})
 
-	it('refuses without asking upstream when the group used up its slice of the pool', async () => {
+	it.each([
+		{ weeklyBudgetPct: 104, weeklyCostUsd: 0, reason: 'weekly budget' },
+		{ weeklyBudgetPct: 0, weeklyCostUsd: 26, reason: 'weekly $25 cost limit' },
+	])('keeps blocking on the $reason after 15 quiet minutes', async ({ weeklyBudgetPct, weeklyCostUsd, reason }) => {
 		accounts = pooled('over-10', 'free-10')
 		const resetsAt = new Date(Date.now() + 3_600_000)
-		groupBlocked = { costLimitUsd: null, model: null, pct: 104, resetsAt, window: 'weekly' }
+		dashboard = {
+			connected: true,
+			fiveHourResetsAt: null,
+			groups: [
+				{
+					groupId: device.groupId,
+					name: 'group',
+					sessionAccountPct: 0,
+					sessionBudgetPct: 0,
+					sessionCostLimitUsd: null,
+					sessionCostUsd: 0,
+					slicePct: 50,
+					watchOnly: false,
+					weeklyAccountPct: weeklyBudgetPct / 2,
+					weeklyBudgetPct,
+					weeklyCostLimitUsd: 25,
+					weeklyCostUsd,
+				},
+			],
+			modelLimits: [],
+			reportedAt: new Date(Date.now() - 3_600_000),
+			sevenDayResetsAt: resetsAt,
+		}
 		const asked = upstream({})
 		const res = await send('s10')
 		expect(res.status).toBe(429)
 		expect(res.headers.get('x-should-retry')).toBe('false')
 		await expect(res.json()).resolves.toMatchObject({
-			error: { message: expect.stringContaining('104% of its weekly budget') },
+			error: { message: expect.stringContaining(`104% of its ${reason}`) },
 		})
 		expect(asked).toStrictEqual([])
 	})

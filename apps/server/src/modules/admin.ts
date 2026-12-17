@@ -2,7 +2,7 @@ import { desc, eq, sql } from 'drizzle-orm'
 import { db } from '../db'
 import { devices, user, userSettings } from '../db/schema'
 import { createAccount, setPassword } from '../lib/accounts'
-import { assertDeletable } from '../lib/auth'
+import { assertDeletable, deleteViewersOf } from '../lib/auth'
 import { ensureSettings, getDashboardOverview } from '../lib/data'
 import { parseDeviceLimit } from '../lib/device-limit'
 import { isAdminEmail } from '../lib/flags'
@@ -86,6 +86,7 @@ export const adminWebRoutes = adminModule('/api/web/admin')
 			throw httpError(404, 'User not found')
 		}
 		assertDeletable(target)
+		await deleteViewersOf(target.id)
 		// Sessions, devices, groups and usage all cascade from the user row.
 		await db.delete(user).where(eq(user.id, target.id))
 	})

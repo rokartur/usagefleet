@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { installAgentPlugin, uninstallAgentPlugin } from './agent-plugin.js'
 import { endpoint, loadConfig } from './config.js'
 import { installPromptHook, uninstallPromptHook } from './hook.js'
 import { installJcodeGuards, uninstallJcodeGuards } from './jcode-hook.js'
+import { windowsSystemTool } from './os.js'
 import { installPiGuard, uninstallPiGuard } from './pi-hook.js'
 import { readStore, storePath, updateStore } from './store.js'
 import type { Config } from './types.js'
@@ -181,6 +182,41 @@ function presentEnv(): [string, string][] {
 	)
 }
 
+/**
+ * What the unit carries from the install shell. The store names the server (`login --endpoint`),
+ * and the unit must never hold a token that can outlive it:
+ *
+ * - The service starts without the shell's `XDG_CONFIG_HOME`, so a store that is not at the path
+ *   a bare process resolves is pinned with `USAGEFLEET_CONFIG`. Unpinned, the service finds no
+ *   store there, falls back to the hosted server and reports the baked token and this machine's
+ *   usage to it.
+ * - A token another server issued (and an agent-only one) is left out of the unit: with the
+ *   store gone the service then has no token and stops, where a baked one would report to the
+ *   hosted server. A hosted token stays, so a lost store only costs the tail offsets.
+ */
+export function serviceEnv(
+	present: [string, string][],
+	cfg: Pick<Config, 'only' | 'storePath'>,
+	selfHosted: boolean,
+	homeStore = join(homedir(), '.config', 'usagefleet', 'config.json'),
+): [string, string][] {
+	const agent = cfg.only === 'agent'
+	const env = present.filter(([key]) => {
+		if (key === 'USAGEFLEET_CONFIG') {
+			return false
+		}
+		if (key === 'USAGEFLEET_TOKEN') {
+			return !agent && !selfHosted
+		}
+		return !agent || !EXTRA_PASSTHROUGH_ENV.has(key)
+	})
+	const store = resolve(cfg.storePath)
+	if (agent || selfHosted || store !== homeStore) {
+		env.push(['USAGEFLEET_CONFIG', store])
+	}
+	return env
+}
+
 /** Escape a string for a VBScript double-quoted literal (only `"` is special). */
 function vbs(s: string): string {
 	return `"${s.replaceAll('"', '""')}"`
@@ -197,7 +233,7 @@ function vbs(s: string): string {
 export function windowsLauncherVbs(prog: string[], env: [string, string][], logPath: string): string {
 	const quoted = prog.map(p => `"${p}"`).join(' ')
 	// `cmd /c ""prog" args > "log""` is cmd's canonical form for quoted paths.
-	const cmdLine = `cmd /c "${quoted} > "${logPath}" 2>&1"`
+	const cmdLine = `"${windowsSystemTool('cmd')}" /d /c "${quoted} > "${logPath}" 2>&1"`
 	const envLines = env
 		// A newline would end the VBS statement; such a value can't be represented.
 		.filter(([, v]) => !/[\r\n]/.test(v))
@@ -263,7 +299,7 @@ export function windowsTaskXml(vbsPath: string, userId: string): string {
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>wscript.exe</Command>
+      <Command>${xml(windowsSystemTool('wscript'))}</Command>
       <Arguments>//B //Nologo "${xml(vbsPath)}"</Arguments>
     </Exec>
   </Actions>
@@ -280,7 +316,7 @@ function windowsUserId(): string {
 
 function schtasks(...args: string[]): boolean {
 	try {
-		execFileSync('schtasks', args, { stdio: 'ignore' })
+		execFileSync(windowsSystemTool('schtasks'), args, { stdio: 'ignore' })
 		return true
 	} catch {
 		return false
@@ -307,7 +343,7 @@ export function install(): void {
 		cfg = loadConfig()
 	} catch (error) {
 		console.error(fail('config', (error as Error).message))
-		console.error(hint('  usagefleet login <device-token>'))
+		console.error(hint('  usagefleet login --token-stdin'))
 		return process.exit(1)
 	}
 
@@ -342,16 +378,9 @@ export function install(): void {
 	if (shadow) {
 		console.log(warn('path', `another usagefleet runs first · rm ${tilde(shadow)}`))
 	}
-	// Keep the device token and scope together. A missing store must never
-	// leave a service with a working token and the default (all) scope.
-	const env = presentEnv().filter(
-		([key]) =>
-			cfg.only !== 'agent' ||
-			(!EXTRA_PASSTHROUGH_ENV.has(key) && key !== 'USAGEFLEET_TOKEN' && key !== 'USAGEFLEET_CONFIG'),
-	)
-	if (cfg.only === 'agent') {
-		env.push(['USAGEFLEET_CONFIG', cfg.storePath])
-	}
+	// Keep the device token, its server and its scope together (serviceEnv). A missing store must
+	// never leave a service with a working token and the default (all) scope or the hosted server.
+	const env = serviceEnv(presentEnv(), cfg, stored.endpoint !== undefined)
 	installGuards(cfg.only)
 
 	if (process.platform === 'darwin') {
@@ -520,13 +549,24 @@ WantedBy=default.target
 			schtasks('/create', '/tn', TASK, '/xml', xmlPath, '/f') ||
 			// Fallback for hosts that reject the XML (locale/schema quirks): a plain
 			// onlogon task. Same launcher, minus restart-on-failure.
-			schtasks('/create', '/tn', TASK, '/sc', 'onlogon', '/f', '/tr', `wscript.exe //B //Nologo "${vbsPath}"`)
+			schtasks(
+				'/create',
+				'/tn',
+				TASK,
+				'/sc',
+				'onlogon',
+				'/f',
+				'/tr',
+				`"${windowsSystemTool('wscript')}" //B //Nologo "${vbsPath}"`,
+			)
 		rmSync(xmlPath, { force: true })
 
 		if (!created) {
 			console.error(fail('service', 'scheduled task rejected · register it manually'))
 			console.error(
-				hint(`  schtasks /create /tn ${TASK} /sc onlogon /tr "wscript.exe //B //Nologo \\"${vbsPath}\\""`),
+				hint(
+					`  schtasks /create /tn ${TASK} /sc onlogon /tr "\\"${windowsSystemTool('wscript')}\\" //B //Nologo \\"${vbsPath}\\""`,
+				),
 			)
 			process.exit(1)
 		}
@@ -597,7 +637,7 @@ export function serviceStatus(): ServiceStatus {
 
 	if (process.platform === 'win32') {
 		// schtasks prints its labels and states in the UI language; the State enum name does not change.
-		const out = query('powershell.exe', [
+		const out = query(windowsSystemTool('powershell'), [
 			'-NoProfile',
 			'-NonInteractive',
 			'-Command',
@@ -656,8 +696,10 @@ export function uninstall(): void {
 		}
 		removeStableBin()
 		rmSync(notifierAppPath(), { force: true, recursive: true })
+		// The plist too: launchd loads every agent in the folder at the next login (RunAtLoad), so a
+		// plist left behind restarts the collector, and it holds the device token.
+		rmSync(path, { force: true })
 		console.log(step('removed', 'launchd agent · notification app'))
-		console.log(row('leftover', `${tilde(path)} · delete to fully clean up`))
 		return
 	}
 	if (process.platform === 'linux') {
@@ -669,8 +711,9 @@ export function uninstall(): void {
 			/* ignore */
 		}
 		removeStableBin()
+		// The unit file holds the device token (and ANTHROPIC_API_KEY when it was set).
+		rmSync(systemdUnitPath(), { force: true })
 		console.log(step('removed', 'systemd unit'))
-		console.log(row('leftover', `${tilde(systemdUnitPath())} · delete to fully clean up`))
 		return
 	}
 	if (process.platform === 'win32') {

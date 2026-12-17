@@ -30,16 +30,25 @@ export function blockMessage(view: GuardView): string | null {
 		return null
 	}
 	const window = view.blockedWindow === 'weekly' ? 'weekly' : '5h'
-	const limit = view.blockedModel ? `${view.blockedModel} ${window}` : window
+	const model = plain(view.blockedModel)
+	const limit = model ? `${model} ${window}` : window
 	const s = (view.blockedPct ?? 100).toFixed(1)
 	const pct = s.endsWith('.0') ? s.slice(0, -2) : s
-	const group = view.group ? `"${view.group}"` : 'this group'
+	const name = plain(view.group)
+	const group = name ? `"${name}"` : 'this group'
 	const until = view.blockedUntil ? new Date(view.blockedUntil) : null
 	const resets =
 		until && !Number.isNaN(until.getTime())
 			? ` Resets ${until.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}.`
 			: ''
 	return `usagefleet: ${group} has used ${pct}% of its ${limit} budget, so new prompts are blocked.${resets}`
+}
+
+/** A server-sent label as terminal text: a group name is free-form, and this message is written
+ *  to the terminal of everyone in the group, so control characters (escape sequences) are dropped. */
+function plain(label: unknown): string {
+	// oxlint-disable-next-line no-control-regex -- control characters are exactly what this removes
+	return typeof label === 'string' ? label.replaceAll(/[\u0000-\u001F\u007F-\u009F]/g, '').slice(0, 200) : ''
 }
 
 /**
@@ -68,8 +77,9 @@ export async function runGuard(harness: Harness = 'claude'): Promise<number> {
 	const extId = harness === 'claude' ? detectClaudeAccount()?.extId : cfg.logins[harness]
 	let view: GuardView | null
 	try {
-		const res = await fetch(limitsUrl(extId), {
+		const res = await fetch(limitsUrl(cfg.endpoint, extId), {
 			headers: { 'x-api-key': tokenFor(cfg, extId) },
+			redirect: 'error',
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		})
 		if (!res.ok) {

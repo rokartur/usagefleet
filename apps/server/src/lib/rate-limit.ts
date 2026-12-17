@@ -1,6 +1,7 @@
 // Lightweight in-memory fixed-window rate limiter. Adequate for a self-hosted
 // single-instance deployment; swap for a shared store if you scale horizontally.
 
+import { BlockList, isIP } from 'node:net'
 import { type } from 'arktype'
 import type { Type } from 'arktype'
 
@@ -24,7 +25,57 @@ export interface RateResult {
  *  exhaust memory (and cannot make the prune below an unbounded scan). */
 const MAX_BUCKETS = 10_000
 
-export function rateLimit(key: string, limit: number, windowMs: number): RateResult {
+// These keys are issued by the server, unlike the address keys in the request limiter.
+// Keep them separate so a burst of new addresses cannot reset a partly spent day.
+const daily = new Map<string, { count: number; resetAt: number }>()
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Reject an exhausted device before buffering its next upload. The check is
+ *  only an optimisation, since other uploads may pass while the body arrives. */
+export function rowsExhausted(key: string, limit: number): boolean {
+	const bucket = daily.get(key)
+	return bucket !== undefined && bucket.resetAt > Date.now() && bucket.count >= limit
+}
+
+/** How many keys hold a day's budget at once: every device and account of a large server, at ~100 bytes each. */
+const MAX_DAILY = 100_000
+
+/** Reserve before yielding to the insert. Settle against the same bucket even if
+ *  the insert finishes after expiry and a new budget has already opened. */
+export function reserveRows(key: string, limit: number, rows: number) {
+	const now = Date.now()
+	let bucket = daily.get(key)
+	if (!bucket || bucket.resetAt <= now) {
+		// All windows have the same duration, so insertion order is expiry order,
+		// once a key that opens a new day leaves its old place in that order.
+		daily.delete(key)
+		for (const [id, entry] of daily) {
+			if (entry.resetAt > now) {
+				break
+			}
+			daily.delete(id)
+		}
+		if (daily.size >= MAX_DAILY) {
+			// Only a signed-in device mints a key, so a full table is a server this large, not a flood of
+			// strangers. Its next device uploads uncounted: refusing it would hold back honest usage for a day.
+			return () => {
+				// nothing was reserved, so nothing settles
+			}
+		}
+		bucket = { count: 0, resetAt: now + DAY_MS }
+		daily.set(key, bucket)
+	}
+	if (bucket.count + rows > limit) {
+		return null
+	}
+	bucket.count += rows
+	return (stored: number) => {
+		bucket.count -= rows - stored
+	}
+}
+
+/** `cost` is what the call spends: 1 for a request, or a count (rows stored) for a volume budget. */
+export function rateLimit(key: string, limit: number, windowMs: number, cost = 1): RateResult {
 	const now = Date.now()
 
 	if (buckets.size >= MAX_BUCKETS) {
@@ -56,7 +107,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateRes
 		b = { count: 0, limit, resetAt: now + windowMs }
 		buckets.set(key, b)
 	}
-	b.count += 1
+	b.count += cost
 	if (b.count > limit) {
 		return {
 			ok: false,
@@ -74,6 +125,109 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateRes
 export function proxyTrusted(): boolean {
 	const trust = process.env.TRUST_PROXY
 	return !!trust && trust !== 'false' && trust !== '0'
+}
+
+/**
+ * `TRUSTED_PROXIES` as better-auth will accept it: the addresses (IPs or CIDR ranges) of the proxies
+ * that appear inside `X-Forwarded-For`. It cannot read `TRUST_PROXY`, which is a hop count, so this
+ * is a second knob for the same promise: the app port is reachable only through those proxies.
+ *
+ * Entries are validated here because better-auth drops malformed ones with only a log line.
+ * Counting the raw strings would let a typo read as "configured" while the effective list is empty.
+ */
+export function trustedProxies(raw = process.env.TRUSTED_PROXIES ?? ''): string[] {
+	return raw
+		.split(',')
+		.map(entry => entry.trim())
+		.filter(entry => {
+			// Mirrors better-auth's own parseCIDR: split on the LAST slash, digits only in the
+			// prefix. A looser check would accept "10.0.0.0/" or "/0x8", which it drops, and a list
+			// that parses here but not there is the silent half-configuration this exists to prevent.
+			const slash = entry.lastIndexOf('/')
+			const version = isIP(slash === -1 ? entry : entry.slice(0, slash))
+			if (!version) {
+				return false
+			}
+			if (slash === -1) {
+				return true
+			}
+			const prefix = entry.slice(slash + 1)
+			return /^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)
+		})
+}
+
+function family(address: string): 'ipv4' | 'ipv6' | null {
+	const version = isIP(address)
+	return version === 4 ? 'ipv4' : version === 6 ? 'ipv6' : null
+}
+
+function blockList(proxies: string[]): BlockList {
+	const list = new BlockList()
+	for (const entry of proxies) {
+		const slash = entry.lastIndexOf('/')
+		const address = slash === -1 ? entry : entry.slice(0, slash)
+		const type = family(address)
+		if (type && slash === -1) {
+			list.addAddress(address, type)
+		} else if (type) {
+			list.addSubnet(address, Number(entry.slice(slash + 1)), type)
+		}
+	}
+	return list
+}
+
+export type ChainFault = 'short' | 'unlisted' | 'proxy'
+
+/**
+ * Where a forwarded chain contradicts the two proxy settings, or null when it agrees with them.
+ * The settings state one promise twice, so a real chain can check one against the other:
+ * - `short`: fewer addresses than `hops`. The count is too high: a proxy replaces the header where
+ *   the count expects it to append.
+ * - `unlisted`: an address right of the one taken as the caller is not a listed proxy. Something
+ *   other than a proxy wrote the entry being trusted: the count is too high, the list is incomplete,
+ *   or the request came around the proxy. The one fault where a caller may pick its own bucket.
+ * - `proxy`: the address taken as the caller is itself a listed proxy. The count is too low, and
+ *   callers share their proxy's bucket.
+ * An empty list checks only the length: the count alone names no address.
+ */
+export function chainFault(parts: string[], hops: number, proxies: string[]): ChainFault | null {
+	if (parts.length < hops) {
+		return 'short'
+	}
+	if (proxies.length === 0) {
+		return null
+	}
+	const list = blockList(proxies)
+	const listed = (address: string) => {
+		const type = family(address)
+		return type !== null && list.check(address, type)
+	}
+	if (parts.slice(parts.length - hops + 1).some(address => !listed(address))) {
+		return 'unlisted'
+	}
+	return listed(parts[parts.length - hops] ?? '') ? 'proxy' : null
+}
+
+const FAULT_TEXT: Record<ChainFault, string> = {
+	proxy: "TRUST_PROXY took an address listed in TRUSTED_PROXIES for the caller: the hop count is too low, so callers share their proxy's rate-limit bucket.",
+	short: 'X-Forwarded-For held fewer addresses than TRUST_PROXY counts: the hop count is too high, so those callers share one rate-limit bucket.',
+	unlisted:
+		'an address right of the caller in X-Forwarded-For is not in TRUSTED_PROXIES: TRUST_PROXY is too high, the list is incomplete, or the app port is reachable without the proxy. A caller may be choosing its own rate-limit bucket.',
+}
+
+const reported = new Set<ChainFault>()
+
+/** Once per fault and process, and never the addresses: a misconfiguration is one fact, and the
+ *  log is not a place for callers' IPs. Production only, like the boot warning in auth.ts. */
+function reportChain(parts: string[], hops: number): void {
+	if (process.env.NODE_ENV !== 'production' || reported.size === 3) {
+		return
+	}
+	const fault = chainFault(parts, hops, trustedProxies())
+	if (fault && !reported.has(fault)) {
+		reported.add(fault)
+		console.warn(`[usagefleet] ${FAULT_TEXT[fault]} See .env.example.`)
+	}
 }
 
 /**
@@ -119,12 +273,35 @@ export function clientIp(req: Request): string {
 			.split(',')
 			.map(s => s.trim())
 			.filter(Boolean)
+		reportChain(parts, hops)
 		const client = parts[parts.length - hops]
 		if (client) {
 			return client
 		}
 	}
 	return 'anon'
+}
+
+/**
+ * The request as better-auth may see it. Its own throttle (3 sign-ins per 10 s) believes an
+ * `X-Forwarded-For` of exactly one address even with no proxy configured, so on a port reachable
+ * without a proxy every caller would pick its bucket and guess passwords unthrottled. With no
+ * trusted proxy the header is the client's own word, and it is replaced by `peer`, the address the
+ * connection came from. Dropping it alone left every caller in one bucket, where three wrong
+ * sign-ins from anyone locked the form for everyone. Behind a proxy nobody declared, `peer` is the
+ * proxy and the bucket is shared again, which is what `.env.example` promises for `TRUST_PROXY=false`.
+ */
+export function withoutForgedIp(req: Request, peer?: string): Request {
+	if (proxyTrusted() || (!peer && !req.headers.has('x-forwarded-for'))) {
+		return req
+	}
+	const headers = new Headers(req.headers)
+	if (peer) {
+		headers.set('x-forwarded-for', peer)
+	} else {
+		headers.delete('x-forwarded-for')
+	}
+	return new Request(req, { headers })
 }
 
 export function tooMany(retryAfter: number): Response {
@@ -140,6 +317,35 @@ export function budgetExhausted(key: string, limit: number): boolean {
 	return b !== undefined && b.resetAt > Date.now() && b.count >= limit
 }
 
+/** The most a web or sign-in request carries: a form, a push subscription, a password. */
+const WEB_BODY_MAX = 256 * 1024
+
+/**
+ * The response that refuses a body the web routes will not take, or undefined. Elysia and better-auth
+ * buffer and parse a body before any session or origin check, so without this an anonymous caller
+ * makes the server hold the listener's whole 33 MB each time. The collector and pool routes cap
+ * their own bodies after the device token is checked.
+ */
+export function oversizedWebBody(request: Request): Response | undefined {
+	if (new URL(request.url).pathname.startsWith('/api/v1/')) {
+		return undefined
+	}
+	const declared = request.headers.get('content-length')
+	// A body of unknown length is one no browser sends here; its size could only be counted by reading it.
+	const unknown = declared === null && request.headers.has('transfer-encoding')
+	if (unknown || Number(declared ?? 0) > WEB_BODY_MAX) {
+		return Response.json({ error: 'payload too large' }, { headers: { 'cache-control': 'no-store' }, status: 413 })
+	}
+	return undefined
+}
+
+/** Bodies being read right now, per sender. An entry lives only while a read is open, so the map stays small. */
+const reading = new Map<string, number>()
+/** A machine running a dozen agents still reads its bodies one or two at a time: a read takes milliseconds. */
+const MAX_READING = 8
+/** Past this a body is not arriving, it is being held open. */
+const READ_DEADLINE_MS = 60_000
+
 /**
  * Read and JSON-parse a request body, refusing to buffer more than `maxBytes`.
  *
@@ -150,15 +356,22 @@ export function budgetExhausted(key: string, limit: number): boolean {
  * Takes the caller's schema so the whole "body → typed value, or a response to
  * return" job lives here: every failure (too big, not JSON, wrong shape) comes
  * back as a ready `Response`, and `value` arrives parsed rather than `unknown`.
+ *
+ * `sender` names who is uploading, for the bodies of megabytes: the cap bounds one body, and only
+ * a count of the bodies one sender has in flight, each with a deadline, bounds what they hold together.
  */
 export async function readJsonCapped<S extends Type>(
 	req: Request,
 	maxBytes: number,
 	schema: S,
+	sender?: string,
 ): Promise<{ ok: true; value: S['infer'] } | { ok: false; response: Response }> {
 	const declared = Number(req.headers.get('content-length') ?? 0)
 	if (Number.isFinite(declared) && declared > maxBytes) {
 		return tooBig()
+	}
+	if (sender !== undefined && (reading.get(sender) ?? 0) >= MAX_READING) {
+		return { ok: false, response: tooMany(1) }
 	}
 
 	const reader = req.body?.getReader()
@@ -168,6 +381,17 @@ export async function readJsonCapped<S extends Type>(
 
 	const chunks: Uint8Array[] = []
 	let total = 0
+	let late = false
+	const deadline =
+		sender === undefined
+			? undefined
+			: setTimeout(() => {
+					late = true
+					void reader.cancel().catch(() => null)
+				}, READ_DEADLINE_MS)
+	if (sender !== undefined) {
+		reading.set(sender, (reading.get(sender) ?? 0) + 1)
+	}
 	try {
 		for (;;) {
 			const { done, value } = await reader.read()
@@ -183,6 +407,19 @@ export async function readJsonCapped<S extends Type>(
 		}
 	} catch {
 		return badJson()
+	} finally {
+		clearTimeout(deadline)
+		if (sender !== undefined) {
+			const left = (reading.get(sender) ?? 1) - 1
+			if (left > 0) {
+				reading.set(sender, left)
+			} else {
+				reading.delete(sender)
+			}
+		}
+	}
+	if (late) {
+		return { ok: false, response: Response.json({ error: 'request body timed out' }, { status: 408 }) }
 	}
 
 	let raw: unknown

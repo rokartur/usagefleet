@@ -20,6 +20,7 @@ import { AutoRefresh } from '@/components/AutoRefresh'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import {
 	DeviceBlockingToggle,
+	DevicePoolToggle,
 	DeviceBulkBar,
 	DeviceNotifySelect,
 	RevokeDeviceButton,
@@ -46,7 +47,7 @@ function FleetRoute() {
 function FleetPage() {
 	const t = useTranslations('dash.devices')
 	const tGroups = useTranslations('dash.groups')
-	const { devices, enforced, groups, limit } = Route.useLoaderData()
+	const { devices, enforced, groups, limit, pool } = Route.useLoaderData()
 	const [showRevoked, setShowRevoked] = useState(false)
 	const [selected, setSelected] = useState(new Set<string>())
 	// Revoked devices don't hold a slot — must match createDevice's count.
@@ -283,7 +284,7 @@ function FleetPage() {
 										>
 											<RelativeTime date={d.lastSeenAt} />
 										</td>
-										<td className='py-3 pr-4 max-md:py-0'>
+										<td className='space-y-1.5 py-3 pr-4 max-md:py-0'>
 											{!d.revoked && (
 												<DeviceBlockingToggle
 													deviceId={d.id}
@@ -292,6 +293,13 @@ function FleetPage() {
 													disabled={
 														enforced && !groups.some(g => g.id === d.groupId && g.watchOnly)
 													}
+												/>
+											)}
+											{!d.revoked && pool && (
+												<DevicePoolToggle
+													deviceId={d.id}
+													deviceName={d.name}
+													enabled={d.poolEnabled}
 												/>
 											)}
 										</td>

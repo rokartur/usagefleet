@@ -42,6 +42,10 @@ function fixture(count: number): { cfg: Config; logPath: string } {
 	return {
 		cfg: {
 			batchSize: 100,
+			accountTokens: {},
+			agentDir: null,
+			logins: {},
+			endpoint: 'https://usagefleet.com',
 			desktopDir: null,
 			jcodeDir: join(dir, 'jcode'),
 			piDirs: [],

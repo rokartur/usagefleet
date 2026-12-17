@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { writeFileAtomic } from './atomic-write.js'
 import { step, tilde, warn } from './ui.js'
 
@@ -77,7 +77,7 @@ function agentBinary(): string | null {
 	const name = process.platform === 'win32' ? 'agent.exe' : 'agent'
 	const dirs = [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.local', 'bin')]
 	for (const dir of dirs) {
-		if (dir && existsSync(join(dir, name))) {
+		if (isAbsolute(dir) && existsSync(join(dir, name))) {
 			return join(dir, name)
 		}
 	}

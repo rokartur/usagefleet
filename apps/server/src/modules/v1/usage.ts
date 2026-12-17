@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { resolveClockOffset } from '@usagefleet/shared/usage/clock'
+import { POOL_UUID_PREFIX } from '@usagefleet/shared/usage/fold'
 import { type } from 'arktype'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../../db'
@@ -7,7 +8,7 @@ import { claudeAccounts, devices, usageEvents } from '../../db/schema'
 import { collectorDomain, visibleAccount } from '../../lib/collector-domain'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
-import { readJsonCapped } from '../../lib/rate-limit'
+import { readJsonCapped, reserveRows, rowsExhausted, tooMany } from '../../lib/rate-limit'
 
 const MAX_BODY = 8 * 1024 * 1024 // 8 MB (1000 records * generous per-record)
 
@@ -17,14 +18,35 @@ const MAX_BODY = 8 * 1024 * 1024 // 8 MB (1000 records * generous per-record)
 const ID = 200
 const LABEL = 512
 
-// The columns are int4, so each count has to fit on its own; 500M leaves plenty
-// of headroom over the ~1M a context window can actually produce. Summing is not
-// the constraint: `sum()` widens to bigint, and `ROW_TOTAL` in lib/data.ts casts
-// its first operand (keep that cast — rows predating this cap are still out there).
-const TOKENS = `0 <= number.integer <= 500000000 = 0` as const
+// One reply cannot hold more than its model's context: about a million tokens today. The ceiling
+// is ten times that, not the int4 column's two billion, because a log line is text any program on
+// the machine can write, and one line at the column's width would weigh as much in a group's cost
+// limits as hundreds of real replies. Summing is not the constraint: `sum()` widens to bigint, and
+// `ROW_TOTAL` in lib/data.ts casts its first operand (keep that cast: rows that predate this
+// ceiling are still out there). The collector skips a record past it (`fitRecord()`).
+const TOKENS = `0 <= number.integer <= 10000000 = 0` as const
 // Same bound without the `= 0` default: for the cache-TTL breakdown, absent
 // means "unknown, price as 5m", not zero.
-const TOKENS_OPT = `0 <= number.integer <= 500000000 | null` as const
+const TOKENS_OPT = `0 <= number.integer <= 10000000 | null` as const
+
+// Rows one device may store in a day. A token can post 240 batches of 1000 a minute, and every
+// row is kept and folded on each dashboard read; the heaviest real user stores about 4k a day
+// over all devices. Counted on rows stored, so a first run's discarded history spends none.
+const ROWS_PER_DAY = 200_000
+// Tokens one device may book in a day, over all four counts. The row budget alone leaves room for
+// two hundred thousand rows at the per-record ceiling, and a row's tokens are what weigh in its
+// group's share and cost limits. The 4k rows a day of the heaviest real user, each a full context
+// window, would be four billion.
+const TOKENS_PER_DAY = 50_000_000_000
+
+interface Counts {
+	inputTokens: number
+	outputTokens: number
+	cacheCreationTokens: number
+	cacheReadTokens: number
+}
+const sumOf = (rows: Counts[]) =>
+	rows.reduce((total, r) => total + r.inputTokens + r.outputTokens + r.cacheCreationTokens + r.cacheReadTokens, 0)
 
 const RecordSchema = type({
 	uuid: `1 <= string <= ${ID}`,
@@ -77,7 +99,12 @@ export async function POST(req: Request) {
 		return overDeviceLimit(device.id)
 	}
 
-	const body = await readJsonCapped(req, MAX_BODY, BatchSchema)
+	const rowsKey = `rows:${device.id}`
+	if (rowsExhausted(rowsKey, ROWS_PER_DAY)) {
+		return tooMany(600)
+	}
+
+	const body = await readJsonCapped(req, MAX_BODY, BatchSchema, device.id)
 	if (!body.ok) {
 		return body.response
 	}
@@ -97,7 +124,12 @@ export async function POST(req: Request) {
 	// A collector tails the machine's whole JSONL history on its first cycle, so a
 	// new device would otherwise backdate the dashboard with months of usage that
 	// predate the token. Counting starts when the token was issued.
-	const records = batch.records.filter(r => tsOf(r) >= device.createdAt.getTime())
+	//
+	// The pool's prefix is the server's own: a collector row under it would take the uuid first and
+	// the pool's booking of that reply would then be dropped as a duplicate.
+	const records = batch.records.filter(
+		r => tsOf(r) >= device.createdAt.getTime() && !r.uuid.startsWith(POOL_UUID_PREFIX),
+	)
 
 	// Counted over the whole batch, not the surviving rows: a badly skewed device
 	// is exactly the one whose rows also fail the filter above, and it is the case
@@ -146,12 +178,31 @@ export async function POST(req: Request) {
 			claudeVersion: r.version ?? null,
 			source: r.source ?? 'cli',
 		}))
-		const inserted = await db
-			.insert(usageEvents)
-			.values(rows)
-			.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
-			.returning({ id: usageEvents.id })
-		accepted = inserted.length
+		const settle = reserveRows(rowsKey, ROWS_PER_DAY, rows.length)
+		if (!settle) {
+			// The collector keeps its offsets on a 429 and asks again next cycle.
+			return tooMany(600)
+		}
+		const settleTokens = reserveRows(`tokens:${device.id}`, TOKENS_PER_DAY, sumOf(rows))
+		if (!settleTokens) {
+			settle(0)
+			return tooMany(600)
+		}
+		let storedTokens = 0
+		try {
+			const inserted = await db
+				.insert(usageEvents)
+				.values(rows)
+				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
+				.returning({ uuid: usageEvents.uuid })
+			accepted = inserted.length
+			// A duplicate row books nothing, so it spends nothing: a collector resending a batch is ordinary.
+			const stored = new Set(inserted.map(r => r.uuid))
+			storedTokens = sumOf(rows.filter(r => stored.has(r.uuid)))
+		} finally {
+			settle(accepted)
+			settleTokens(storedTokens)
+		}
 	}
 
 	await db
@@ -181,7 +232,7 @@ export async function POST(req: Request) {
 		// reason as `clamped`: makes a bad clock diagnosable with one curl.
 		clockOffsetMs: clock?.ms ?? null,
 		duplicates: records.length - accepted,
-		// Pre-activation rows are neither stored nor duplicates, so they get their
+		// Pre-activation rows (and any under the pool's uuid prefix) are neither stored nor duplicates, so they get their
 		// own count rather than inflating `duplicates` on a new device's first cycle.
 		skipped: batch.records.length - records.length,
 	})

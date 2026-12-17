@@ -2,8 +2,10 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { windowsSystemTool } from './os.js'
 import {
 	looksLikeCompiledBinary,
+	serviceEnv,
 	shadowingBinary,
 	stableNodePath,
 	windowsLauncherVbs,
@@ -112,6 +114,54 @@ describe(looksLikeCompiledBinary, () => {
 	})
 })
 
+describe(serviceEnv, () => {
+	const home = '/home/me/.config/usagefleet/config.json'
+	const shell: [string, string][] = [
+		['USAGEFLEET_TOKEN', 'uf_tok'],
+		['USAGEFLEET_INTERVAL', '30'],
+		['ANTHROPIC_API_KEY', 'sk-x'],
+	]
+	const names = (env: [string, string][]) => env.map(([key]) => key)
+
+	it('keeps a hosted install as it was: the token baked, no store path', () => {
+		expect(serviceEnv(shell, { only: undefined, storePath: home }, false, home)).toStrictEqual(shell)
+	})
+
+	it('pins a store the service would not find by itself (XDG_CONFIG_HOME in the install shell)', () => {
+		const env = serviceEnv(
+			shell,
+			{ only: undefined, storePath: '/home/me/cfg/usagefleet/config.json' },
+			false,
+			home,
+		)
+		expect(env).toContainEqual(['USAGEFLEET_CONFIG', '/home/me/cfg/usagefleet/config.json'])
+	})
+
+	it('never bakes a token another server issued: it travels only with the store that names that server', () => {
+		const env = serviceEnv(shell, { only: undefined, storePath: home }, true, home)
+		expect(names(env)).not.toContain('USAGEFLEET_TOKEN')
+		expect(env).toContainEqual(['USAGEFLEET_CONFIG', home])
+		expect(names(env)).toContain('ANTHROPIC_API_KEY')
+	})
+
+	it('carries one store path, the resolved one, whatever the shell exported', () => {
+		const env = serviceEnv(
+			[...shell, ['USAGEFLEET_CONFIG', '/w/work.json']],
+			{ storePath: '/w/work.json' },
+			false,
+			home,
+		)
+		expect(env.filter(([key]) => key === 'USAGEFLEET_CONFIG')).toStrictEqual([
+			['USAGEFLEET_CONFIG', '/w/work.json'],
+		])
+	})
+
+	it('gives an agent-only service the store and nothing that reads other harnesses', () => {
+		const env = serviceEnv(shell, { only: 'agent', storePath: home }, false, home)
+		expect(names(env)).toStrictEqual(['USAGEFLEET_INTERVAL', 'USAGEFLEET_CONFIG'])
+	})
+})
+
 describe(windowsLauncherVbs, () => {
 	const script = windowsLauncherVbs(
 		['C:\\Program Files\\usagefleet\\usagefleet.exe', 'watch'],
@@ -125,11 +175,11 @@ describe(windowsLauncherVbs, () => {
 	it('runs the collector hidden and logged, restarting it until it exits 0', () => {
 		// window style 0 = no console window; True = wait for its exit code.
 		// Unescaped, the VBS literal is the canonical cmd form:
-		//   cmd /c ""C:\..\usagefleet.exe" "watch" > "C:\logs\usagefleet.log" 2>&1"
+		//   cmd /d /c ""C:\..\usagefleet.exe" "watch" > "C:\logs\usagefleet.log" 2>&1"
 		expect(script).toContain(
 			[
 				'Do',
-				'\tIf sh.Run("cmd /c """"C:\\Program Files\\usagefleet\\usagefleet.exe"" ""watch"" > ""C:\\logs\\usagefleet.log"" 2>&1""", 0, True) = 0 Then Exit Do',
+				'\tIf sh.Run("""C:\\Windows\\System32\\cmd.exe"" /d /c """"C:\\Program Files\\usagefleet\\usagefleet.exe"" ""watch"" > ""C:\\logs\\usagefleet.log"" 2>&1""", 0, True) = 0 Then Exit Do',
 				'\tWScript.Sleep 30000',
 				'Loop',
 			].join('\r\n'),
@@ -147,6 +197,7 @@ describe(windowsTaskXml, () => {
 		const xml = windowsTaskXml('C:\\usagefleet\\watch.vbs', 'AC&ME\\me')
 		expect(xml).toContain('<UserId>AC&amp;ME\\me</UserId>')
 		expect(xml).toContain('<Arguments>//B //Nologo "C:\\usagefleet\\watch.vbs"</Arguments>')
+		expect(xml).toContain(`<Command>${windowsSystemTool('wscript')}</Command>`)
 		expect(xml).toContain('<LogonTrigger>')
 	})
 })

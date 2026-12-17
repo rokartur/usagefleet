@@ -289,35 +289,36 @@ export function withIdentity<B extends { system?: string | object[] }>(body: B) 
 }
 
 // Same bound as ingest: the usage_event columns are int4.
-const TOKENS = '0 <= number.integer <= 500000000'
-
-const usageShape = type({
-	'input_tokens?': TOKENS,
-	'output_tokens?': TOKENS,
-	'cache_creation_input_tokens?': TOKENS,
-	'cache_read_input_tokens?': TOKENS,
-	'cache_creation?': {
-		'ephemeral_5m_input_tokens?': TOKENS,
-		'ephemeral_1h_input_tokens?': TOKENS,
-	},
-	'service_tier?': 'string <= 200',
-})
-
+const tokenCount = type('0 <= number.integer <= 500000000')
+const count = (value: unknown) => (tokenCount.allows(value) ? value : null)
+const tier = type('string <= 200')
+const usageShape = type('Record<string, unknown>')
 const message = type({ id: '0 < string <= 200', model: 'string <= 200', usage: usageShape })
-
 const usageEvent = type({ type: "'message_start'", message }).or({ type: "'message_delta'", usage: usageShape })
 
-const usageColumns = (id: string, model: string, usage: typeof usageShape.infer) => ({
-	cacheCreation1hTokens: usage.cache_creation?.ephemeral_1h_input_tokens ?? null,
-	cacheCreation5mTokens: usage.cache_creation?.ephemeral_5m_input_tokens ?? null,
-	cacheCreationTokens: usage.cache_creation_input_tokens ?? 0,
-	cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-	inputTokens: usage.input_tokens ?? 0,
-	messageId: id,
-	model,
-	outputTokens: usage.output_tokens ?? 0,
-	serviceTier: usage.service_tier ?? null,
-})
+// Validate counters independently: a null optional breakdown or a malformed
+// service tier must not discard the provider's input and output totals.
+function usageColumns(id: string, model: string, usage: typeof usageShape.infer) {
+	const cache = usageShape.allows(usage.cache_creation) ? usage.cache_creation : {}
+	const input = count(usage.input_tokens)
+	const output = count(usage.output_tokens)
+	const creation = count(usage.cache_creation_input_tokens)
+	const read = count(usage.cache_read_input_tokens)
+	if (input === null && output === null && creation === null && read === null) {
+		return null
+	}
+	return {
+		cacheCreation1hTokens: count(cache.ephemeral_1h_input_tokens),
+		cacheCreation5mTokens: count(cache.ephemeral_5m_input_tokens),
+		cacheCreationTokens: creation ?? 0,
+		cacheReadTokens: read ?? 0,
+		inputTokens: input ?? 0,
+		messageId: id,
+		model,
+		outputTokens: output ?? 0,
+		serviceTier: tier.allows(usage.service_tier) ? usage.service_tier : null,
+	}
+}
 
 /** What a Messages reply that was not streamed cost, as `usage_event` columns; null when the body is no message. */
 export function messageUsage(body: unknown) {
@@ -332,25 +333,60 @@ export function messageUsage(body: unknown) {
 export function createUsageReader() {
 	let started: { id: string; model: string } | null = null
 	let usage: typeof usageShape.infer = {}
+	let events = 0
+	let closed = false
 
-	const push = createSseDataReader('"usage"', json => {
-		const event = usageEvent(json)
-		if (event instanceof type.errors) {
-			return
-		}
-		if (event.type === 'message_start') {
-			started = { id: event.message.id, model: event.message.model }
-			usage = event.message.usage
-		} else {
-			usage = { ...usage, ...event.usage }
-		}
-	})
+	const push = createSseDataReader(
+		'"usage"',
+		json => {
+			const event = usageEvent(json)
+			if (event instanceof type.errors) {
+				return
+			}
+			if (event.type === 'message_start') {
+				started = { id: event.message.id, model: event.message.model }
+				usage = { ...event.message.usage }
+				return
+			}
+			closed = true
+			// A partial delta must not overwrite previously reported counters with null.
+			for (const key of [
+				'input_tokens',
+				'output_tokens',
+				'cache_creation_input_tokens',
+				'cache_read_input_tokens',
+			]) {
+				const next = count(event.usage[key])
+				if (next !== null) {
+					usage[key] = next
+				}
+			}
+			if (usageShape.allows(event.usage.cache_creation)) {
+				usage.cache_creation = event.usage.cache_creation
+			}
+			if (tier.allows(event.usage.service_tier)) {
+				usage.service_tier = event.usage.service_tier
+			}
+		},
+		() => {
+			events += 1
+		},
+	)
 
 	return {
 		push,
 		/** The reply's usage as `usage_event` columns, or null when no `message_start` arrived. */
 		result() {
 			return started && usageColumns(started.id, started.model, usage)
+		},
+		/**
+		 * What a reply cut before its closing `message_delta` cost. The output total never arrived, so it
+		 * is put at one token an event, which is how the providers stream: an estimate, booked because a
+		 * reply that books nothing is free to whoever hangs up early.
+		 */
+		partial() {
+			const columns = started && usageColumns(started.id, started.model, usage)
+			return columns && !closed ? { ...columns, outputTokens: Math.max(columns.outputTokens, events) } : columns
 		},
 	}
 }
@@ -359,11 +395,15 @@ export function createUsageReader() {
  * Feeds each SSE `data:` line that contains `marker` to `onData` as parsed JSON. Thousands of
  * text deltas pass per reply, so lines without the marker are never parsed.
  */
-export function createSseDataReader(marker: string, onData: (json: unknown) => void) {
+export function createSseDataReader(marker: string, onData: (json: unknown) => void, onEvent?: () => void) {
 	const decoder = new TextDecoder()
 	let partialLine = ''
 	const readLine = (line: string) => {
-		if (!line.startsWith('data:') || !line.includes(marker)) {
+		if (!line.startsWith('data:')) {
+			return
+		}
+		onEvent?.()
+		if (!line.includes(marker)) {
 			return
 		}
 		let json: unknown
@@ -384,13 +424,7 @@ export function createSseDataReader(marker: string, onData: (json: unknown) => v
 }
 
 // OpenAI's Responses API, which Codex and Grok both speak. input_tokens includes the cached ones.
-const responsesUsage = type({
-	'input_tokens?': TOKENS,
-	'output_tokens?': TOKENS,
-	'input_tokens_details?': { 'cached_tokens?': TOKENS },
-})
-
-const responseShape = type({ id: '0 < string <= 200', model: 'string <= 200', 'usage?': responsesUsage })
+const responseShape = type({ id: '0 < string <= 200', model: 'string <= 200', usage: usageShape })
 
 /** The event that closes a streamed Responses reply, carrying the whole response. */
 const finalResponseEvent = type({
@@ -398,22 +432,32 @@ const finalResponseEvent = type({
 	response: 'object',
 })
 
+const responseHead = type({ id: '0 < string <= 200', model: 'string <= 200' })
+
+const progressEvent = type({ type: "'response.created' | 'response.in_progress'", response: 'object' })
+
 /** What a finished Responses reply cost, as `usage_event` columns; null when the body is no response. */
 export function responseUsage(body: unknown) {
 	const parsed = responseShape(body)
-	if (parsed instanceof type.errors || !parsed.usage) {
+	if (parsed instanceof type.errors) {
 		return null
 	}
-	const cached = parsed.usage.input_tokens_details?.cached_tokens ?? 0
+	const input = count(parsed.usage.input_tokens)
+	const output = count(parsed.usage.output_tokens)
+	if (input === null && output === null) {
+		return null
+	}
+	const details = parsed.usage.input_tokens_details
+	const cached = usageShape.allows(details) ? (count(details.cached_tokens) ?? 0) : 0
 	return {
 		cacheCreation1hTokens: null,
 		cacheCreation5mTokens: null,
 		cacheCreationTokens: 0,
 		cacheReadTokens: cached,
-		inputTokens: Math.max(0, (parsed.usage.input_tokens ?? 0) - cached),
+		inputTokens: Math.max(0, (input ?? 0) - cached),
 		messageId: parsed.id,
 		model: parsed.model,
-		outputTokens: parsed.usage.output_tokens ?? 0,
+		outputTokens: output ?? 0,
 		serviceTier: null,
 	}
 }
@@ -421,17 +465,45 @@ export function responseUsage(body: unknown) {
 /** Reads the final response of a streamed Responses reply while its body passes through. */
 export function createResponsesReader() {
 	let final: object | null = null
-	// Only the closing event's response carries a `usage` key.
-	const push = createSseDataReader('"usage"', json => {
-		const event = finalResponseEvent(json)
-		if (!(event instanceof type.errors)) {
-			final = event.response
-		}
-	})
+	let latest: ReturnType<typeof responseUsage> = null
+	let started: { id: string; model: string } | null = null
+	let events = 0
+	// Most providers report only at close. Retain any earlier usage if a stream breaks.
+	const push = createSseDataReader(
+		'"usage"',
+		json => {
+			const event = finalResponseEvent(json)
+			if (!(event instanceof type.errors)) {
+				final = event.response
+				latest = responseUsage(final) ?? latest
+			} else if (progressEvent.allows(json)) {
+				latest = responseUsage(json.response) ?? latest
+				const opened = responseHead(json.response)
+				started = opened instanceof type.errors ? started : opened
+			}
+		},
+		() => {
+			events += 1
+		},
+	)
 	return {
 		push,
 		/** The closing event's response, which a client that asked for no stream gets as the body. */
 		response: () => final,
-		result: () => responseUsage(final),
+		result: () => latest,
+		/** As the Messages reader's `partial()`: a reply cut before its closing event reported no usage at all. */
+		partial: () =>
+			latest ??
+			(started && {
+				cacheCreation1hTokens: null,
+				cacheCreation5mTokens: null,
+				cacheCreationTokens: 0,
+				cacheReadTokens: 0,
+				inputTokens: 0,
+				messageId: started.id,
+				model: started.model,
+				outputTokens: events,
+				serviceTier: null,
+			}),
 	}
 }

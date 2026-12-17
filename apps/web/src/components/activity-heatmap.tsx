@@ -168,9 +168,9 @@ export function ActivityHeatmap({ days, label, formatValue, lessLabel, moreLabel
 						onPointerLeave={() => setTip(null)}
 						onFocus={onFocus}
 						onBlur={event => {
-							if (
-								!(event.relatedTarget instanceof Node && gridRef.current?.contains(event.relatedTarget))
-							) {
+							if (!(
+								event.relatedTarget instanceof Node && gridRef.current?.contains(event.relatedTarget)
+							)) {
 								setTip(null)
 							}
 						}}

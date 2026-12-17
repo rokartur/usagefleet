@@ -1,0 +1,21 @@
+# The workflows pin every action to a commit and the Dockerfile pins its base images by digest,
+# so a compromised tag cannot reach the job that publishes to npm or the image self-hosters pull.
+# Pins go stale without this: it proposes the moves as pull requests, which ci.yml checks.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /apps/server
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # The data volume belongs to one Postgres major: moving it is a dump and restore, not a pull.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]

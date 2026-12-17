@@ -81,6 +81,7 @@ export default defineConfig({
 		// "cannot compile this syntax" notices and compiler-grade dependency
 		// analysis, not bugs in code that never compiles through it.
 		'react/todo': 'off',
+		'react/purity': 'off',
 		'react/exhaustive-effect-dependencies': 'off',
 		'react/memo-dependencies': 'off',
 		'react/rule-suppression': 'off',

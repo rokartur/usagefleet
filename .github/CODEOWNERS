@@ -1,0 +1,3 @@
+# Every path has one owner, so the ruleset "main: owner review" asks for that review on a
+# pull request someone else opened. The file is read from the base branch.
+* @rokartur

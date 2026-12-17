@@ -158,7 +158,7 @@ export async function runOnce(
 			// remaining files would 401 identically, so stop this cycle and surface.
 			log(
 				'warn',
-				'auth rejected · device token invalid or revoked · re-run `usagefleet login --token <t>` with a fresh token',
+				'auth rejected · device token invalid or revoked · re-run `usagefleet login --token-stdin` with a fresh token',
 			)
 			result.failed = true
 			break
@@ -291,7 +291,8 @@ async function sendChunk(
 			result.dropped = dropCeiling - MAX_DROPPED_PER_CHUNK
 			return 'invalid'
 		}
-		log('warn', `record ${single.uuid} rejected as malformed · skipped`)
+		// The id comes from a log file any local program can write: printed bare, it could redraw the terminal.
+		log('warn', `record ${JSON.stringify(single.uuid.slice(0, 80))} rejected as malformed · skipped`)
 		result.dropped += 1
 		result.failed = true
 		return 'ok'
@@ -604,10 +605,7 @@ async function reportClaudeCodeLimits(cfg: Config, hasOtherLogin: boolean, log: 
 	if (outcome === 'plan') {
 		log('warn', planWall())
 	} else if (outcome === 'auth') {
-		log(
-			'warn',
-			'limits rejected · device token invalid or revoked · re-run `usagefleet login --token <device-token>`',
-		)
+		log('warn', 'limits rejected · device token invalid or revoked · re-run `usagefleet login --token-stdin`')
 	} else if (outcome === 'invalid') {
 		log('warn', 'limits rejected as malformed · this is a bug, please report it')
 	} else if (outcome !== 'ok') {

@@ -260,6 +260,19 @@ describe(createUsageReader, () => {
 		}
 	})
 
+	it('keeps the previous counters when a later update contains nulls or invalid numbers', () => {
+		const reader = createUsageReader()
+		reader.push(
+			new TextEncoder().encode(
+				stream +
+					sse([
+						{ type: 'message_delta', usage: { input_tokens: null, output_tokens: -1, service_tier: null } },
+					]),
+			),
+		)
+		expect(reader.result()).toMatchObject({ inputTokens: 7, outputTokens: 321, serviceTier: 'standard' })
+	})
+
 	it('has no result for a reply that never started a message', () => {
 		const reader = createUsageReader()
 		reader.push(new TextEncoder().encode(sse([{ error: { type: 'overloaded_error' }, type: 'error' }])))
@@ -268,6 +281,23 @@ describe(createUsageReader, () => {
 })
 
 describe(messageUsage, () => {
+	it('keeps valid counts when optional details are null or outside their bounds', () => {
+		const base = { id: 'm', model: 'claude' }
+		expect(
+			messageUsage({
+				...base,
+				usage: {
+					cache_creation: null,
+					cache_read_input_tokens: 500_000_001,
+					input_tokens: 10,
+					output_tokens: 8,
+					service_tier: null,
+				},
+			}),
+		).toMatchObject({ inputTokens: 10, outputTokens: 8, cacheReadTokens: 0 })
+		expect(messageUsage({ ...base, usage: { input_tokens: null, output_tokens: 1.2 } })).toBeNull()
+	})
+
 	it('reads a reply that was not streamed', () => {
 		expect(messageUsage({ id: 'msg_2', model: 'm', usage: { input_tokens: 3, output_tokens: 4 } })).toMatchObject({
 			inputTokens: 3,
@@ -360,6 +390,25 @@ describe(createResponsesReader, () => {
 			messageId: 'resp_1',
 			outputTokens: 50,
 		})
+	})
+
+	it('retains the last counters on an interrupted stream without faking a final response', () => {
+		const reader = createResponsesReader()
+		reader.push(
+			new TextEncoder().encode(
+				sse([
+					{
+						response: {
+							...response,
+							usage: { input_tokens: 20, input_tokens_details: null, output_tokens: null },
+						},
+						type: 'response.in_progress',
+					},
+				]),
+			),
+		)
+		expect(reader.response()).toBeNull()
+		expect(reader.result()).toMatchObject({ inputTokens: 20, messageId: 'resp_1', outputTokens: 0 })
 	})
 
 	it('reads a response that was not streamed', () => {

@@ -158,6 +158,9 @@ export const devices = pgTable(
 		// GET /api/v1/limits unless the machine pins its own mode locally.
 		notifyMode: text('notify_mode').$type<NotifyMode>().notNull().default('standard'),
 		os: osEnum('os'),
+		// Whether this machine's token may send requests through the account pool, once an admin
+		// enabled the pool for the user. Off keeps a reporting-only token from spending a subscription.
+		poolEnabled: boolean('pool_enabled').notNull().default(true),
 		revoked: boolean('revoked').notNull().default(false),
 		tokenHash: text('token_hash').notNull().unique(),
 		tokenPrefix: text('token_prefix').notNull(),
@@ -287,7 +290,7 @@ export const userSettings = pgTable('user_settings', {
 	poolEnabled: boolean('pool_enabled').notNull().default(false),
 	// Admin-only: this account is a viewer. Its sessions read that user's data and write nothing
 	// (requireUser in lib/session.ts).
-	viewerOf: text('viewer_of').references(() => user.id, { onDelete: 'set null' }),
+	viewerOf: text('viewer_of').references(() => user.id, { onDelete: 'restrict' }),
 	cacheWriteTtl: text('cache_write_ttl').notNull().default('5m'),
 	// Deprecated (manual sessionKey flow, replaced by collector-reported limits).
 	// Kept as nullable no-op columns to avoid a destructive migration.

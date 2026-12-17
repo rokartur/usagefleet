@@ -1,4 +1,6 @@
 import { symmetricEncrypt } from 'better-auth/crypto'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as DbModule from '../db'
 
@@ -15,16 +17,27 @@ vi.mock(import('../db'), () => ({
 	db: {
 		insert: () => ({
 			values: (values: Record<string, unknown>) => ({
-				onConflictDoUpdate: async () => {
-					inserted.push(values)
-				},
+				onConflictDoUpdate: ({ setWhere }: { setWhere: SQL }) => ({
+					returning: async () => {
+						if (!new PgDialect().sqlToQuery(setWhere).params.includes(values.provider)) {
+							return []
+						}
+						inserted.push(values)
+						return [{ id: values.id }]
+					},
+				}),
 			}),
 		}),
-		select: () => ({ from: () => ({ where: async () => [row] }) }),
+		select: () => ({ from: () => ({ where: async () => [{ ...row }] }) }),
 		update: () => ({
 			set: (values: { oauthSealed: string | null }) => ({
-				where: async () => {
-					row.oauthSealed = values.oauthSealed
+				where: (condition: SQL) => {
+					const { params } = new PgDialect().sqlToQuery(condition)
+					const matches = params.length === 3 && params[2] === row.oauthSealed
+					if (matches) {
+						row.oauthSealed = values.oauthSealed
+					}
+					return { returning: async () => (matches ? [{ id: params[0] }] : []) }
 				},
 			}),
 		}),
@@ -87,6 +100,18 @@ describe(poolAccessToken, () => {
 		// A request still holding the stale row gets the stored token, not a third refresh.
 		await expect(poolAccessToken(account)).resolves.toBe('fresh')
 		expect(fetchMock).toHaveBeenCalledOnce()
+	})
+
+	it.each(['disconnect', 'reconnect'])('discards a refresh that finishes after %s', async change => {
+		const old = await sealed('old', Date.now() - 1000)
+		const replacement = change === 'disconnect' ? null : await sealed('replacement', Date.now() + 3_600_000)
+		row.oauthSealed = old
+		vi.stubGlobal('fetch', async () => {
+			row.oauthSealed = replacement
+			return Response.json({ access_token: 'fresh', expires_in: 3600, refresh_token: 'rotated' })
+		})
+		await expect(poolAccessToken({ id: 'race', oauthSealed: old, provider: 'claude' })).resolves.toBeNull()
+		expect(row.oauthSealed).toBe(replacement)
 	})
 
 	it('takes an account out of the pool when Anthropic refuses its refresh token', async () => {

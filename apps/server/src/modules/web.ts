@@ -21,6 +21,7 @@ import {
 	savePushSubscription,
 	setDeviceBlocking,
 	setDeviceNotifyMode,
+	setDevicePool,
 	startGrokPoolLogin,
 	startPoolLogin,
 	updateGroup,
@@ -92,6 +93,7 @@ export const userWebRoutes = userModule('/api/web')
 	)
 	.post('/devices/group', FORM, async ({ user, request }) => assignDeviceGroup(user, await request.formData()))
 	.post('/devices/blocking', FORM, async ({ user, request }) => setDeviceBlocking(user, await request.formData()))
+	.post('/devices/pool', FORM, async ({ user, request }) => setDevicePool(user, await request.formData()))
 	.post('/devices/notify', FORM, async ({ user, request }) => setDeviceNotifyMode(user, await request.formData()))
 	.post('/devices/revoke', FORM, async ({ user, request }) => revokeDevice(user, await request.formData()))
 	.post('/accounts/hide', FORM, async ({ user, request }) => hideClaudeAccount(user, await request.formData()))
@@ -138,6 +140,8 @@ async function fleetData(userId: string) {
 		enforced,
 		groups,
 		limit,
+		// Whether the pool switch means anything on this account: an admin enables the pool per user.
+		pool: settings.poolEnabled,
 	}
 }
 

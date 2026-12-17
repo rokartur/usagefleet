@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { reportedWindows, toDate } from '@usagefleet/shared/usage/limits'
 import { type } from 'arktype'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, not, sql } from 'drizzle-orm'
 import { db } from '../../db'
 import { claudeAccounts, deviceAccounts, devices } from '../../db/schema'
 import { acceptsEmail, collectorDomain, visibleAccount } from '../../lib/collector-domain'
@@ -14,15 +14,38 @@ import {
 	recalibrateAccount,
 	recordLimitChangePoint,
 	recordLimitSample,
+	windowDurationMs,
 } from '../../lib/data'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
-import { poolAccounts } from '../../lib/pool'
+import { poolAccounts, refreshPoolReadings } from '../../lib/pool'
+import { connectedPoolAccount } from '../../lib/pool-oauth'
 import { readJsonCapped } from '../../lib/rate-limit'
+
+/** The most Anthropic accounts collectors may create for one user; real fleets report 1 to 6. */
+const MAX_ACCOUNTS = 50
 
 // Decimals allowed: collectors keep one decimal of Anthropic's utilization so
 // the group split (which multiplies by group count) doesn't amplify rounding.
 const PCT = '0 <= number <= 100 | null'
+
+/** How far two honest clocks disagree about the end of a window that has just opened. */
+const RESET_SLACK_MS = 5 * 60 * 1000
+
+/**
+ * The reset a report carries, or null when no collector could have read it: a window ends at most
+ * its own length from now, and one that ended longer ago than that is not the open one. A reset
+ * out of range is dropped and the report kept, as an unparseable one always was: refusing the
+ * report would cost the account its percentages over one bad clock.
+ */
+export function plausibleReset(window: string, rawReset: string | null | undefined, now: Date): string | null {
+	const duration = windowDurationMs(window)
+	const reset = toDate(rawReset)
+	if (!duration || !reset) {
+		return null
+	}
+	return Math.abs(reset.getTime() - now.getTime()) <= duration + RESET_SLACK_MS ? reset.toISOString() : null
+}
 
 const LimitsSchema = type({
 	source: "'sub' | 'api'",
@@ -36,8 +59,8 @@ const LimitsSchema = type({
 	}).or('null'),
 	'fiveHourPct?': PCT,
 	'sevenDayPct?': PCT,
-	'fiveHourResetsAt?': 'string | null',
-	'sevenDayResetsAt?': 'string | null',
+	'fiveHourResetsAt?': 'string <= 64 | null',
+	'sevenDayResetsAt?': 'string <= 64 | null',
 	// The plan has no 5h window at all (Ultra), not just a payload that dropped it.
 	'noFiveHourWindow?': 'boolean',
 	// Per-model limits from the dynamic rate-limit headers (e.g. Fable weekly).
@@ -47,9 +70,10 @@ const LimitsSchema = type({
 	// storing a validated object wholesale would put attacker keys in jsonb.
 	'modelLimits?': type({
 		model: '/^[a-z0-9][a-z0-9_.-]{0,63}$/',
-		window: '/^\\d{1,3}[hdwm]$/',
+		// No zero: a window of no length has no start (windowStartOf divides by it).
+		window: '/^[1-9]\\d{0,2}[hdwm]$/',
 		'pct?': PCT,
-		'resetsAt?': 'string | null',
+		'resetsAt?': 'string <= 64 | null',
 	})
 		.array()
 		.atMostLength(16)
@@ -159,13 +183,22 @@ export async function POST(req: Request) {
 	if (!body.ok) {
 		return body.response
 	}
-	const b = body.value
-	if (!acceptsEmail(b.account?.email)) {
+	const raw = body.value
+	if (!acceptsEmail(raw.account?.email)) {
 		// The pool refreshes its own readings. A private login must never
 		// create an account, change a device binding or revive a hidden card.
 		return Response.json({ ok: true, skipped: true })
 	}
 	const now = new Date()
+	const b = {
+		...raw,
+		fiveHourResetsAt: plausibleReset('5h', raw.fiveHourResetsAt, now),
+		sevenDayResetsAt: plausibleReset('7d', raw.sevenDayResetsAt, now),
+		// A window with no length the server supports has no start to split from, so its limit is not kept.
+		modelLimits: raw.modelLimits
+			?.filter(m => windowDurationMs(m.window) !== null)
+			.map(m => ({ ...m, resetsAt: plausibleReset(m.window, m.resetsAt, now) })),
+	}
 
 	const set = {
 		limitSource: b.source,
@@ -178,14 +211,13 @@ export async function POST(req: Request) {
 		// endpoint that returns [] on any timeout/hiccup; an empty array must not
 		// wipe the last-known-good limits (that's what made the section flicker).
 		// An older collector that omits the field entirely is preserved the same way.
-		// Reset strings are normalized to ISO (unparseable → null) before storing.
 		...(b.modelLimits != null &&
 			b.modelLimits.length > 0 && {
 				modelLimits: b.modelLimits.map(m => ({
 					model: m.model,
 					window: m.window,
 					pct: m.pct ?? null,
-					resetsAt: toDate(m.resetsAt)?.toISOString() ?? null,
+					resetsAt: m.resetsAt,
 				})),
 			}),
 		// Same keep-last-good rule: older collectors never send it.
@@ -212,73 +244,122 @@ export async function POST(req: Request) {
 					.limit(1)
 					.then(r => r[0]?.extId ?? null)
 			: null
-	const [account] = await db
-		.insert(claudeAccounts)
-		.values({
-			id: randomUUID(),
-			userId: device.userId,
-			extId: identity?.extId ?? boundExtId,
-			email: identity?.email ?? null,
-			orgName: identity?.org ?? null,
-			...set,
-		})
-		.onConflictDoUpdate({
-			target: [claudeAccounts.userId, claudeAccounts.extId],
-			// Display names are only refreshed when the collector sent them, so a
-			// report from an older client can't blank out a known label.
-			set: {
+	const extId = identity?.extId ?? boundExtId
+	const binding = await db.transaction(async tx => {
+		// Serialise discovery for one owner, including the unidentified bucket.
+		// The next count sees the previous transaction's insert.
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${device.userId}, 0))`)
+		const [row] = await tx
+			.select({
+				known: sql<boolean>`coalesce(bool_or(${claudeAccounts.extId} is not distinct from ${extId}::text), false)`,
+				total: sql<number>`count(*)::int`,
+			})
+			.from(claudeAccounts)
+			.where(eq(claudeAccounts.userId, device.userId))
+		if (!row.known && row.total >= MAX_ACCOUNTS) {
+			return null
+		}
+		const [account] = await tx
+			.insert(claudeAccounts)
+			.values({
+				id: randomUUID(),
+				userId: device.userId,
+				extId,
+				email: identity?.email ?? null,
+				orgName: identity?.org ?? null,
 				...set,
-				hiddenAt: null,
-				...(identity?.email ? { email: identity.email } : {}),
-				...(identity?.org ? { orgName: identity.org } : {}),
-				// Cleared only once the stored 5h window is over, so one odd payload mid-window
-				// cannot hide a Max account's live session meter.
-				...(b.noFiveHourWindow && {
-					fiveHourPct: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourPct} END`,
-					fiveHourResetsAt: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourResetsAt} END`,
-				}),
-			},
-		})
-		.returning({
-			calibration: claudeAccounts.calibration,
-			extId: claudeAccounts.extId,
-			id: claudeAccounts.id,
-			// The change-point prune bound covers the longest per-model window.
-			modelLimits: claudeAccounts.modelLimits,
-			userId: claudeAccounts.userId,
-		})
+			})
+			.onConflictDoUpdate({
+				target: [claudeAccounts.userId, claudeAccounts.extId],
+				// A concurrent pool connection can win the conflict. Check the
+				// locked row itself before accepting any collector-supplied field.
+				setWhere: not(connectedPoolAccount()),
+				// Display names are only refreshed when the collector sent them, so a
+				// report from an older client can't blank out a known label.
+				set: {
+					...set,
+					hiddenAt: null,
+					...(identity?.email ? { email: identity.email } : {}),
+					...(identity?.org ? { orgName: identity.org } : {}),
+					// Cleared only once the stored 5h window is over, so one odd payload mid-window
+					// cannot hide a Max account's live session meter.
+					...(b.noFiveHourWindow && {
+						fiveHourPct: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourPct} END`,
+						fiveHourResetsAt: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourResetsAt} END`,
+					}),
+				},
+			})
+			.returning({
+				calibration: claudeAccounts.calibration,
+				extId: claudeAccounts.extId,
+				id: claudeAccounts.id,
+				// The change-point prune bound covers the longest per-model window.
+				modelLimits: claudeAccounts.modelLimits,
+				userId: claudeAccounts.userId,
+			})
 
+		if (!account) {
+			// A local Claude login can also be in the pool. Preserve its device
+			// binding for usage and the guard, but only the server writes readings.
+			const [pooled] = await tx
+				.select({ id: claudeAccounts.id })
+				.from(claudeAccounts)
+				.where(
+					and(
+						eq(claudeAccounts.userId, device.userId),
+						eq(claudeAccounts.extId, extId ?? ''),
+						eq(claudeAccounts.provider, 'claude'),
+						connectedPoolAccount(),
+					),
+				)
+			return pooled && { id: pooled.id, reading: null }
+		}
+		await Promise.all([
+			// Keep a per-window record of the reported utilization: Claude only reports
+			// the open window, so this is the past-windows card's only ground truth
+			// once a window closes.
+			recordLimitSample(account, '5h', b.fiveHourPct, set.fiveHourResetsAt ?? null, tx),
+			recordLimitSample(account, '7d', b.sevenDayPct, set.sevenDayResetsAt ?? null, tx),
+			// And a timestamped change point per window when the pct rose — the raw
+			// material for delta attribution in the group split. The reset time scopes
+			// the comparison to the current window; identified accounts only, enforced
+			// inside.
+			recordLimitChangePoint(account, '5h', b.fiveHourPct, now, set.fiveHourResetsAt ?? null, '', tx),
+			recordLimitChangePoint(account, '7d', b.sevenDayPct, now, set.sevenDayResetsAt ?? null, '', tx),
+			// Per-model caps get their own series, so a model row's split survives a
+			// backlogged device: a late batch can only claim the rises of the intervals
+			// it actually falls in, instead of re-deriving the whole window's cost share.
+			// Driven off `set` so points are only appended for a report that was stored,
+			// never for the empty array a hiccuping OAuth endpoint returns.
+			...(set.modelLimits ?? []).map(m =>
+				recordLimitChangePoint(account, m.window, m.pct, now, toDate(m.resetsAt), m.model, tx),
+			),
+		])
+		return { id: account.id, reading: account }
+	})
+	if (!binding) {
+		return Response.json({ ok: true, skipped: true })
+	}
 	await Promise.all([
-		// Keep a per-window record of the reported utilization: Claude only reports
-		// the open window, so this is the past-windows card's only ground truth
-		// once a window closes.
-		recordLimitSample(account, '5h', b.fiveHourPct, set.fiveHourResetsAt ?? null),
-		recordLimitSample(account, '7d', b.sevenDayPct, set.sevenDayResetsAt ?? null),
-		// And a timestamped change point per window when the pct rose — the raw
-		// material for delta attribution in the group split. The reset time scopes
-		// the comparison to the current window; identified accounts only, enforced
-		// inside.
-		recordLimitChangePoint(account, '5h', b.fiveHourPct, now, set.fiveHourResetsAt ?? null),
-		recordLimitChangePoint(account, '7d', b.sevenDayPct, now, set.sevenDayResetsAt ?? null),
-		// Per-model caps get their own series, so a model row's split survives a
-		// backlogged device: a late batch can only claim the rises of the intervals
-		// it actually falls in, instead of re-deriving the whole window's cost share.
-		// Driven off `set` so points are only appended for a report that was stored,
-		// never for the empty array a hiccuping OAuth endpoint returns.
-		...(set.modelLimits ?? []).map(m =>
-			recordLimitChangePoint(account, m.window, m.pct, now, toDate(m.resetsAt), m.model),
-		),
 		// Touch the device so the Devices list shows an accurate last-seen time, and
 		// bind it to the account whose usage it is now producing.
-		db.update(devices).set({ claudeAccountId: account.id, lastSeenAt: now }).where(eq(devices.id, device.id)),
+		db.update(devices).set({ claudeAccountId: binding.id, lastSeenAt: now }).where(eq(devices.id, device.id)),
 		db
 			.insert(deviceAccounts)
-			.values({ claudeAccountId: account.id, deviceId: device.id, seenAt: now })
+			.values({ claudeAccountId: binding.id, deviceId: device.id, seenAt: now })
 			.onConflictDoUpdate({
 				set: { seenAt: now },
 				target: [deviceAccounts.deviceId, deviceAccounts.claudeAccountId],
 			}),
 	])
+
+	const account = binding.reading
+	if (!account) {
+		// The server reads a pooled account itself. A collector working on it is the sign that it moves,
+		// so its report asks for a fresh reading instead of supplying one; throttled inside.
+		void refreshPoolReadings(device.userId).catch(error => console.error('pool: refresh failed', error))
+		return Response.json({ ok: true, skipped: true })
+	}
 
 	// Refit this account's limit weights if a day has passed — deliberately not
 	// awaited, and self-throttled inside. The collector is posting on a timer with

@@ -4,8 +4,9 @@ import { detectClaudeCreds } from './claude-creds.js'
 import { reportLimitsOnce, runOnce } from './collector.js'
 import { commands, completionScript, installCompletions, removeCompletions, shells, suggest } from './completion.js'
 import type { Shell } from './completion.js'
-import { DEFAULT_ENDPOINT, endpoint, loadConfig, parseEndpoint, positiveNumber, tokenFor } from './config.js'
+import { loadConfig, parseEndpoint, positiveNumber, tokenFor } from './config.js'
 import { runGuard } from './guard.js'
+import { pairDevice, readDeviceToken } from './login.js'
 import { loadNotifyConfig } from './notifier.js'
 import { sendNotification } from './notify.js'
 import { detectOs } from './os.js'
@@ -133,7 +134,7 @@ async function cmdWatch(): Promise<void> {
 		(d): d is string => !!d,
 	)
 	console.log(header(`watching every ${interval / 1000}s`))
-	console.log(hint(`${watching.map(tilde).join(' · ')} → ${host(endpoint())}`))
+	console.log(hint(`${watching.map(tilde).join(' · ')} → ${host(cfg.endpoint)}`))
 	console.log('')
 	let stopping = false
 	let timer: ReturnType<typeof setTimeout> | null = null
@@ -263,7 +264,7 @@ async function cmdStatus(): Promise<void> {
 	}
 
 	console.log('')
-	console.log(row('endpoint', host(endpoint())))
+	console.log(row('endpoint', host(cfg.endpoint)))
 	console.log(
 		row(
 			'device',
@@ -302,7 +303,20 @@ function limitHealth(fiveHour: number | null, sevenDay: number | null): 'ok' | '
 	return worst >= 95 ? 'bad' : worst >= 80 ? 'warn' : 'ok'
 }
 
-/** Setup in one command: `usagefleet login <device-token>`, then install the
+async function loginToken(): Promise<string | undefined> {
+	// Older installers and scripts still use the positional token or --token.
+	const args = process.argv.slice(3)
+	const provided =
+		args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--endpoint' && args[i - 1] !== '--only') ??
+		flag('token')
+	const stdin = args.includes('--token-stdin')
+	if (stdin && provided !== undefined) {
+		throw new Error('use only one device token input')
+	}
+	return stdin ? readDeviceToken() : provided
+}
+
+/** Setup in one command: `usagefleet login --token-stdin`, then install the
  *  background service, which refuses to install without a resolvable token.
  *  The write merges over the existing store, so re-running login rotates the
  *  token without resetting tail offsets. Omitting the token re-runs setup with
@@ -316,51 +330,34 @@ async function cmdLogin(): Promise<void> {
 		return process.exit(1)
 	}
 	const rawEndpoint = flag('endpoint')
-	if (process.argv.some(a => a === '--endpoint' || a.startsWith('--endpoint='))) {
-		// Rejected loudly rather than ignored: falling back to the stored or hosted
-		// server would ship this device's usage somewhere the user did not name.
-		const origin = rawEndpoint ? parseEndpoint(rawEndpoint) : null
-		if (!origin) {
-			console.error(fail('endpoint', 'expected a URL · e.g. --endpoint https://usage.example.com'))
-			return process.exit(1)
-		}
-		updateStore(storePath(), store => {
-			store.endpoint = origin === DEFAULT_ENDPOINT ? undefined : origin
-		})
-		if (origin.startsWith('http:')) {
-			console.log(warn('endpoint', 'plain http · the device token travels unencrypted'))
-		}
+	const origin = rawEndpoint ? parseEndpoint(rawEndpoint) : undefined
+	if (!origin && process.argv.some(a => a === '--endpoint' || a.startsWith('--endpoint='))) {
+		throw new Error('expected a URL · e.g. --endpoint https://usage.example.com')
+	}
+	if (origin?.startsWith('http:')) {
+		console.log(warn('endpoint', 'plain http · the device token travels unencrypted'))
 	}
 
-	// Positional, with the retired `--token` flag still accepted: it is printed by
-	// every collector older than the rename and pasted into provisioning scripts.
-	// Apply it to the env loadConfig() reads rather than writing it to the store,
-	// so there is exactly one precedence chain and install() persists its single
-	// winner. Writing to the store first inverted the precedence: loadConfig
-	// prefers the env, so a stale USAGEFLEET_TOKEN in the login shell beat the
-	// argument and got written back over it, silently voiding token rotation. It
-	// also means a rejected value never reaches disk.
+	const explicitToken = await loginToken()
+	const stored = readStore()
+	// Keep env-only provisioning on a fresh install. Once paired, require the user
+	// to name the new token explicitly when changing destinations.
 	const token =
-		process.argv
-			.slice(3)
-			.find((a, i, args) => !a.startsWith('-') && args[i - 1] !== '--endpoint' && args[i - 1] !== '--only') ??
-		flag('token')
-	if (only && (token || process.env.USAGEFLEET_TOKEN || readStore().token)) {
+		explicitToken ?? (origin && !stored.token && !stored.accountTokens ? process.env.USAGEFLEET_TOKEN : undefined)
+	const agentOnly = only ? only === 'agent' : stored.only === 'agent'
+	const account = token && !agentOnly ? detectClaudeAccount() : null
+	if (origin || token || only) {
 		updateStore(storePath(), store => {
-			store.only = only === 'agent' ? 'agent' : undefined
+			pairDevice(store, origin ?? undefined, token, account?.extId)
+			if (only && (store.token || process.env.USAGEFLEET_TOKEN)) {
+				store.only = agentOnly ? 'agent' : undefined
+			}
 		})
 	}
-	const agentOnly = readStore().only === 'agent'
 	if (token) {
+		// An explicit token must also beat an old shell override during install.
 		process.env.USAGEFLEET_TOKEN = token
-		// Before install(), so the service it starts already routes this account here.
-		// Logging in once per Claude account is how a machine that switches between
-		// accounts in different fleets keeps each one's usage in its own fleet.
-		const account = agentOnly ? null : detectClaudeAccount()
 		if (account) {
-			updateStore(storePath(), store => {
-				store.accountTokens = { ...store.accountTokens, [account.extId]: token }
-			})
 			console.log(step('claude account', `${account.email ?? account.extId} reports with this token`))
 		}
 	}

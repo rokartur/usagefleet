@@ -20,8 +20,9 @@
 				e.style.colorScheme = d ? 'dark' : 'light'
 			} catch (_) {}
 		</script>
-		<!-- Vexdock analytics, served first-party by the proxy in front of this app. -->
-		<script src="/_vx/script.js" defer></script>
+		<!-- Vexdock analytics, served first-party by the proxy in front of this app. Cookieless: the
+		     privacy page promises one session cookie, and a visitor-id cookie would need consent. -->
+		<script src="/_vx/script.js" defer data-cookieless></script>
 	</head>
 	<body class="flex min-h-full flex-col bg-background font-sans text-foreground">
 		<div id="root" class="flex min-h-full flex-1 flex-col"></div>

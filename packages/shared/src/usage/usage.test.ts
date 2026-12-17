@@ -95,6 +95,21 @@ describe('fold', () => {
 		expect(foldEvents(folded)[0].startedAt?.toISOString()).toBe('2026-06-18T10:15:00.000Z')
 	})
 
+	it('keeps the row the pool booked over a larger collector row for the same message', () => {
+		const key = { messageId: 'msg_p', requestId: 'req_p', ts: '2026-06-18T10:00:00Z' }
+		const booked = rec({ ...key, model: 'claude-opus-4-8', outputTokens: 900, uuid: 'pool:msg_p' })
+		const posted = rec({ ...key, model: 'claude-haiku-4-5', outputTokens: 5000, uuid: 'forged' })
+		for (const order of [
+			[booked, posted],
+			[posted, booked],
+		]) {
+			const folded = foldEvents(order)
+			expect(folded).toHaveLength(1)
+			expect(folded[0].uuid).toBe('pool:msg_p')
+			expect(folded[0].model).toBe('claude-opus-4-8')
+		}
+	})
+
 	it('folds lines without a messageId by uuid', () => {
 		const a = rec({ outputTokens: 5, ts: '2026-06-18T10:00:00Z', uuid: 'x' })
 		const b = rec({ outputTokens: 7, ts: '2026-06-18T10:00:00Z', uuid: 'y' })

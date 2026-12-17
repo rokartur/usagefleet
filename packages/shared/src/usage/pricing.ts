@@ -91,6 +91,81 @@ const PRICE_RETRY_MS = 60_000
 
 let nextRefreshAt = 0
 
+/** The feed is about 2 MB; past this it is not the file this code was written against. */
+const FEED_MAX_BYTES = 16 * 1024 * 1024
+/** Far more models than the three providers list, so a feed of junk ids cannot fill the map. */
+const FEED_MAX_MODELS = 5000
+// Per token. The cheapest model listed costs about $0.02 a million tokens and the dearest $600: a
+// price outside this band is a typo or a planted value, and one such weight would move every
+// account's split and every cost limit that reads it.
+const MIN_TOKEN_PRICE = 1e-10
+const MAX_TOKEN_PRICE = 2e-3
+
+const tokenPrice = (value: unknown): value is number =>
+	typeof value === 'number' && value >= MIN_TOKEN_PRICE && value <= MAX_TOKEN_PRICE
+
+/**
+ * The prices in LiteLLM's map that can be trusted as list prices: a known provider, an id of sane
+ * length and every rate inside the band. The feed is a file on a third party's branch, fetched
+ * unpinned so that new models get priced, so each entry is checked instead of the source.
+ */
+export function parsePriceFeed(data: unknown): Map<string, Price> {
+	const prices = new Map<string, Price>()
+	if (typeof data !== 'object' || data === null) {
+		return prices
+	}
+	for (const [id, m] of Object.entries(data as Record<string, Record<string, unknown> | null>)) {
+		if (prices.size >= FEED_MAX_MODELS) {
+			break
+		}
+		// OpenAI and xAI for the Codex and Grok accounts of the pool; xAI's ids carry an "xai/" prefix.
+		if (id.length > 200 || !['anthropic', 'openai', 'xai'].includes(String(m?.litellm_provider))) {
+			continue
+		}
+		const input = m?.input_cost_per_token
+		const output = m?.output_cost_per_token
+		// The feed's bare cache_creation cost is the 5m rate; cacheWrite here is 1h.
+		const write = m?.cache_creation_input_token_cost_above_1hr ?? null
+		const read = m?.cache_read_input_token_cost ?? null
+		if (!tokenPrice(input) || !tokenPrice(output)) {
+			continue
+		}
+		if ((write !== null && !tokenPrice(write)) || (read !== null && !tokenPrice(read))) {
+			continue
+		}
+		prices.set(id.toLowerCase().replace(/^xai\//, ''), {
+			cacheRead: (read ?? input * 0.1) * 1e6,
+			cacheWrite: (write ?? input * 2) * 1e6,
+			input: input * 1e6,
+			output: output * 1e6,
+		})
+	}
+	return prices
+}
+
+/** The body as text, or a throw once it passes `maxBytes`: `res.json()` would buffer whatever is sent. */
+async function textUpTo(res: Response, maxBytes: number) {
+	const reader = res.body?.getReader()
+	if (!reader) {
+		return ''
+	}
+	const decoder = new TextDecoder()
+	let text = ''
+	let total = 0
+	for (;;) {
+		const { done, value } = await reader.read()
+		if (done) {
+			return text + decoder.decode()
+		}
+		total += value.length
+		if (total > maxBytes) {
+			await reader.cancel()
+			throw new Error('price feed too large')
+		}
+		text += decoder.decode(value, { stream: true })
+	}
+}
+
 /** Refresh the fetched price map, at most once a day per process. Never throws:
  *  a failure leaves whatever we already have (or the hardcoded tiers) in place.
  *  Call before pricing anything; the priceFor() callers are all sync. */
@@ -108,26 +183,15 @@ export async function refreshPrices(): Promise<void> {
 		if (!res.ok) {
 			return
 		}
-		const data = (await res.json()) as Record<string, Record<string, unknown>>
-		for (const [id, m] of Object.entries(data)) {
-			const input = m?.input_cost_per_token
-			const output = m?.output_cost_per_token
-			// OpenAI and xAI for the Codex and Grok accounts of the pool; xAI's ids carry an "xai/" prefix.
-			if (!['anthropic', 'openai', 'xai'].includes(String(m?.litellm_provider))) {
-				continue
-			}
-			if (typeof input !== 'number' || typeof output !== 'number') {
-				continue
-			}
-			// The feed's bare cache_creation cost is the 5m rate; cacheWrite here is 1h.
-			const write = m.cache_creation_input_token_cost_above_1hr
-			const read = m.cache_read_input_token_cost
-			fetched.set(id.toLowerCase().replace(/^xai\//, ''), {
-				cacheRead: (typeof read === 'number' ? read : input * 0.1) * 1e6,
-				cacheWrite: (typeof write === 'number' ? write : input * 2) * 1e6,
-				input: input * 1e6,
-				output: output * 1e6,
-			})
+		const prices = parsePriceFeed(JSON.parse(await textUpTo(res, FEED_MAX_BYTES)))
+		// A feed with nothing usable in it is a broken one: the last good prices stay.
+		if (prices.size === 0) {
+			return
+		}
+		// Rebuilt, not merged: an id the feed withdrew or stopped pricing sanely falls back to the tiers.
+		fetched.clear()
+		for (const [id, price] of prices) {
+			fetched.set(id, price)
 		}
 		nextRefreshAt = Date.now() + PRICE_TTL_MS
 	} catch {

@@ -18,7 +18,7 @@ export const DEFAULT_ENDPOINT = 'https://usagefleet.com'
 /** The one server this collector talks to: the origin `login --endpoint` stored, else the
  *  hosted one. The request carries a device token and a log of what this machine is working
  *  on, so only `login` sets it: no env var or per-command flag can redirect it. */
-export const endpoint = (): string => readStore().endpoint ?? DEFAULT_ENDPOINT
+export const endpoint = (file = readStore()): string => file.endpoint ?? DEFAULT_ENDPOINT
 
 /** The origin of a `login --endpoint` value, or null when it is not an http(s) URL. */
 export function parseEndpoint(raw: string): string | null {
@@ -48,6 +48,7 @@ export function loadConfig(): Config {
 		// Kept even when the env names a token: the service unit bakes the default
 		// one into USAGEFLEET_TOKEN, and bindings are what route around it.
 		accountTokens: file.accountTokens ?? {},
+		endpoint: endpoint(file),
 		agentDir: resolveOptionalDir(process.env.USAGEFLEET_AGENT, file.agentDir, defaultAgentSessionsDir()),
 		batchSize,
 		desktopDir: agentOnly
@@ -75,8 +76,8 @@ export function tokenFor(cfg: Pick<Config, 'token' | 'accountTokens'>, extId: st
 
 /** GET /api/v1/limits about `extId`'s budget, the account the asking harness runs on.
  *  Without one the server reads the account the device last reported. */
-export function limitsUrl(extId: string | null | undefined): string {
-	return `${endpoint()}/api/v1/limits${extId ? `?account=${encodeURIComponent(extId)}` : ''}`
+export function limitsUrl(origin: string, extId: string | null | undefined): string {
+	return `${origin}/api/v1/limits${extId ? `?account=${encodeURIComponent(extId)}` : ''}`
 }
 
 /** env → file → nothing, for the numeric knobs (intervals, batch): an env

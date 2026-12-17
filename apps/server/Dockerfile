@@ -8,7 +8,9 @@
 # (docker-compose.dev.yml and .github/workflows/image.yml do this.)
 
 # ---- deps: workspace install (incl dev) for the build ----
-FROM oven/bun:1-alpine AS deps
+# Base images are pinned by digest: the published image is what self-hosted servers pull, so its
+# base must not change between two builds of one commit. Dependabot (.github/dependabot.yml) moves the pins.
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS deps
 WORKDIR /repo
 # Manifests only, so a source-only change reuses this layer.
 COPY package.json bun.lock .npmrc ./
@@ -30,7 +32,7 @@ EXPOSE 3000
 CMD ["sh", "-c", "bun install --frozen-lockfile && bun run db:migrate && exec bun run --parallel dev:server dev:web"]
 
 # ---- builder: the web client's static build + the server and migrator bundled to plain JS ----
-FROM oven/bun:1-alpine AS builder
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS builder
 WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
 COPY . .
@@ -39,13 +41,13 @@ COPY . .
 RUN bun run --filter @usagefleet/web build && bun run --filter @usagefleet/server build
 
 # ---- web: the client's static build alone; /api goes to the `api` service ----
-FROM caddy:2-alpine AS web
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS web
 COPY apps/web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=builder /repo/apps/web/dist /srv
 EXPOSE 3000
 
 # ---- runner: Bun, no node_modules (the bundles carry every dependency), non-root ----
-FROM oven/bun:1-alpine AS runner
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { installAgentPlugin } from './agent-plugin.js'
 import { piGuardPath } from './pi-hook.js'
 import { installGuards, removeOtherGuards } from './service.js'
@@ -9,7 +9,7 @@ import { installGuards, removeOtherGuards } from './service.js'
 vi.mock(import('./agent-plugin.js'), () => ({ installAgentPlugin: vi.fn(), uninstallAgentPlugin: vi.fn() }))
 vi.mock(import('node:os'), async original => ({ ...(await original()), homedir: vi.fn() }))
 
-it('removes only UsageFleet guards and keeps subsequent watch ticks scoped to agent', () => {
+test('removes only UsageFleet guards and keeps subsequent watch ticks scoped to agent', () => {
 	const home = mkdtempSync(join(tmpdir(), 'uf-guards-'))
 	vi.mocked(homedir).mockReturnValue(home)
 	vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, '.claude'))

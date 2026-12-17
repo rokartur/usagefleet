@@ -47,7 +47,13 @@ Every `USAGEFLEET_INTERVAL` seconds (default 15) `runOnce()`:
    log moves it, an append does not); a folder changed in the last 10 s is
    always re-read, since a coarse mtime clock can hide a second change.
 2. `tailer.ts` reads each file from its stored byte offset (≤16 MB per file per
-   cycle), `parser.ts` turns lines into `UsageRecord`s.
+   cycle), `parser.ts` turns lines into `UsageRecord`s. A log line is text any local
+   program, or a checked-out repository's branch name, can shape, and the server answers
+   a record past one of its ceilings with `400`, after which the collector retries the
+   same offset for ever. So `fitRecord()` cuts or drops what is too long and skips a
+   record whose id or counts cannot pass, before anything is batched.
+   **Invariant:** the ceilings in `parser.ts` are the server's `RecordSchema` ones; raise
+   one there first, or a collector stalls on the record it now lets through.
 3. `uploader.ts` posts them in batches of ≤1000 (the server's `BatchSchema` cap)
    with retry + backoff. Each batch also carries `accountExtId`, the Claude
    account `~/.claude.json` names at send time, so the server books it on the
@@ -280,10 +286,20 @@ the request carries a device token and a log of what the machine is working on,
 so only `login` sets the destination and no env var can redirect it (test in
 `config.test.ts`). `parseEndpoint` keeps the origin only, and `login` exits
 non-zero on a value that is not an http(s) URL rather than fall back to the
-hosted service. A `login` without the flag returns the collector to it. The web app
+hosted service. A `login` without the flag keeps the stored server (self-update runs one), and
+`--endpoint https://usagefleet.com` returns the collector to the hosted one. The web app
 prints the flag in its install command on every origin but the hosted one
 (`installCommands()` in `packages/shared/src/install-command.ts`), or a self-hoster's
 token would go to the hosted service.
+
+A token belongs to the server that issued it. `pairDevice()` in `login.ts` changes the
+server only together with a token named in the same command and forgets the per-account
+tokens kept for the old one, so no stored token is ever sent to a server it was not made
+for. Every request to the server is sent with `redirect: 'error'`: a redirect would carry
+the device token to whatever origin the answer names. `login --token-stdin` reads the
+token from a hidden prompt or a pipe (`readDeviceToken()`); the positional form still
+works for the command the web app prints, and leaves the token in shell history and in
+the process list while it runs.
 
 ## Autostart (`service.ts`)
 
@@ -296,8 +312,16 @@ with a nearly empty PATH. The node baked into the definition is Homebrew's
 reports (`stableNodePath`): `brew upgrade` deletes the old keg, the running
 collector survives on its open file, and the first time it stops launchd can
 never spawn it again (`EX_CONFIG`) — the machine then drops off the fleet with
-no error anywhere but `launchctl print`. `uninstall` removes the
-agent/unit/task, the guard hook, the pi guard extension, the jcode and pj
+no error anywhere but `launchctl print`.
+
+The definition carries the install shell's `USAGEFLEET_*` variables (`serviceEnv()`), with two
+rules that keep a token with the store naming its server. A store the service would not find by
+itself (the shell had `XDG_CONFIG_HOME`, the service does not) is pinned as `USAGEFLEET_CONFIG`.
+A token from a `login --endpoint` server, or an agent-only one, is not baked at all: without its
+store the service stops, where a baked token would report to the hosted server.
+
+`uninstall` removes the agent/unit/task and its definition file (a plist left in `LaunchAgents`
+starts again at the next login, and it holds the token), the guard hook, the pi guard extension, the jcode and pj
 `pre_tool` entries and the agent plugin.
 
 Linux without systemd as init (`/run/systemd/system` missing: Docker, WSL
@@ -322,6 +346,13 @@ running, keeps reporting, and simply never leaves its version:
   own prefix, so a collector that bun or pnpm put on the machine needs that
   manager instead. The lockfile at the install root (parent of its
   `node_modules`) names it; npm leaves none, which is what makes it the default.
+- **The manager is an absolute path, run from the home directory.** A bare `npm` is
+  looked up on `PATH`, and on Windows in the working directory first, so a file named
+  `npm.cmd` in a project folder would run as the user on every update tick.
+  `managerBinary()` takes the manager beside the install or beside node, else from an
+  absolute `PATH` entry, and gives up when there is none. The Windows helpers the
+  service and the notifier start come from the system directory for the same reason
+  (`windowsSystemTool()` in `os.ts`).
 - **The install is verified.** A manager exits 0 for an install it wrote
   somewhere else, so the version is re-read off disk afterwards. Mismatch means
   two copies exist and the wrong one moved: log it and skip the restart, which

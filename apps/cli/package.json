@@ -1,6 +1,6 @@
 {
 	"name": "@usagefleet/cli",
-	"version": "1.2.254",
+	"version": "1.2.0",
 	"description": "Tails Claude Code, Claude Desktop, and pi agent JSONL logs and reports token usage to a UsageFleet server.",
 	"keywords": [
 		"claude",
@@ -34,9 +34,9 @@
 		"prepublishOnly": "npm run build"
 	},
 	"devDependencies": {
-		"@types/node": "^24",
-		"typescript": "^7",
-		"vitest": "^4"
+		"@types/node": "^24.19.5",
+		"typescript": "^7.0.2",
+		"vitest": "^5"
 	},
 	"engines": {
 		"node": ">=20"

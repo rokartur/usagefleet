@@ -1,13 +1,12 @@
-import { isIP } from 'node:net'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { username } from 'better-auth/plugins'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { isAdminEmail, signupEnabled } from './flags'
-import { proxyTrusted } from './rate-limit'
+import { proxyTrusted, trustedProxies } from './rate-limit'
 
 // better-auth only WARNS on a short secret; enforce it. The secret signs/encrypts
 // session data, so a weak one silently weakens session integrity. Vite only
@@ -18,42 +17,14 @@ if (process.env.NODE_ENV === 'production' && (!secret || secret.length < 32)) {
 	throw new Error('BETTER_AUTH_SECRET must be set to at least 32 characters in production')
 }
 
-// Reverse-proxy addresses (IPs or CIDR ranges) better-auth may strip off
-// X-Forwarded-For to reach the real client. It cannot read TRUST_PROXY, which is
-// a hop count rather than the address list better-auth matches on, so this is a
-// second knob for the same promise: the app port is reachable only through the
-// proxy named here.
-//
-// Entries are validated here because better-auth drops malformed ones with only
-// a log line. Counting the raw strings would let a typo read as "configured"
-// while the effective list is empty — exactly the state the warning below exists
-// to catch.
-const trustedProxies = (process.env.TRUSTED_PROXIES ?? '')
-	.split(',')
-	.map(entry => entry.trim())
-	.filter(entry => {
-		// Mirrors better-auth's own parseCIDR: split on the LAST slash, digits only
-		// in the prefix. A looser check here would accept "10.0.0.0/" or "/0x8",
-		// which it drops — and a list that parses here but not there is exactly the
-		// silent half-configuration this filter exists to prevent.
-		const slash = entry.lastIndexOf('/')
-		const version = isIP(slash === -1 ? entry : entry.slice(0, slash))
-		if (!version) {
-			return false
-		}
-		if (slash === -1) {
-			return true
-		}
-		const prefix = entry.slice(slash + 1)
-		return /^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)
-	})
+const proxies = trustedProxies()
 
 // Both pre-auth throttles need to know which requests genuinely came through the
 // proxy before they can bucket by caller: TRUST_PROXY gates the collector
 // endpoints (rate-limit.ts), TRUSTED_PROXIES gates better-auth's. Unset is a
 // working deployment with no per-caller limit, not a broken one, so it warns
 // rather than throws.
-if (process.env.NODE_ENV === 'production' && !(proxyTrusted() && trustedProxies.length > 0)) {
+if (process.env.NODE_ENV === 'production' && !(proxyTrusted() && proxies.length > 0)) {
 	console.warn(
 		'[usagefleet] TRUST_PROXY / TRUSTED_PROXIES are not both set: pre-auth rate limits fall back to a shared bucket and cannot throttle one abusive caller.',
 	)
@@ -73,6 +44,20 @@ export function assertDeletable(user: { email: string }) {
 	}
 }
 
+/**
+ * Deletes the viewer accounts of an account about to be deleted. A viewer is a shared login that
+ * exists to read that one account and is refused every write; left behind without it, it would be
+ * an ordinary read-write account in the hands of everyone who shares it. `viewer_of` refuses the
+ * owner's deletion (ON DELETE RESTRICT) on any path that skips this.
+ */
+export async function deleteViewersOf(userId: string) {
+	const viewers = db
+		.select({ id: schema.userSettings.userId })
+		.from(schema.userSettings)
+		.where(eq(schema.userSettings.viewerOf, userId))
+	await db.delete(schema.user).where(inArray(schema.user.id, viewers))
+}
+
 /** The account a viewer reads in place of its own, undefined for any other user. */
 export async function viewedAccount(userId: string) {
 	const owners = await db
@@ -85,6 +70,8 @@ export async function viewedAccount(userId: string) {
 
 // A viewer is one login many people share, so none of them may change or end it for the rest.
 const VIEWER_REFUSED = new Set([
+	// Every session of the shared login, with the other holders' addresses and session tokens.
+	'/list-sessions',
 	'/change-password',
 	'/update-user',
 	'/delete-user',
@@ -107,7 +94,7 @@ export const auth = betterAuth({
 	// them from config would weaken brute-force protection on the common
 	// single-proxy deployment to paper over a misconfiguration the warning above
 	// already reports.
-	advanced: { ipAddress: { trustedProxies } },
+	advanced: { ipAddress: { trustedProxies: proxies } },
 	// One way in: email (or username) + password. No mail is ever sent, so an
 	// address is never confirmed and a forgotten password is set again by an admin
 	// on /admin (lib/accounts.ts), not by a mailed link.
@@ -121,6 +108,10 @@ export const auth = betterAuth({
 	// address never signs up: its account comes from ADMIN_PASSWORD or another admin.
 	hooks: {
 		before: createAuthMiddleware(async ctx => {
+			// Before the username plugin's own hook, which answers that a name is taken even with sign-up off.
+			if (ctx.path === '/sign-up/email' && !signupEnabled()) {
+				throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' })
+			}
 			if (ctx.path === '/sign-up/email' && typeof ctx.body?.email === 'string' && isAdminEmail(ctx.body.email)) {
 				throw new APIError('FORBIDDEN', { message: 'This address cannot sign up here.' })
 			}
@@ -136,13 +127,18 @@ export const auth = betterAuth({
 	// Last resort for failures that arrive with no callback URL to return to (a
 	// hand-typed endpoint). Without it better-auth serves its own bare
 	// /api/auth/error page; /login at least reads ?error=.
+	// The sign-up form checks nothing ahead of submitting, and open to all this answers which usernames exist.
+	disabledPaths: ['/is-username-available'],
 	onAPIError: { errorURL: '/login' },
 	user: {
 		deleteUser: {
 			enabled: true,
 			// In the hook rather than the settings UI because /delete-user is
 			// reachable directly with any valid session.
-			beforeDelete: async user => assertDeletable(user),
+			beforeDelete: async user => {
+				assertDeletable(user)
+				await deleteViewersOf(user.id)
+			},
 		},
 	},
 	plugins: [

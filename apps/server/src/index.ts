@@ -1,7 +1,9 @@
 import { Elysia } from 'elysia'
 import { seedAdmins } from './lib/accounts'
 import { auth } from './lib/auth'
+import { oversizedWebBody, withoutForgedIp } from './lib/rate-limit'
 import { sendDueResetPushes } from './lib/reset-push'
+import { assertSameOrigin } from './lib/web-module'
 import { adminWebRoutes } from './modules/admin'
 import * as dashboard from './modules/dashboard'
 import { spaRoutes } from './modules/spa'
@@ -18,6 +20,7 @@ import { publicWebRoutes, userWebRoutes } from './modules/web'
 const RAW = { parse: 'none' } as const
 
 const app = new Elysia()
+	.onRequest(({ request }) => oversizedWebBody(request))
 	.onError('global', ({ error }) => {
 		const status = statusOf(error)
 		if (status >= 500) {
@@ -28,7 +31,14 @@ const app = new Elysia()
 		return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } })
 	})
 	// Everything better-auth owns: /api/auth/sign-in, /sign-up, /sign-out.
-	.all('/api/auth/*', RAW, ({ request }) => auth.handler(request))
+	.all('/api/auth/*', RAW, ({ request, server }) => {
+		// better-auth checks the origin of a sign-in by email and not of one by username, and a sign-in
+		// another site can submit signs the visitor into an account of that site's choosing.
+		if (request.method !== 'GET') {
+			assertSameOrigin(request)
+		}
+		return auth.handler(withoutForgedIp(request, server?.requestIP(request)?.address))
+	})
 	// Liveness probe for the container healthcheck; answers while the DB is down.
 	.get('/api/health', () => Response.json({ status: 'ok' }, { headers: { 'cache-control': 'no-store' } }))
 	.get('/api/dashboard', ({ request }) => dashboard.GET(request))
@@ -70,7 +80,13 @@ function statusOf(error: unknown) {
 }
 
 if (import.meta.main) {
-	app.listen({ hostname: process.env.HOST ?? '0.0.0.0', port: Number(process.env.PORT ?? 3000) })
+	app.listen({
+		hostname: process.env.HOST ?? '0.0.0.0',
+		// Bun's own ceiling is 128 MB. Just above the largest capped reader (the pool's 32 MB), whose
+		// 413 answers first; every other route is held to WEB_BODY_MAX by oversizedWebBody().
+		maxRequestBodySize: 33 * 1024 * 1024,
+		port: Number(process.env.PORT ?? 3000),
+	})
 	console.log(`UsageFleet listening on ${app.server?.url}`)
 	// ADMIN_PASSWORD is how a fresh server gets its first account; runs after the entrypoint's migrations.
 	seedAdmins().catch(error => console.error('admin seed failed', error))

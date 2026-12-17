@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAgentLine, parseLine } from './parser.js'
+import { fitAccountId, fitRecord, parseAgentLine, parseLine } from './parser.js'
 
 const assistantLine = JSON.stringify({
 	cwd: '/Users/artur/Developer/x',
@@ -182,5 +182,49 @@ describe(parseAgentLine, () => {
 		expect([split.cacheCreation5m, split.cacheCreation1h]).toStrictEqual([0, 300])
 		const unknown = parseAgentLine(line({}), null, null)!.record
 		expect([unknown.cacheCreation5m, unknown.cacheCreation1h]).toStrictEqual([null, null])
+	})
+})
+
+describe(fitRecord, () => {
+	const line = (extra: Record<string, unknown>, usage: Record<string, unknown> = {}) =>
+		parseLine(
+			JSON.stringify({
+				message: {
+					id: 'msg_1',
+					model: 'claude-sonnet-4-5',
+					usage: { input_tokens: 10, output_tokens: 5, ...usage },
+				},
+				timestamp: '2026-06-18T12:00:00Z',
+				type: 'assistant',
+				uuid: 'u1',
+				...extra,
+			}),
+		)
+	const fit = (...args: Parameters<typeof line>) => {
+		const record = line(...args)
+		return record && fitRecord(record)
+	}
+
+	it('cuts a branch name and drops an optional id the server would refuse the record for', () => {
+		const record = fit({ gitBranch: 'b'.repeat(600), requestId: 'r'.repeat(201), sessionId: 's1' })
+		expect(record?.gitBranch).toHaveLength(512)
+		expect(record).toMatchObject({ inputTokens: 10, requestId: null, sessionId: 's1', uuid: 'u1' })
+	})
+
+	it('skips a record whose id or counts no app could have written', () => {
+		expect(fit({ uuid: 'u'.repeat(201) })).toBeNull()
+		expect(fit({}, { output_tokens: 10_000_001 })).toBeNull()
+		expect(fit({}, { output_tokens: 10_000_000 })?.outputTokens).toBe(10_000_000)
+		expect(fit({}, { input_tokens: -1 })).toBeNull()
+		expect(fit({}, { input_tokens: 1.5 })).toBeNull()
+		expect(fit({}, { input_tokens: '10' })).toBeNull()
+		expect(fit({}, { cache_creation: { ephemeral_1h_input_tokens: 1e12 } })).toBeNull()
+		expect(fit({}, { service_tier: 7 })?.serviceTier).toBeNull()
+	})
+
+	it('names no account when its id is longer than the server takes', () => {
+		expect(fitAccountId('a'.repeat(100))).toHaveLength(100)
+		expect(fitAccountId('a'.repeat(101))).toBeUndefined()
+		expect(fitAccountId(undefined)).toBeUndefined()
 	})
 })

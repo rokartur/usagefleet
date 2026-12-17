@@ -46,8 +46,8 @@ user's row id and see it change nothing.
 
 1. Read [usage-math.md](usage-math.md), "Fold before you sum".
 2. Copy the shape of a query in `apps/server/src/lib/data.ts` that folds through
-   `lib/data.ts::FOLD_KEY` and `lib/data.ts::ROW_TOTAL`. Never `SUM` raw rows and never
-   invent a tie-break.
+   `lib/data.ts::FOLD_KEY` and orders by `lib/data.ts::FOLD_ORDER` (which ranks by
+   `lib/data.ts::ROW_TOTAL`). Never `SUM` raw rows and never invent a tie-break.
 3. A row's group is `lib/data.ts::GROUP_ID`, its account is
    `usage_event.claude_account_id`. Never join to the device's group or account of today.
 4. Filter by `user_id` and a `ts` range: that pair is the index a dashboard query rides.

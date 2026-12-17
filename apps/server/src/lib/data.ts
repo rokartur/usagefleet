@@ -18,6 +18,7 @@ import {
 	modelBreakdown,
 	modelLabel,
 	monthKey,
+	POOL_UUID_PREFIX,
 	projectSession,
 	refreshPrices,
 	sinceEarlyReset,
@@ -61,6 +62,7 @@ import type {
 } from '../db/schema'
 import { visibleAccount } from './collector-domain'
 import { createPromiseCache } from './promise-cache'
+import { reserveRows } from './rate-limit'
 
 // The logical-message fold key: (messageId, requestId) when present, else the
 // row's own uuid. Prefixed so a uuid can never collide with a messageId pair.
@@ -79,6 +81,9 @@ const FOLD_KEY = sql`hashtextextended(coalesce(NULLIF(${usageEvents.messageId}, 
 // raise `integer out of range` on that user's every dashboard, history and guard
 // query, permanently and with no way to delete it from the app.
 const ROW_TOTAL = sql`(${usageEvents.inputTokens}::bigint + ${usageEvents.outputTokens} + ${usageEvents.cacheCreationTokens} + ${usageEvents.cacheReadTokens})`
+// The whole fold order, the same in every query: a row the pool booked first (see foldEvents: a
+// collector row must not displace it), then the largest total, then the earliest.
+const FOLD_ORDER = sql`${FOLD_KEY}, (${usageEvents.uuid} LIKE ${`${POOL_UUID_PREFIX}%`}) DESC, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC`
 // The group stamped at ingest, so a device moved since keeps its history where it was. NULL for a
 // deleted group (deleteGroup moved its devices) and rows older than migration 0038's backfill.
 const GROUP_ID = sql`COALESCE(${usageEvents.groupId}, d.group_id)`
@@ -157,7 +162,7 @@ export async function loadRecentEvents(
     WHERE ${usageEvents.userId} = ${userId}
       AND ${usageEvents.ts} >= ${cutoff.toISOString()}::timestamptz
       ${view ? sql`AND ${accountFilterSql(view, sql`${usageEvents.claudeAccountId}`)}` : sql``}
-    ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+    ORDER BY ${FOLD_ORDER}
   `)
 
 	const rows = result as unknown as {
@@ -244,7 +249,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
       WHERE ${usageEvents.userId} = ${userId}
         ${since ? sql`AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz` : sql``}
-      ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+      ORDER BY ${FOLD_ORDER}
     )
     SELECT
       to_char(folded.day, 'YYYY-MM-DD') AS day,
@@ -436,17 +441,22 @@ const HOUR_MS = 60 * 60 * 1000
 const FIVE_H_MS = 5 * HOUR_MS
 const SEVEN_D_MS = 7 * 24 * HOUR_MS
 
-/** Duration of a rate-limit window key ("5h", "7d", …); null when unparseable.
+/** Duration of a rate-limit window key ("5h", "7d", …); null outside the supported range.
  *  Months are approximated as 30 days — only the split window, not limit math. */
-function windowDurationMs(window: string): number | null {
+export function windowDurationMs(window: string): number | null {
 	const m = window.match(/^(\d+)([hdwm])$/)
 	if (!m) {
 		return null
 	}
 	const n = Number(m[1])
+	// "0h" has no length: a window start divides by it. Rows stored before ingest refused it still carry it.
+	if (n === 0) {
+		return null
+	}
 	const unit =
 		m[2] === 'h' ? HOUR_MS : m[2] === 'd' ? 24 * HOUR_MS : m[2] === 'w' ? 7 * 24 * HOUR_MS : 30 * 24 * HOUR_MS
-	return n * unit
+	// A stored model window also decides how far back every dashboard scans and how long points live.
+	return n * unit <= 31 * 24 * HOUR_MS ? n * unit : null
 }
 
 /** Scale an account-share pct to a per-group budget pct against the group's
@@ -500,14 +510,21 @@ export interface PctPoint {
 /** Grid a limit sample's window start is snapped to — see recordLimitSample. */
 const SAMPLE_GRID_MS = 5 * 60 * 1000
 
+// One account-wide ceiling across all models so changing the model name cannot
+// mint a new budget. A collector polls 1,440 times a day and most polls repeat.
+const DAILY_POINTS = 4096
+// Bound reads too, including rows written before ingest had ceilings. Newest
+// first to keep the current window, then restore chronological order for the split.
+const MAX_POINTS = 65_536
+const MAX_SAMPLES = 256
+
 /** Start of the window of length `len` that contains `now`, given the reset the
  *  collector reported. A reset already in the past opened the current window, so
  *  it steps forward by whole windows instead of falling back to `now - len` —
  *  between a reset and the next report (five minutes by default) that is the
  *  difference between counting this window and counting the one that just ended.
  *
- *  `resetsAt` is range-checked nowhere on the way in, and further ahead than one
- *  whole window means it is not this window's reset at all — that would put the
+ *  A stored reset further ahead than one whole window would put the
  *  start in the future, leaving the window empty and the entire account pct
  *  with no group to split it over. Rolling window for that, and for no reading at all. */
 export function windowStartOf(resetsAt: Date | null, now: Date, len: number): Date {
@@ -542,7 +559,7 @@ export function windowExpired(resetsAt: Date | null, now: Date): boolean {
  *  and riseWeights anchors each window at 0. The tolerance covers `real`-column float32
  *  round-tripping; readings carry one decimal.
  *
- *  Every rise is stored. Readings too close together to attribute separately
+ *  Within the storage budget, readings too close together to attribute separately
  *  are merged at read time ({@link MERGE_INTERVAL_MS}) rather than dropped
  *  here, so a later, better-calibrated read can still use them — and so the
  *  series stays the account's full-resolution record of what Anthropic said.
@@ -962,7 +979,9 @@ async function loadLiveDashboard(
 			})
 			.from(limitChangePoints)
 			.where(and(eq(limitChangePoints.claudeAccountId, acct.id), gte(limitChangePoints.at, pointsFrom)))
-			.orderBy(asc(limitChangePoints.at)),
+			.orderBy(desc(limitChangePoints.at))
+			.limit(MAX_POINTS)
+			.then(rows => rows.toReversed()),
 	])
 	// The model filter is not optional: one table holds both series, so dropping it
 	// would feed a model family's rises into the account headline and back.
@@ -1376,8 +1395,16 @@ export function limitDashboard(
  * The accounts in `ids` as the one limit their devices spend, summed the way the web's
  * `stackPool()` draws it: points and dollars add up over the accounts, and a group's slice is
  * of the whole pool, so 10% of two accounts is 20 points. Null when none of them reported.
+ *
+ * `asking` is the group of the device whose request is being decided, with the slice it is set to
+ * hold. A device asking the pool works on it now, whatever account it last reported itself on, so
+ * its group is read against that slice even when no device of it shows on the pool's accounts.
  */
-export function stackForBlock(dashboards: StackInput[], ids: Set<string>) {
+export function stackForBlock(
+	dashboards: StackInput[],
+	ids: Set<string>,
+	asking?: { groupId: string | null; slicePct: number | null },
+) {
 	const own = dashboards.filter(d => d.accountId !== null && ids.has(d.accountId))
 	if (own.length === 0) {
 		return null
@@ -1388,7 +1415,9 @@ export function stackForBlock(dashboards: StackInput[], ids: Set<string>) {
 	const sessionWatch = watch(g => g.sessionAccountPct)
 	const weeklyWatch = watch(g => g.weeklyAccountPct)
 	const sliceOf = (groupId: string | null) => {
-		const held = rows.find(g => g.groupId === groupId && g.slicePct !== null)?.slicePct
+		const held =
+			rows.find(g => g.groupId === groupId && g.slicePct !== null)?.slicePct ??
+			(asking?.groupId === groupId ? asking.slicePct : null)
 		return held == null ? undefined : held / 100
 	}
 	const stackedGroups = [...Map.groupBy(rows, g => g.groupId)].map(([groupId, mine]) => ({
@@ -1486,6 +1515,15 @@ async function loadSplitGroups(userId: string) {
 	return settings?.enforcedBlocking ? enforceGroups(rows) : rows
 }
 
+/** The slice a device's group is set to hold, as every split reads it; null for a watch-only group or none. */
+export async function configuredSlice(device: Pick<Device, 'groupId' | 'userId'>) {
+	if (device.groupId === null) {
+		return null
+	}
+	const group = (await loadSplitGroups(device.userId)).find(g => g.id === device.groupId)
+	return group && !group.watchOnly ? group.slicePct : null
+}
+
 /**
  * The limit that keeps a group's prompts refused, or null. Per-model limits obey
  * the switch of their window: 5h the session one, any other the weekly one.
@@ -1560,6 +1598,84 @@ export function groupBlock(
 	return block
 }
 
+/**
+ * A group's dollar caps on accounts whose provider reports no windows (Grok): with no percentage
+ * there is no slice to read and no reset to wait for, so the caps run over the last five hours and
+ * seven days of what those accounts booked. `resetsAt` is when enough of that spend has aged out.
+ */
+export function rollingCostBlock(
+	events: Pick<
+		UsageRecord,
+		| 'ts'
+		| 'groupId'
+		| 'claudeAccountId'
+		| 'model'
+		| 'inputTokens'
+		| 'outputTokens'
+		| 'cacheCreationTokens'
+		| 'cacheReadTokens'
+		| 'cacheCreation5mTokens'
+		| 'cacheCreation1hTokens'
+	>[],
+	accountIds: Set<string>,
+	group: { id: string; sessionCostLimitUsd: number | null; weeklyCostLimitUsd: number | null },
+	switches: BlockSwitches,
+	now: Date,
+): GroupBlock | null {
+	const spent = events
+		.filter(e => e.groupId === group.id && e.claudeAccountId != null && accountIds.has(e.claudeAccountId))
+		.map(e => ({ at: e.ts.getTime(), usd: costForTokens(e, e.model) }))
+		.toSorted((a, b) => a.at - b.at)
+	const over = (window: GroupBlock['window'], lengthMs: number, cap: number | null, on: boolean): GroupBlock[] => {
+		if (!on || cap === null || cap <= 0) {
+			return []
+		}
+		const inWindow = spent.filter(e => e.at > now.getTime() - lengthMs)
+		let left = sumOf(inWindow, e => e.usd)
+		if (left < cap) {
+			return []
+		}
+		const pct = roundTenth((left / cap) * 100)
+		// Oldest first: the block ends when the reply that takes the total under the cap leaves the window.
+		let resetsAt: Date | null = null
+		for (const e of inWindow) {
+			left -= e.usd
+			if (left < cap) {
+				resetsAt = new Date(e.at + lengthMs)
+				break
+			}
+		}
+		return [{ costLimitUsd: cap, model: null, pct, resetsAt, window }]
+	}
+	const blocks = [
+		...over('session', FIVE_H_MS, group.sessionCostLimitUsd, switches.blockOnSessionLimit),
+		...over('weekly', SEVEN_D_MS, group.weeklyCostLimitUsd, switches.blockOnWeeklyLimit),
+	]
+	// As groupBlock: with both over, the one that lasts longer is the one reported.
+	return blocks.toSorted((a, b) => (b.resetsAt?.getTime() ?? 0) - (a.resetsAt?.getTime() ?? 0)).at(0) ?? null
+}
+
+// The same five seconds as the live dashboards: a pool request asks before every prompt.
+const recentWeek = createPromiseCache(5000, async (userId: string) => {
+	const [events] = await Promise.all([
+		loadRecentEvents(userId, new Date(Date.now() - SEVEN_D_MS)),
+		// Before pricing, as in loadSharedRows.
+		refreshPrices(),
+	])
+	return foldEvents(events)
+})
+
+/** {@link rollingCostBlock} for one device; null for a device with no group. */
+export async function loadRollingCostBlock(
+	device: Pick<Device, 'groupId' | 'userId'>,
+	accountIds: Set<string>,
+	switches: BlockSwitches,
+) {
+	const [events, groupRows] = await Promise.all([recentWeek(device.userId), loadSplitGroups(device.userId)])
+	const group = groupRows.find(g => g.id === device.groupId)
+	return group ? rollingCostBlock(events, accountIds, group, switches, new Date()) : null
+}
+
 /** How many completed windows back the past-windows card looks; the largest of
  *  its `WINDOW_COUNTS` in WindowHistory.tsx. */
 const PAST_WINDOWS = 16
@@ -1632,7 +1748,7 @@ async function loadWindowAggregates(
       WHERE ${usageEvents.userId} = ${userId}
         AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz
         AND ${usageEvents.ts} < ${until.toISOString()}::timestamptz
-      ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+      ORDER BY ${FOLD_ORDER}
     )
     SELECT
       win.win_set AS set,
@@ -1724,6 +1840,9 @@ export interface WindowHistoryDTO {
 	weeks: PastWindow[]
 }
 
+/** Half a year: past the sixteen weekly windows the past-windows card reads back, with room to spare. */
+const SAMPLE_KEEP_MS = 26 * SEVEN_D_MS
+
 /** Record the utilization Claude reports for the window that is open right now.
  *  Kept at its maximum per window: reports are sampled, so the last one before
  *  a window closes is not necessarily the highest. No-ops without a pct or a
@@ -1733,8 +1852,14 @@ export async function recordLimitSample(
 	window: LimitWindow,
 	pct: number | null | undefined,
 	resetsAt: Date | null,
+	client: Pick<typeof db, 'insert' | 'delete'> = db,
 ): Promise<void> {
+	const duration = window === '5h' ? FIVE_H_MS : SEVEN_D_MS
 	if (pct == null || !resetsAt) {
+		return
+	}
+	const remaining = resetsAt.getTime() - Date.now()
+	if (!(remaining > 0 && remaining <= duration)) {
 		return
 	}
 	// Snapped to a coarse grid because the reset instant Anthropic reports for one
@@ -1744,10 +1869,8 @@ export async function recordLimitSample(
 	// a hundred rows that each remember one instant. Coarser than the jitter by
 	// orders of magnitude and far finer than a window, so no two real windows can
 	// land on the same slot.
-	const windowStart = new Date(
-		Math.round((resetsAt.getTime() - (window === '5h' ? FIVE_H_MS : SEVEN_D_MS)) / SAMPLE_GRID_MS) * SAMPLE_GRID_MS,
-	)
-	await db
+	const windowStart = new Date(Math.round((resetsAt.getTime() - duration) / SAMPLE_GRID_MS) * SAMPLE_GRID_MS)
+	await client
 		.insert(limitSamples)
 		.values({ claudeAccountId: account.id, peakPct: pct, userId: account.userId, window, windowStart })
 		.onConflictDoUpdate({
@@ -1757,6 +1880,17 @@ export async function recordLimitSample(
 			},
 			target: [limitSamples.claudeAccountId, limitSamples.window, limitSamples.windowStart],
 		})
+	// Pruned on write like the change points, so the table stays bounded without a job: a device
+	// that names a different reset on every post would otherwise add a row a post for ever.
+	await client
+		.delete(limitSamples)
+		.where(
+			and(
+				eq(limitSamples.claudeAccountId, account.id),
+				eq(limitSamples.window, window),
+				lt(limitSamples.windowStart, new Date(Date.now() - SAMPLE_KEEP_MS)),
+			),
+		)
 }
 
 /** Append a change point when the reported percentage moved since the last one
@@ -1772,6 +1906,7 @@ export async function recordLimitChangePoint(
 	resetsAt: Date | null,
 	// '' is the account-wide series, a model family name its own cap's series.
 	model = '',
+	collectorTx?: Pick<typeof db, 'insert' | 'select' | 'delete'>,
 ): Promise<void> {
 	// The ext_id = NULL bucket can hold several logins at once (API keys, older
 	// collectors). Two of them reporting different utilizations would look like one
@@ -1784,7 +1919,8 @@ export async function recordLimitChangePoint(
 	// Compare only against this window's own points, so the first reading after a
 	// reset always lands even though it is lower than the previous window's peak.
 	const windowStart = windowStartOf(resetsAt, at, windowDurationMs(window) ?? SEVEN_D_MS)
-	const [prev] = await db
+	const client = collectorTx ?? db
+	const [prev] = await client
 		.select({ pct: limitChangePoints.pct })
 		.from(limitChangePoints)
 		.where(
@@ -1800,7 +1936,12 @@ export async function recordLimitChangePoint(
 	if (!shouldRecordPoint(prev, pct)) {
 		return
 	}
-	await db
+	// Collector posts share a budget even across devices. The pool reads the
+	// provider itself and must still record its rises after a device hit the cap.
+	if (collectorTx && !reserveRows(`points:${account.id}`, DAILY_POINTS, 1)) {
+		return
+	}
+	await client
 		.insert(limitChangePoints)
 		.values({ at, claudeAccountId: account.id, model, pct, userId: account.userId, window })
 		.onConflictDoNothing()
@@ -1816,7 +1957,7 @@ export async function recordLimitChangePoint(
 			...(account.modelLimits ?? []).map(m => windowDurationMs(m.window) ?? 0),
 		) +
 		24 * HOUR_MS
-	await db
+	await client
 		.delete(limitChangePoints)
 		.where(
 			and(
@@ -1886,7 +2027,9 @@ export async function recalibrateAccount(
 					gte(limitChangePoints.at, cutoff),
 				),
 			)
-			.orderBy(asc(limitChangePoints.at)),
+			.orderBy(desc(limitChangePoints.at))
+			.limit(MAX_POINTS)
+			.then(rows => rows.toReversed()),
 		loadRecentEvents(account.userId, cutoff, { absorbsUnstamped, account }),
 		// Same reason the dashboard loader waits on it: the fit prices every event.
 		// Fitting off the hardcoded fallback tiers would bake one price list into the
@@ -1947,8 +2090,11 @@ export async function freezeClosedWindows(
 				eq(limitSamples.claudeAccountId, account.id),
 				isNull(limitSamples.split),
 				gte(limitSamples.windowStart, new Date(now.getTime() - SEVEN_D_MS - 24 * HOUR_MS)),
+				lt(limitSamples.windowStart, new Date(now.getTime() - FIVE_H_MS)),
 			),
 		)
+		.orderBy(desc(limitSamples.windowStart))
+		.limit(MAX_SAMPLES)
 	const due = unfrozen.filter(r => {
 		const closedFor = now.getTime() - (r.windowStart.getTime() + lenOf(r.window))
 		return closedFor >= FREEZE_GRACE_MS && closedFor < 24 * HOUR_MS
@@ -1973,7 +2119,9 @@ export async function freezeClosedWindows(
 					gte(limitChangePoints.at, earliest),
 				),
 			)
-			.orderBy(asc(limitChangePoints.at)),
+			.orderBy(desc(limitChangePoints.at))
+			.limit(MAX_POINTS)
+			.then(rows => rows.toReversed()),
 		loadRecentEvents(account.userId, earliest, view),
 		refreshPrices(),
 	])
@@ -2005,12 +2153,13 @@ export async function freezeClosedWindows(
 			)
 	}
 }
-/** Every recorded utilization sample for one account+window at or after
+/** Recent utilization samples for one account+window at or after
  *  `since`, raw — {@link windowSpans} turns them into real window boundaries. */
 async function loadWindowSamples(
 	accountId: string | null,
 	window: LimitWindow,
 	since: Date,
+	now: Date,
 ): Promise<{ start: number; pct: number; split?: FrozenGroupSplit[] }[]> {
 	// No account row yet means nothing has ever been sampled.
 	if (accountId === null) {
@@ -2028,8 +2177,11 @@ async function loadWindowSamples(
 				eq(limitSamples.claudeAccountId, accountId),
 				eq(limitSamples.window, window),
 				gte(limitSamples.windowStart, since),
+				lt(limitSamples.windowStart, now),
 			),
 		)
+		.orderBy(desc(limitSamples.windowStart))
+		.limit(MAX_SAMPLES)
 	return rows.map(r => ({
 		pct: r.peakPct,
 		start: new Date(r.windowStart).getTime(),
@@ -2157,8 +2309,8 @@ export async function getWindowHistories(userId: string, views: AccountView[], n
 				? new Date(view.account.sevenDayResetsAt)
 				: weekWindowStart(now, settings.weekResetWeekday, settings.weekResetHourUtc)
 			const [sessionSamples, weekSamples] = await Promise.all([
-				loadWindowSamples(view.account?.id ?? null, '5h', sessionSince),
-				loadWindowSamples(view.account?.id ?? null, '7d', weekSince),
+				loadWindowSamples(view.account?.id ?? null, '5h', sessionSince, now),
+				loadWindowSamples(view.account?.id ?? null, '7d', weekSince, now),
 			])
 			return {
 				sessionSpans: windowSpans(sessionSamples, FIVE_H_MS, fiveOrigin, now, PAST_WINDOWS),
@@ -2345,7 +2497,7 @@ export async function getDashboardOverview(userId: string, now = new Date()) {
 }
 
 /** The user's "default" group — the oldest one, or a freshly created "Default"
- *  if the user has none. Used so a device is never left without a group. */
+ *  if the user has none a device may join. Used so a device is never left without a group. */
 export async function ensureDefaultGroup(userId: string) {
 	const existing = await db
 		.select()
@@ -2354,7 +2506,8 @@ export async function ensureDefaultGroup(userId: string) {
 		// Not watch-only where one exists: enforced blocking skips those groups.
 		.orderBy(asc(groups.watchOnly), asc(groups.createdAt))
 		.limit(1)
-	if (existing[0]) {
+	// Only watch-only groups left: under enforced blocking none of them may take a device, as in ownedGroupId().
+	if (existing[0] && !(existing[0].watchOnly && (await ensureSettings(userId)).enforcedBlocking)) {
 		return existing[0]
 	}
 	const inserted = await db
@@ -2419,6 +2572,7 @@ export async function listDevices(userId: string) {
 				name: devices.name,
 				notifyMode: devices.notifyMode,
 				os: devices.os,
+				poolEnabled: devices.poolEnabled,
 				revoked: devices.revoked,
 				tokenPrefix: devices.tokenPrefix,
 			})
