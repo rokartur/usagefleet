@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LimitsReport } from './claude-limits.js'
 import type { BatchPayload, Config } from './types.js'
-import { fetchGroupLimits, postLimits, uploadBatch } from './uploader.js'
+import { fetchGroupLimits, postLimits, uploadBatch, wireBody } from './uploader.js'
 
 const cfg: Config = {
 	batchSize: 100,
@@ -29,6 +29,15 @@ function mockFetch(status: number, body = '{}') {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe(wireBody, () => {
+	it('sends a record without its working directory', () => {
+		const record = { cwd: '/Users/me/clients/acme', gitBranch: 'main', uuid: 'u1' }
+		const sent = JSON.parse(wireBody({ ...payload, records: [record as never] })) as { records: object[] }
+		expect(sent.records).toStrictEqual([{ gitBranch: 'main', uuid: 'u1' }])
+		expect(wireBody({ ...payload, records: [record as never] })).not.toContain('acme')
+	})
+})
 
 describe('uploadBatch failure classification', () => {
 	it('leaves a failed empty status batch to the next heartbeat', async () => {

@@ -75,23 +75,48 @@ function persist(blob: OAuthBlob, from: 'file' | 'keychain'): void {
 		writeFileAtomic(claudeCredentialsPath(), json, 0o600)
 		return
 	}
-	// The password must go in argv: `security`'s stdin prompt reads at most 128
-	// bytes and would silently store a truncated (unparseable) blob. Argv is
-	// briefly visible in the process list, but only to the same user — who can
-	// read the Keychain item anyway. Accepted.
+	// Trust nothing: a partial write here means a broken Claude Code login.
+	const stored = () =>
+		execFileSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, '-w'], {
+			encoding: 'utf-8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+		}).trim()
+	// Off the command line when it fits: argv is visible in the process list, and on macOS to every
+	// local user (`ps` is setuid root), so on a shared Mac another account could catch the blob.
+	const command = keychainCommand(json, userInfo().username)
+	if (command) {
+		try {
+			execFileSync('security', ['-i'], { input: command, stdio: ['pipe', 'ignore', 'ignore'] })
+			if (stored() === json) {
+				return
+			}
+		} catch {
+			// Refused whole (nothing was written): the argv form below still stores it.
+		}
+	}
+	// `security`'s password prompt reads at most 128 bytes and would silently store a truncated
+	// (unparseable) blob, so a blob too long for one `-i` line has only argv left.
 	execFileSync(
 		'security',
 		['add-generic-password', '-U', '-s', KEYCHAIN_SERVICE, '-a', userInfo().username, '-w', json],
 		{ stdio: 'ignore' },
 	)
-	// Trust nothing: a partial write here means a broken Claude Code login.
-	const stored = execFileSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, '-w'], {
-		encoding: 'utf-8',
-		stdio: ['ignore', 'pipe', 'ignore'],
-	}).trim()
-	if (stored !== json) {
+	if (stored() !== json) {
 		throw new Error('keychain write did not round-trip')
 	}
+}
+
+/** `security -i` refuses a command line past 4096 bytes (measured on macOS 27: 4044 stored, 4244 refused). */
+const KEYCHAIN_LINE_MAX = 3900
+
+/**
+ * The `security -i` line that stores `json`, read from its stdin, or null when it cannot carry
+ * it: too long, or a line break that would end the command early.
+ */
+export function keychainCommand(json: string, account: string): string | null {
+	const quoted = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+	const line = `add-generic-password -U -s ${quoted(KEYCHAIN_SERVICE)} -a ${quoted(account)} -w ${quoted(json)}\n`
+	return Buffer.byteLength(line) > KEYCHAIN_LINE_MAX || /[\r\n]/.test(json + account) ? null : line
 }
 
 /** Claude Code's public OAuth client id — the same one the CLI refreshes with. */

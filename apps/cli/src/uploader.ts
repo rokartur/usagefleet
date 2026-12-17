@@ -44,7 +44,7 @@ export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<U
 		let res: Response | null = null
 		try {
 			res = await fetch(`${endpoint()}/api/v1/usage`, {
-				body: JSON.stringify(payload),
+				body: wireBody(payload),
 				headers: {
 					'content-type': 'application/json',
 					'x-api-key': tokenFor(cfg, payload.accountExtId),
@@ -57,11 +57,9 @@ export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<U
 		}
 
 		if (res && res.ok) {
-			const body = (await res.json().catch(() => ({}))) as {
-				accepted?: number
-				duplicates?: number
-			}
-			return { ok: true, ...body }
+			const body = (await res.json().catch(() => null)) as { accepted?: unknown; duplicates?: unknown } | null
+			// Field by field: the counts are printed, and a spread would carry whatever else the server sent.
+			return { ok: true, accepted: count(body?.accepted), duplicates: count(body?.duplicates) }
 		}
 		// Non-retryable 4xx (except 429): no amount of retrying inside this cycle
 		// changes the answer, so classify and hand it back to the caller now.
@@ -78,6 +76,12 @@ export async function uploadBatch(payload: BatchPayload, cfg: Config): Promise<U
 	return { fatal: 'transient', ok: false }
 }
 
+/** The batch as it travels: without each record's `cwd`. The server stores no working directory,
+ *  and a path can name a client or a project, so it stays on this machine. */
+export function wireBody(payload: BatchPayload): string {
+	return JSON.stringify(payload, (key, value: unknown) => (key === 'cwd' ? undefined : value))
+}
+
 /** Map a non-OK status to a failure kind. uploadBatch only ever passes a 4xx it
  *  has already decided not to retry; postLimits passes anything, and the 5xx/429
  *  fall-through to 'transient' is the answer it wants. */
@@ -92,6 +96,10 @@ function classifyClientError(status: number): UploadFailure {
 		return 'plan'
 	}
 	return 'transient' // 404, 408, 413, … — the data is fine
+}
+
+function count(value: unknown): number | undefined {
+	return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
 /** Parse a Retry-After header (delta-seconds OR HTTP-date), clamped to [0, 60s]. */

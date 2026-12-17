@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
 	looksLikeCompiledBinary,
+	serviceEnv,
 	shadowingBinary,
 	stableNodePath,
 	windowsLauncherVbs,
@@ -109,6 +110,54 @@ describe(looksLikeCompiledBinary, () => {
 
 	it('treats argv[1] === execPath as a compiled binary', () => {
 		expect(looksLikeCompiledBinary('/x/usagefleet', '/x/usagefleet')).toBeTruthy()
+	})
+})
+
+describe(serviceEnv, () => {
+	const home = '/home/me/.config/usagefleet/config.json'
+	const shell: [string, string][] = [
+		['USAGEFLEET_TOKEN', 'uf_tok'],
+		['USAGEFLEET_INTERVAL', '30'],
+		['ANTHROPIC_API_KEY', 'sk-x'],
+	]
+	const names = (env: [string, string][]) => env.map(([key]) => key)
+
+	it('keeps a hosted install as it was: the token baked, no store path', () => {
+		expect(serviceEnv(shell, { only: undefined, storePath: home }, false, home)).toStrictEqual(shell)
+	})
+
+	it('pins a store the service would not find by itself (XDG_CONFIG_HOME in the install shell)', () => {
+		const env = serviceEnv(
+			shell,
+			{ only: undefined, storePath: '/home/me/cfg/usagefleet/config.json' },
+			false,
+			home,
+		)
+		expect(env).toContainEqual(['USAGEFLEET_CONFIG', '/home/me/cfg/usagefleet/config.json'])
+	})
+
+	it('never bakes a token another server issued: it travels only with the store that names that server', () => {
+		const env = serviceEnv(shell, { only: undefined, storePath: home }, true, home)
+		expect(names(env)).not.toContain('USAGEFLEET_TOKEN')
+		expect(env).toContainEqual(['USAGEFLEET_CONFIG', home])
+		expect(names(env)).toContain('ANTHROPIC_API_KEY')
+	})
+
+	it('carries one store path, the resolved one, whatever the shell exported', () => {
+		const env = serviceEnv(
+			[...shell, ['USAGEFLEET_CONFIG', '/w/work.json']],
+			{ storePath: '/w/work.json' },
+			false,
+			home,
+		)
+		expect(env.filter(([key]) => key === 'USAGEFLEET_CONFIG')).toStrictEqual([
+			['USAGEFLEET_CONFIG', '/w/work.json'],
+		])
+	})
+
+	it('gives an agent-only service the store and nothing that reads other harnesses', () => {
+		const env = serviceEnv(shell, { only: 'agent', storePath: home }, false, home)
+		expect(names(env)).toStrictEqual(['USAGEFLEET_INTERVAL', 'USAGEFLEET_CONFIG'])
 	})
 })
 

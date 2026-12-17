@@ -55,6 +55,17 @@ describe(blockMessage, () => {
 		).toContain('101% of its Fable weekly budget')
 	})
 
+	it('prints a group name as plain text, without the escape sequences it may carry', () => {
+		const msg = blockMessage({
+			blocked: true,
+			blockedModel: 'Fa\u0007ble',
+			group: 'ops\u001B[2J\u001B]0;x\u0007\r\n',
+		})
+		expect(msg).toContain('"ops[2J]0;x" has used 100% of its Fable 5h budget')
+		// oxlint-disable-next-line no-control-regex -- the assertion is that none are left
+		expect(msg).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/)
+	})
+
 	// Fail-open is the whole safety property: a tracker outage, an old server, or
 	// a junk response must never stop someone from prompting.
 	it('fails open on anything that is not an explicit block', () => {

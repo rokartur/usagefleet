@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { installAgentPlugin, uninstallAgentPlugin } from './agent-plugin.js'
 import { endpoint, loadConfig } from './config.js'
 import { installPromptHook, uninstallPromptHook } from './hook.js'
@@ -181,6 +181,41 @@ function presentEnv(): [string, string][] {
 	)
 }
 
+/**
+ * What the unit carries from the install shell. The store names the server (`login --endpoint`),
+ * and the unit must never hold a token that can outlive it:
+ *
+ * - The service starts without the shell's `XDG_CONFIG_HOME`, so a store that is not at the path
+ *   a bare process resolves is pinned with `USAGEFLEET_CONFIG`. Unpinned, the service finds no
+ *   store there, falls back to the hosted server and reports the baked token and this machine's
+ *   usage to it.
+ * - A token another server issued (and an agent-only one) is left out of the unit: with the
+ *   store gone the service then has no token and stops, where a baked one would report to the
+ *   hosted server. A hosted token stays, so a lost store only costs the tail offsets.
+ */
+export function serviceEnv(
+	present: [string, string][],
+	cfg: Pick<Config, 'only' | 'storePath'>,
+	selfHosted: boolean,
+	homeStore = join(homedir(), '.config', 'usagefleet', 'config.json'),
+): [string, string][] {
+	const agent = cfg.only === 'agent'
+	const env = present.filter(([key]) => {
+		if (key === 'USAGEFLEET_CONFIG') {
+			return false
+		}
+		if (key === 'USAGEFLEET_TOKEN') {
+			return !agent && !selfHosted
+		}
+		return !agent || !EXTRA_PASSTHROUGH_ENV.has(key)
+	})
+	const store = resolve(cfg.storePath)
+	if (agent || selfHosted || store !== homeStore) {
+		env.push(['USAGEFLEET_CONFIG', store])
+	}
+	return env
+}
+
 /** Escape a string for a VBScript double-quoted literal (only `"` is special). */
 function vbs(s: string): string {
 	return `"${s.replaceAll('"', '""')}"`
@@ -342,16 +377,9 @@ export function install(): void {
 	if (shadow) {
 		console.log(warn('path', `another usagefleet runs first · rm ${tilde(shadow)}`))
 	}
-	// Keep the device token and scope together. A missing store must never
-	// leave a service with a working token and the default (all) scope.
-	const env = presentEnv().filter(
-		([key]) =>
-			cfg.only !== 'agent' ||
-			(!EXTRA_PASSTHROUGH_ENV.has(key) && key !== 'USAGEFLEET_TOKEN' && key !== 'USAGEFLEET_CONFIG'),
-	)
-	if (cfg.only === 'agent') {
-		env.push(['USAGEFLEET_CONFIG', cfg.storePath])
-	}
+	// Keep the device token, its server and its scope together (serviceEnv). A missing store must
+	// never leave a service with a working token and the default (all) scope or the hosted server.
+	const env = serviceEnv(presentEnv(), cfg, stored.endpoint !== undefined)
 	installGuards(cfg.only)
 
 	if (process.platform === 'darwin') {
@@ -656,8 +684,10 @@ export function uninstall(): void {
 		}
 		removeStableBin()
 		rmSync(notifierAppPath(), { force: true, recursive: true })
+		// The plist too: launchd loads every agent in the folder at the next login (RunAtLoad), so a
+		// plist left behind restarts the collector, and it holds the device token.
+		rmSync(path, { force: true })
 		console.log(step('removed', 'launchd agent · notification app'))
-		console.log(row('leftover', `${tilde(path)} · delete to fully clean up`))
 		return
 	}
 	if (process.platform === 'linux') {
@@ -669,8 +699,9 @@ export function uninstall(): void {
 			/* ignore */
 		}
 		removeStableBin()
+		// The unit file holds the device token (and ANTHROPIC_API_KEY when it was set).
+		rmSync(systemdUnitPath(), { force: true })
 		console.log(step('removed', 'systemd unit'))
-		console.log(row('leftover', `${tilde(systemdUnitPath())} · delete to fully clean up`))
 		return
 	}
 	if (process.platform === 'win32') {
