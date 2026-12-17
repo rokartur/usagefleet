@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { seedAdmins } from './lib/accounts'
 import { auth } from './lib/auth'
-import { withoutForgedIp } from './lib/rate-limit'
+import { oversizedWebBody, withoutForgedIp } from './lib/rate-limit'
 import { sendDueResetPushes } from './lib/reset-push'
 import { adminWebRoutes } from './modules/admin'
 import * as dashboard from './modules/dashboard'
@@ -19,6 +19,7 @@ import { publicWebRoutes, userWebRoutes } from './modules/web'
 const RAW = { parse: 'none' } as const
 
 const app = new Elysia()
+	.onRequest(({ request }) => oversizedWebBody(request))
 	.onError('global', ({ error }) => {
 		const status = statusOf(error)
 		if (status >= 500) {
@@ -73,8 +74,8 @@ function statusOf(error: unknown) {
 if (import.meta.main) {
 	app.listen({
 		hostname: process.env.HOST ?? '0.0.0.0',
-		// The web routes let Elysia parse a JSON body before the session is checked, and Bun's own
-		// ceiling is 128 MB. Just above the largest capped reader (the pool's 32 MB), whose 413 answers first.
+		// Bun's own ceiling is 128 MB. Just above the largest capped reader (the pool's 32 MB), whose
+		// 413 answers first; every other route is held to WEB_BODY_MAX by oversizedWebBody().
 		maxRequestBodySize: 33 * 1024 * 1024,
 		port: Number(process.env.PORT ?? 3000),
 	})

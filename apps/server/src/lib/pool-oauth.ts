@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { type } from 'arktype'
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '../db'
 import { claudeAccounts } from '../db/schema'
 
@@ -194,14 +195,34 @@ async function storeAccount(userId: string, provider: PoolProvider, result: Gran
 		...(result.orgName && { orgName: result.orgName }),
 		oauthSealed: await seal(result.tokens),
 	}
-	await db
+	// An existing collector row may carry device-supplied readings. Only a
+	// reconnection to an active grant can keep server-observed windows.
+	const keepPoolReading = (column: AnyPgColumn) => sql`case when ${connectedPoolAccount()} then ${column} end`
+	const [connected] = await db
 		.insert(claudeAccounts)
 		.values({ extId: result.extId, id: randomUUID(), provider, userId, ...identity })
 		.onConflictDoUpdate({
-			// The provider too: a collector's limits post can have created this row first, as a Claude account.
-			set: { ...identity, hiddenAt: null, provider, updatedAt: new Date() },
+			set: {
+				...identity,
+				fiveHourPct: keepPoolReading(claudeAccounts.fiveHourPct),
+				fiveHourResetsAt: keepPoolReading(claudeAccounts.fiveHourResetsAt),
+				hiddenAt: null,
+				limitSource: keepPoolReading(claudeAccounts.limitSource),
+				limitsReportedAt: keepPoolReading(claudeAccounts.limitsReportedAt),
+				modelLimits: keepPoolReading(claudeAccounts.modelLimits),
+				provider,
+				sevenDayPct: keepPoolReading(claudeAccounts.sevenDayPct),
+				sevenDayResetsAt: keepPoolReading(claudeAccounts.sevenDayResetsAt),
+				updatedAt: new Date(),
+				weeklySurfaces: keepPoolReading(claudeAccounts.weeklySurfaces),
+			},
+			setWhere: or(isNull(claudeAccounts.oauthSealed), eq(claudeAccounts.provider, provider)),
 			target: [claudeAccounts.userId, claudeAccounts.extId],
 		})
+		.returning({ id: claudeAccounts.id })
+	if (!connected) {
+		throw new Error('Another provider already uses this account identifier in the pool')
+	}
 }
 
 /** Trades the pasted code for tokens and puts that Claude account in the user's pool. */
@@ -322,20 +343,19 @@ export async function poolAccessToken(
 		return stored.access
 	}
 	// Anthropic and OpenAI rotate the refresh token on use: two refreshes at once would kill one of them.
-	let flight = refreshing.get(account.id)
+	const key = `${account.provider}:${account.id}`
+	let flight = refreshing.get(key)
 	if (!flight) {
-		flight = refresh(account.id, account.provider, rejected).finally(() => refreshing.delete(account.id))
-		refreshing.set(account.id, flight)
+		flight = refresh(account.id, account.provider, rejected).finally(() => refreshing.delete(key))
+		refreshing.set(key, flight)
 	}
 	return flight
 }
 
 async function refresh(accountId: string, provider: PoolProvider, rejected?: string): Promise<string | null> {
 	// Read again: the caller's row may predate a refresh that finished a moment ago.
-	const [row] = await db
-		.select({ oauthSealed: claudeAccounts.oauthSealed })
-		.from(claudeAccounts)
-		.where(eq(claudeAccounts.id, accountId))
+	const account = and(eq(claudeAccounts.id, accountId), eq(claudeAccounts.provider, provider))
+	const [row] = await db.select({ oauthSealed: claudeAccounts.oauthSealed }).from(claudeAccounts).where(account)
 	if (!row?.oauthSealed) {
 		return null
 	}
@@ -343,6 +363,8 @@ async function refresh(accountId: string, provider: PoolProvider, rejected?: str
 	if (usable(stored, rejected)) {
 		return stored.access
 	}
+	// Both outcomes belong only to the grant we read before the network call.
+	const grant = and(account, eq(claudeAccounts.oauthSealed, row.oauthSealed))
 	const result = await requestTokens(provider, {
 		grant_type: 'refresh_token',
 		refresh_token: stored.refresh,
@@ -352,16 +374,14 @@ async function refresh(accountId: string, provider: PoolProvider, rejected?: str
 		if (result.status === 400 || result.status === 401) {
 			// The grant is dead (revoked, or the subscription ended): out of the pool until reconnected.
 			console.error(`pool: ${provider} refused the refresh token of account ${accountId} (${result.status})`)
-			await db
-				.update(claudeAccounts)
-				.set({ oauthSealed: null })
-				.where(and(eq(claudeAccounts.id, accountId), eq(claudeAccounts.oauthSealed, row.oauthSealed)))
+			await db.update(claudeAccounts).set({ oauthSealed: null }).where(grant)
 		}
 		return null
 	}
-	await db
+	const [updated] = await db
 		.update(claudeAccounts)
 		.set({ oauthSealed: await seal(result.tokens) })
-		.where(eq(claudeAccounts.id, accountId))
-	return result.tokens.access
+		.where(grant)
+		.returning({ id: claudeAccounts.id })
+	return updated ? result.tokens.access : null
 }

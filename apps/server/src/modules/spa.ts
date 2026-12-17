@@ -57,6 +57,10 @@ async function serveFile(request: Request, path: string, hashed: boolean) {
 		vary: 'accept-encoding',
 		'x-content-type-options': 'nosniff',
 	})
+	// `/index.html` asked for by name is the same app as `/`, and is framed as easily.
+	if (file.type.startsWith('text/html')) {
+		headers.set('content-security-policy', "frame-ancestors 'none'")
+	}
 	const accepted = request.headers.get('accept-encoding') ?? ''
 	for (const [encoding, suffix] of ENCODINGS) {
 		const compressed = Bun.file(path + suffix)

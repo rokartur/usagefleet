@@ -25,6 +25,55 @@ export interface RateResult {
  *  exhaust memory (and cannot make the prune below an unbounded scan). */
 const MAX_BUCKETS = 10_000
 
+// These keys are issued by the server, unlike the address keys in the request limiter.
+// Keep them separate so a burst of new addresses cannot reset a partly spent day.
+const daily = new Map<string, { count: number; resetAt: number }>()
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Reject an exhausted device before buffering its next upload. The check is
+ *  only an optimisation, since other uploads may pass while the body arrives. */
+export function rowsExhausted(key: string, limit: number): boolean {
+	const bucket = daily.get(key)
+	return bucket !== undefined && bucket.resetAt > Date.now() && bucket.count >= limit
+}
+
+/** How many keys hold a day's budget at once: every device and account of a large server, at ~100 bytes each. */
+const MAX_DAILY = 100_000
+
+/** Reserve before yielding to the insert. Settle against the same bucket even if
+ *  the insert finishes after expiry and a new budget has already opened. */
+export function reserveRows(key: string, limit: number, rows: number) {
+	const now = Date.now()
+	let bucket = daily.get(key)
+	if (!bucket || bucket.resetAt <= now) {
+		// All windows have the same duration, so insertion order is expiry order,
+		// once a key that opens a new day leaves its old place in that order.
+		daily.delete(key)
+		for (const [id, entry] of daily) {
+			if (entry.resetAt > now) {
+				break
+			}
+			daily.delete(id)
+		}
+		if (daily.size >= MAX_DAILY) {
+			// Only a signed-in device mints a key, so a full table is a server this large, not a flood of
+			// strangers. Its next device uploads uncounted: refusing it would hold back honest usage for a day.
+			return () => {
+				// nothing was reserved, so nothing settles
+			}
+		}
+		bucket = { count: 0, resetAt: now + DAY_MS }
+		daily.set(key, bucket)
+	}
+	if (bucket.count + rows > limit) {
+		return null
+	}
+	bucket.count += rows
+	return (stored: number) => {
+		bucket.count -= rows - stored
+	}
+}
+
 /** `cost` is what the call spends: 1 for a request, or a count (rows stored) for a volume budget. */
 export function rateLimit(key: string, limit: number, windowMs: number, cost = 1): RateResult {
 	const now = Date.now()
@@ -262,6 +311,35 @@ export function budgetExhausted(key: string, limit: number): boolean {
 	return b !== undefined && b.resetAt > Date.now() && b.count >= limit
 }
 
+/** The most a web or sign-in request carries: a form, a push subscription, a password. */
+const WEB_BODY_MAX = 256 * 1024
+
+/**
+ * The response that refuses a body the web routes will not take, or undefined. Elysia and better-auth
+ * buffer and parse a body before any session or origin check, so without this an anonymous caller
+ * makes the server hold the listener's whole 33 MB each time. The collector and pool routes cap
+ * their own bodies after the device token is checked.
+ */
+export function oversizedWebBody(request: Request): Response | undefined {
+	if (new URL(request.url).pathname.startsWith('/api/v1/')) {
+		return undefined
+	}
+	const declared = request.headers.get('content-length')
+	// A body of unknown length is one no browser sends here; its size could only be counted by reading it.
+	const unknown = declared === null && request.headers.has('transfer-encoding')
+	if (unknown || Number(declared ?? 0) > WEB_BODY_MAX) {
+		return Response.json({ error: 'payload too large' }, { headers: { 'cache-control': 'no-store' }, status: 413 })
+	}
+	return undefined
+}
+
+/** Bodies being read right now, per sender. An entry lives only while a read is open, so the map stays small. */
+const reading = new Map<string, number>()
+/** A machine running a dozen agents still reads its bodies one or two at a time: a read takes milliseconds. */
+const MAX_READING = 8
+/** Past this a body is not arriving, it is being held open. */
+const READ_DEADLINE_MS = 60_000
+
 /**
  * Read and JSON-parse a request body, refusing to buffer more than `maxBytes`.
  *
@@ -272,15 +350,22 @@ export function budgetExhausted(key: string, limit: number): boolean {
  * Takes the caller's schema so the whole "body → typed value, or a response to
  * return" job lives here: every failure (too big, not JSON, wrong shape) comes
  * back as a ready `Response`, and `value` arrives parsed rather than `unknown`.
+ *
+ * `sender` names who is uploading, for the bodies of megabytes: the cap bounds one body, and only
+ * a count of the bodies one sender has in flight, each with a deadline, bounds what they hold together.
  */
 export async function readJsonCapped<S extends Type>(
 	req: Request,
 	maxBytes: number,
 	schema: S,
+	sender?: string,
 ): Promise<{ ok: true; value: S['infer'] } | { ok: false; response: Response }> {
 	const declared = Number(req.headers.get('content-length') ?? 0)
 	if (Number.isFinite(declared) && declared > maxBytes) {
 		return tooBig()
+	}
+	if (sender !== undefined && (reading.get(sender) ?? 0) >= MAX_READING) {
+		return { ok: false, response: tooMany(1) }
 	}
 
 	const reader = req.body?.getReader()
@@ -290,6 +375,17 @@ export async function readJsonCapped<S extends Type>(
 
 	const chunks: Uint8Array[] = []
 	let total = 0
+	let late = false
+	const deadline =
+		sender === undefined
+			? undefined
+			: setTimeout(() => {
+					late = true
+					void reader.cancel().catch(() => null)
+				}, READ_DEADLINE_MS)
+	if (sender !== undefined) {
+		reading.set(sender, (reading.get(sender) ?? 0) + 1)
+	}
 	try {
 		for (;;) {
 			const { done, value } = await reader.read()
@@ -305,6 +401,19 @@ export async function readJsonCapped<S extends Type>(
 		}
 	} catch {
 		return badJson()
+	} finally {
+		clearTimeout(deadline)
+		if (sender !== undefined) {
+			const left = (reading.get(sender) ?? 1) - 1
+			if (left > 0) {
+				reading.set(sender, left)
+			} else {
+				reading.delete(sender)
+			}
+		}
+	}
+	if (late) {
+		return { ok: false, response: Response.json({ error: 'request body timed out' }, { status: 408 }) }
 	}
 
 	let raw: unknown

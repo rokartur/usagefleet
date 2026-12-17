@@ -154,12 +154,16 @@ export async function deleteGroup(user: User, formData: FormData) {
 	const id = String(formData.get('id'))
 	// Reassign this group's devices before deleting so none are left ungrouped.
 	const other = await db
-		.select({ id: groups.id })
+		.select({ id: groups.id, watchOnly: groups.watchOnly })
 		.from(groups)
 		.where(and(eq(groups.ownerId, user.id), ne(groups.id, id)))
-		// A watch-only target would let enforced blocking's devices dodge the guard.
 		.orderBy(asc(groups.watchOnly), asc(groups.createdAt))
 		.limit(1)
+	// Under enforced blocking a watch-only group is no home for a device: it sits outside the guard,
+	// so deleting down to one would switch the admin's blocking off. A fresh Default takes them instead.
+	if (other[0]?.watchOnly && (await ensureSettings(user.id)).enforcedBlocking) {
+		other.length = 0
+	}
 	const hasDevices = (
 		await db
 			.select({ id: devices.id })

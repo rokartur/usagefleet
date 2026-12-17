@@ -16,6 +16,14 @@ const internalAdapter = vi.hoisted(() => {
 	}
 })
 
+const revoked = vi.hoisted(() => vi.fn<(set: { revoked: boolean }) => void>())
+// Cast as in device-auth.test.ts: the stub is the query builder under test.
+vi.mock(import('../db'), () => ({
+	db: {
+		update: () => ({ set: (set: { revoked: boolean }) => ({ where: async () => revoked(set) }) }),
+	} as never,
+}))
+
 vi.mock(import('./auth'), () => ({
 	auth: {
 		$context: Promise.resolve({
@@ -49,6 +57,8 @@ describe(seedAdmins, () => {
 		])
 		expect(internalAdapter.linkAccount.mock.calls[0][0].password).toBe('hash:correct-horse')
 		expect(internalAdapter.updatePassword).not.toHaveBeenCalled()
+		// The row that had no password changes hands: its device tokens end. The new account has none.
+		expect(revoked).toHaveBeenCalledExactlyOnceWith({ revoked: true })
 	})
 
 	it('does nothing without ADMIN_PASSWORD', async () => {

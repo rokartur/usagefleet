@@ -290,7 +290,7 @@ export const userSettings = pgTable('user_settings', {
 	poolEnabled: boolean('pool_enabled').notNull().default(false),
 	// Admin-only: this account is a viewer. Its sessions read that user's data and write nothing
 	// (requireUser in lib/session.ts).
-	viewerOf: text('viewer_of').references(() => user.id, { onDelete: 'set null' }),
+	viewerOf: text('viewer_of').references(() => user.id, { onDelete: 'restrict' }),
 	cacheWriteTtl: text('cache_write_ttl').notNull().default('5m'),
 	// Deprecated (manual sessionKey flow, replaced by collector-reported limits).
 	// Kept as nullable no-op columns to avoid a destructive migration.

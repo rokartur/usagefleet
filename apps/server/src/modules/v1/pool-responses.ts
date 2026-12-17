@@ -11,7 +11,7 @@ export async function POST(req: Request) {
 	if ('response' in auth) {
 		return auth.response
 	}
-	const body = await readJsonCapped(req, MAX_BODY, ResponsesBody)
+	const body = await readJsonCapped(req, MAX_BODY, ResponsesBody, auth.device.id)
 	if (!body.ok) {
 		return body.response
 	}

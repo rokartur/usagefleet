@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { roundTenth } from '@usagefleet/shared/format'
 import { POOL_UUID_PREFIX } from '@usagefleet/shared/usage/fold'
-import { reportedWindows } from '@usagefleet/shared/usage/limits'
+import { LIMITS_STALE_MS, reportedWindows } from '@usagefleet/shared/usage/limits'
 import {
 	codexLimitedUntil,
 	codexReading,
@@ -26,10 +26,12 @@ import { chatFromMessage, chatFromResponse, createChatStream } from './chat-comp
 import { cliVersion } from './cli-version'
 import {
 	freezeClosedWindows,
-	deviceBlock,
+	groupBlock,
 	forModel,
 	getLiveDashboards,
 	loadGuardSwitches,
+	loadRollingCostBlock,
+	configuredSlice,
 	stackForBlock,
 	recalibrateAccount,
 	recordLimitChangePoint,
@@ -154,7 +156,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	const sessionKey = `${device.id}:${sessionId ?? ''}`
 	const now = Date.now()
 	const limitKey = (account: PoolAccount) => `${account.id}:${call.payload.model}`
-	const block = await poolBlock(device, accounts, call.payload.model, now)
+	const block = await poolBlock(device, accounts, call)
 	if (block) {
 		return groupBlocked(call.provider, block)
 	}
@@ -164,7 +166,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	let refused: Response | null = null
 	const manual = accounts.some(a => a.poolPriority !== null)
 	for (const account of poolOrder(open, pinned.get(sessionKey), new Date(now), manual)) {
-		const res = await askAccount(account, call.path, req, payload, sessionId)
+		const res = await askAccount(account, call.path, req, payload, sessionId, call.clientStreams)
 		if (!res) {
 			continue
 		}
@@ -191,7 +193,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 						new Date(),
 					)
 				: {}
-		return relay(res, call, windows, usage =>
+		return relay(res, call, windows, req.signal, usage =>
 			db
 				.insert(usageEvents)
 				.values({
@@ -215,14 +217,31 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	)
 }
 
-/** The guard's rule on the server: the limit the device's group used up on the provider's whole pool, or null. */
-async function poolBlock(device: Device, accounts: PoolAccount[], model: string, now: number) {
+/**
+ * A block stops the replies whose headers carry the readings, so the last known slice and the booked
+ * costs keep being enforced however old they are: the live dashboard already expires each percentage
+ * at its reset and recomputes costs over the open window. A reading that has gone stale is read again
+ * first, so a group is neither let through nor held back on a number Anthropic has since moved.
+ */
+async function poolBlock(device: Device, accounts: PoolAccount[], call: PoolCall) {
 	const switches = await loadGuardSwitches(device)
 	if (!switches) {
 		return null
 	}
-	const pool = stackForBlock(await getLiveDashboards(device.userId), new Set(accounts.map(a => a.id)))
-	return pool && deviceBlock(forModel(pool, model), device.groupId, switches, now)
+	const ids = new Set(accounts.map(a => a.id))
+	// Grok reports no windows, so its accounts never get a dashboard to stack: without this a group's
+	// dollar caps, the only limit that can apply to them, would never be read.
+	if (call.provider === 'grok') {
+		return loadRollingCostBlock(device, ids, switches)
+	}
+	const now = Date.now()
+	if (accounts.some(a => a.provider === 'claude' && now - (a.limitsReportedAt?.getTime() ?? 0) > LIMITS_STALE_MS)) {
+		// Throttled and time-boxed inside; on a failure the stored reading decides.
+		await refreshPoolReadings(device.userId)
+	}
+	const [dashboards, slicePct] = await Promise.all([getLiveDashboards(device.userId), configuredSlice(device)])
+	const pool = stackForBlock(dashboards, ids, { groupId: device.groupId, slicePct })
+	return pool && groupBlock(forModel(pool, call.payload.model), device.groupId, switches)
 }
 
 /** The refusal sent instead of the request, never retried by the client before `resetsAt`. */
@@ -352,14 +371,32 @@ async function askAccount(
 	req: Request,
 	payload?: string,
 	sessionId: string | null = null,
+	streaming = false,
 ): Promise<Response | null> {
-	const send = async (token: string) =>
-		fetch(`${UPSTREAM[account.provider]}${path}`, {
-			body: payload,
-			headers: await upstreamHeaders(account, token, req, sessionId),
-			method: payload === undefined ? 'GET' : 'POST',
-			signal: req.signal,
-		})
+	const send = async (token: string) => {
+		const headers = await upstreamHeaders(account, token, req, sessionId)
+		const request = (signal: AbortSignal) =>
+			fetch(`${UPSTREAM[account.provider]}${path}`, {
+				body: payload,
+				headers,
+				method: payload === undefined ? 'GET' : 'POST',
+				signal,
+			})
+		if (!streaming) {
+			return request(req.signal)
+		}
+		// Abort immediately until the stream starts. After headers, relay owns
+		// cancellation so a disconnect cannot abort the closing usage read.
+		req.signal.throwIfAborted()
+		const pending = new AbortController()
+		const abort = () => pending.abort()
+		req.signal.addEventListener('abort', abort, { once: true })
+		try {
+			return await request(pending.signal)
+		} finally {
+			req.signal.removeEventListener('abort', abort)
+		}
+	}
 	const ask = async (token: string) => {
 		const res = await send(token)
 		if (res.status !== 426) {
@@ -432,6 +469,7 @@ async function relay(
 	res: Response,
 	call: PoolCall,
 	poolWindows: Record<string, string>,
+	signal: AbortSignal,
 	bookUsage: (usage: ReplyUsage) => Promise<unknown>,
 ): Promise<Response> {
 	const headers = relayHeaders(res.headers)
@@ -444,6 +482,8 @@ async function relay(
 	const book = (usage: ReplyUsage | null) => {
 		if (usage) {
 			bookUsage(usage).catch(error => console.error('pool: usage not booked', error))
+		} else {
+			console.warn(`pool: ${call.provider} reply ended without usable usage`)
 		}
 	}
 	const messages = call.provider === 'claude'
@@ -475,27 +515,57 @@ async function relay(
 	}
 	const encoder = new TextEncoder()
 	const upstream = res.body.getReader()
+	let closing: Promise<void> | undefined
+	let onAbort: () => void
+	// `cut`: the client left before the closing event, so the reader's estimate stands in for the total.
+	const finish = (cut = false) => {
+		signal.removeEventListener('abort', onAbort)
+		book(cut ? usage.partial() : usage.result())
+	}
+	// The runtime may signal a disconnect, cancel the stream, or do both.
+	// Only one path reads the tail and books it, even with a pull in flight.
+	const close = (reason: unknown) => {
+		signal.removeEventListener('abort', onAbort)
+		closing ??= readClosing(upstream, usage.push).finally(async () => {
+			finish(true)
+			await upstream.cancel(reason).catch(() => null)
+		})
+		return closing
+	}
 	const body = new ReadableStream<Uint8Array>({
-		// A client that hangs up mid-reply still pays for what the provider generated.
-		async cancel(reason) {
-			await readClosing(upstream, chunk => usage.push(chunk))
-			book(usage.result())
-			await upstream.cancel(reason)
+		start(controller) {
+			onAbort = () => {
+				controller.close()
+				void close(signal.reason)
+			}
+			if (signal.aborted) {
+				onAbort()
+			} else {
+				signal.addEventListener('abort', onAbort, { once: true })
+			}
 		},
+		cancel: close,
 		async pull(controller) {
 			const chunk = await upstream.read().catch((error: unknown) => {
-				book(usage.result())
+				if (!closing) {
+					finish()
+				}
 				throw error
 			})
+			if (!chunk.done) {
+				usage.push(chunk.value)
+			}
+			if (closing) {
+				return
+			}
 			if (chunk.done) {
-				book(usage.result())
+				finish()
 				if (chat) {
 					controller.enqueue(encoder.encode(chat.end()))
 				}
 				controller.close()
 				return
 			}
-			usage.push(chunk.value)
 			controller.enqueue(chat ? encoder.encode(chat.push(chunk.value)) : chunk.value)
 		},
 	})
@@ -516,7 +586,7 @@ export async function readClosing(
 	graceMs = CLOSING_GRACE_MS,
 ): Promise<void> {
 	const deadline = Date.now() + graceMs
-	for (;;) {
+	while (Date.now() < deadline) {
 		let timer: ReturnType<typeof setTimeout> | undefined
 		const late = new Promise<null>(resolve => {
 			timer = setTimeout(resolve, Math.max(0, deadline - Date.now()), null)

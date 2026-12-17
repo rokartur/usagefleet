@@ -5,7 +5,10 @@ import {
 	chainFault,
 	clientIp,
 	rateLimit,
+	oversizedWebBody,
 	readJsonCapped,
+	reserveRows,
+	rowsExhausted,
 	trustedProxies,
 	withoutForgedIp,
 } from './rate-limit'
@@ -31,6 +34,46 @@ describe('rateLimit as a volume budget', () => {
 		expect(budgetExhausted(key, 1000)).toBeFalsy()
 		expect(rateLimit(key, 1000, 60_000, 600).ok).toBeFalsy()
 		expect(budgetExhausted(key, 1000)).toBeTruthy()
+	})
+})
+
+describe(reserveRows, () => {
+	it('charges concurrent inserts before they finish and refunds duplicate rows and failed inserts', () => {
+		const key = 'rows:concurrent'
+		const first = reserveRows(key, 1000, 600)
+		expect(first).not.toBeNull()
+		expect(reserveRows(key, 1000, 500)).toBeNull()
+		const second = reserveRows(key, 1000, 400)
+		expect(second).not.toBeNull()
+		expect(rowsExhausted(key, 1000)).toBeTruthy()
+		first?.(450)
+		expect(rowsExhausted(key, 1000)).toBeFalsy()
+		second?.(0)
+		expect(reserveRows(key, 1000, 551)).toBeNull()
+		expect(reserveRows(key, 1000, 550)).not.toBeNull()
+	})
+
+	it('keeps partially spent days separate from anonymous request buckets', () => {
+		const key = 'rows:isolated'
+		reserveRows(key, 1000, 900)?.(900)
+		for (let i = 0; i < 12_000; i++) {
+			rateLimit(`anonymous:${i}`, 10, 60_000)
+		}
+		expect(reserveRows(key, 1000, 101)).toBeNull()
+	})
+
+	it('never applies a late refund to a new day', () => {
+		vi.useFakeTimers()
+		try {
+			const key = 'rows:midnight'
+			const late = reserveRows(key, 10, 10)
+			vi.advanceTimersByTime(86_400_000)
+			expect(reserveRows(key, 10, 10)).not.toBeNull()
+			late?.(0)
+			expect(reserveRows(key, 10, 1)).toBeNull()
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 })
 
@@ -252,5 +295,70 @@ describe(readJsonCapped, () => {
 
 	it('reports malformed JSON as 400, not 413', async () => {
 		await expect(refusal(chunked('not json'), 1024)).resolves.toBe(400)
+	})
+})
+
+describe(oversizedWebBody, () => {
+	const post = (path: string, headers: Record<string, string>) =>
+		new Request(`http://x.test${path}`, { headers, method: 'POST' })
+
+	it('refuses a large or unmeasured body before a web or sign-in route parses it', () => {
+		expect(oversizedWebBody(post('/api/auth/sign-in/email', { 'content-length': '300000' }))?.status).toBe(413)
+		expect(oversizedWebBody(post('/api/web/devices/create', { 'transfer-encoding': 'chunked' }))?.status).toBe(413)
+	})
+
+	it('lets through an ordinary form, a request with no body and the routes that cap their own', () => {
+		expect(oversizedWebBody(post('/api/web/devices/create', { 'content-length': '2000' }))).toBeUndefined()
+		expect(oversizedWebBody(post('/api/auth/sign-out', {}))).toBeUndefined()
+		expect(oversizedWebBody(post('/api/v1/pool/v1/messages', { 'content-length': '30000000' }))).toBeUndefined()
+	})
+})
+
+describe('readJsonCapped for a named sender', () => {
+	const schema = type({ n: 'number' })
+	/** A body whose first read stays open until `send` is called. */
+	function held() {
+		let send = () => {}
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				send = () => {
+					controller.enqueue(new TextEncoder().encode('{"n":1}'))
+					controller.close()
+				}
+			},
+		})
+		const request = new Request('http://x.test', { body, duplex: 'half', method: 'POST' } as RequestInit)
+		return { request, send }
+	}
+
+	it('refuses the body past the ones a sender already has open, and frees the place when one ends', async () => {
+		const open = Array.from({ length: 8 }, held)
+		const reads = open.map(o => readJsonCapped(o.request, 1024, schema, 'device-a'))
+		const ninth = await readJsonCapped(held().request, 1024, schema, 'device-a')
+		expect(ninth.ok ? 200 : ninth.response.status).toBe(429)
+		const other = held()
+		const otherRead = readJsonCapped(other.request, 1024, schema, 'device-b')
+		other.send()
+		await expect(otherRead).resolves.toMatchObject({ ok: true, value: { n: 1 } })
+		for (const o of open) {
+			o.send()
+		}
+		await expect(Promise.all(reads)).resolves.toHaveLength(8)
+		const next = held()
+		const nextRead = readJsonCapped(next.request, 1024, schema, 'device-a')
+		next.send()
+		await expect(nextRead).resolves.toMatchObject({ ok: true })
+	})
+
+	it('gives up on a body that stops arriving', async () => {
+		vi.useFakeTimers()
+		try {
+			const read = readJsonCapped(held().request, 1024, schema, 'device-slow')
+			await vi.advanceTimersByTimeAsync(60_000)
+			const result = await read
+			expect(result.ok ? 200 : result.response.status).toBe(408)
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 })

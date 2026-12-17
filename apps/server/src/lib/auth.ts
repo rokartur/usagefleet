@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { username } from 'better-auth/plugins'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { isAdminEmail, signupEnabled } from './flags'
@@ -42,6 +42,20 @@ export function assertDeletable(user: { email: string }) {
 			message: 'Remove this address from ADMIN_EMAILS before deleting the account.',
 		})
 	}
+}
+
+/**
+ * Deletes the viewer accounts of an account about to be deleted. A viewer is a shared login that
+ * exists to read that one account and is refused every write; left behind without it, it would be
+ * an ordinary read-write account in the hands of everyone who shares it. `viewer_of` refuses the
+ * owner's deletion (ON DELETE RESTRICT) on any path that skips this.
+ */
+export async function deleteViewersOf(userId: string) {
+	const viewers = db
+		.select({ id: schema.userSettings.userId })
+		.from(schema.userSettings)
+		.where(eq(schema.userSettings.viewerOf, userId))
+	await db.delete(schema.user).where(inArray(schema.user.id, viewers))
 }
 
 /** The account a viewer reads in place of its own, undefined for any other user. */
@@ -113,7 +127,10 @@ export const auth = betterAuth({
 			enabled: true,
 			// In the hook rather than the settings UI because /delete-user is
 			// reachable directly with any valid session.
-			beforeDelete: async user => assertDeletable(user),
+			beforeDelete: async user => {
+				assertDeletable(user)
+				await deleteViewersOf(user.id)
+			},
 		},
 	},
 	plugins: [
