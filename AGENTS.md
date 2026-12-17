@@ -27,7 +27,7 @@ line is the rule; the reason and the detail are in the document its heading name
 ### Numbers: [`docs/usage-math.md`](docs/usage-math.md)
 
 1. Never `SUM` raw `usage_event` rows: a streamed reply writes several. Fold through
-   `lib/data.ts::FOLD_KEY` and `lib/data.ts::ROW_TOTAL` in SQL, `foldEvents()` in memory.
+   `lib/data.ts::FOLD_KEY` and `lib/data.ts::FOLD_ORDER` in SQL, `foldEvents()` in memory.
    A new query copies that shape and invents no tie-break.
 2. The 5h and weekly percentages are Anthropic's, never computed here. The server only
    splits them: each rise goes to the groups that worked during it, weighted by cost
@@ -72,10 +72,14 @@ line is the rule; the reason and the detail are in the document its heading name
 
 ## Blast radius
 
-- A push to `main` publishes `@usagefleet/cli` to npm (`.github/workflows/release.yml`),
+- `main` takes pull requests only, each with a green `check` (`.github/workflows/ci.yml`):
+  a repository ruleset refuses anything else from anyone, admins and workflows included,
+  so a workflow that commits to `main` fails. A pull request someone other than the owner
+  opened also needs the owner's review (`.github/CODEOWNERS`).
+- A merge to `main` publishes `@usagefleet/cli` to npm (`.github/workflows/release.yml`),
   and installed collectors pull it within six hours. No review gate follows the merge, so
   the collector must keep working against an older server.
-- A push to `main` publishes the server image (`.github/workflows/image.yml`), which
+- A merge to `main` publishes the server image (`.github/workflows/image.yml`), which
   self-hosted servers pull.
 - Migrations run when the container starts. A bad one takes the app down with it.
 - `docker compose down -v` drops the `pgdata` volume: all usage history.

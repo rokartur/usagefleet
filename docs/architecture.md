@@ -48,7 +48,12 @@ on :3001.
 
 `index.ts` composes every route and exports `type App`:
 
-- `/api/auth/*`: better-auth's handler.
+- `/api/auth/*`: better-auth's handler. With no trusted proxy (`TRUST_PROXY` unset) the request reaches it
+  without `X-Forwarded-For` (`withoutForgedIp()`): its sign-in throttle would take a lone
+  client-written address as the caller's. With one, `TRUST_PROXY` (a hop count, `clientIp()`) and
+  `TRUSTED_PROXIES` (the proxies' addresses, `trustedProxies()`, better-auth's form) state one
+  promise twice, so `chainFault()` reads each forwarded chain against both and the server logs a
+  disagreement once. `.env.example` has the values for Cloudflare and what each line means.
 - `/api/v1/{usage,limits}` (`modules/v1/`): the collector's ingest API (device-token auth).
 - `/api/v1/pool/v1/{messages,responses,chat/completions,models}` (`modules/v1/pool-*.ts`): the
   account pool: the Claude, ChatGPT (Codex) and Grok subscriptions a user connected on
@@ -184,6 +189,10 @@ in Postgres verbatim. A device outside the limit gets `402` from all three, whic
 treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
+Two ceilings bound what one token can make the server keep, both far above a real fleet: ingest
+stores at most 200k rows a device a day and answers `429` past it (the collector keeps its
+offsets), and a limits post that names a new account is skipped once the user holds 50.
+
 - `POST /api/v1/usage` — `{ records: [...], sentAt, accountExtId? }`, ≤1000 per batch.
   `accountExtId` is the accountUuid from `~/.claude.json` at send time; rows are
   stamped with that account (else the device's) so a switch keeps history. Responds
@@ -236,7 +245,9 @@ handlers, and on the `402` path so a parked device still shows as alive.
 
 Every route takes a device token as `x-api-key` or `Authorization: Bearer`, so a client needs
 only the base URL (`<site>/api/v1/pool` for Messages clients, `<site>/api/v1/pool/v1` for
-OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled`, and
+OpenAI ones). All answer `403` unless an admin set `user_settings.pool_enabled` and the
+device's own `devices.pool_enabled` is on (the Fleet page switch, on by default: off leaves a
+token that reports usage and cannot spend a subscription), and
 re-check the device limit like every device endpoint.
 
 | Route | Serves | Upstream |
@@ -294,7 +305,10 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   usage shows in the history like any other.
 - The Codex backend only streams and never stores: `v1/responses` forces `stream: true` and
   `store: false`, and a client that asked for no stream gets the closing event's response.
-- Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, the serving
+- A client that hangs up is read for two more seconds (`readClosing()`): the closing event carries
+  the usage, so leaving after the last word would otherwise book nothing.
+- Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, a prefix ingest
+  refuses from collectors and the fold ranks first, see usage-math.md; the serving
   account, the device's group) and its rate-limit headers are stored like a collector's limits
   post: Anthropic's `anthropic-ratelimit-unified-*`, Codex's `x-codex-primary/secondary-*`
   placed by window length (`codexReading`). Grok replies carry no windows, so a Grok account

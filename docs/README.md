@@ -42,7 +42,8 @@ already does the thing; a second copy drifts from the first. A row reads
 | Read a JSON body at a device endpoint | `lib/rate-limit.ts::readJsonCapped` with an arktype schema |
 | Mint or hash a device token | `lib/device-token.ts::generateDeviceToken`, `lib/device-token.ts::hashToken` |
 | Rate-limit a key, read the client address | `lib/rate-limit.ts::rateLimit`, `lib/rate-limit.ts::clientIp` |
-| Fold usage rows in SQL | `lib/data.ts::FOLD_KEY` with `lib/data.ts::ROW_TOTAL` |
+| Hand a request to better-auth | `lib/rate-limit.ts::withoutForgedIp`: its throttle believes a lone `X-Forwarded-For` |
+| Fold usage rows in SQL | `lib/data.ts::FOLD_KEY`, ordered by `lib/data.ts::FOLD_ORDER` (it ranks by `lib/data.ts::ROW_TOTAL`) |
 | The group of a usage row | `lib/data.ts::GROUP_ID` |
 | The groups of a split, enforced blocking applied | `lib/data.ts::loadSplitGroups` |
 | Which groups hold a slice, and a share read against it | `lib/data.ts::slottedGroups`, `lib/data.ts::groupBudgetPct` |

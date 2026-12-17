@@ -17,9 +17,16 @@ Its `ts` is therefore the response's end; the first segment's time survives as
 `startedAt` (`MIN(ts) OVER` the fold key in `loadRecentEvents`), which is about
 when the request started. `sumTokens()` is for already-folded input only.
 
+One row outranks the largest total: the one the pool booked itself (`uuid` under
+`POOL_UUID_PREFIX`). It is the server's own reading of the upstream reply, and a pool client also
+holds a device token: it could post a larger row under a cheap model for the same message and
+take its real cost out of its group's share. Ingest refuses the prefix from a collector for the
+same reason, since a row taking the uuid first would make the pool's booking a dropped duplicate.
+
 SQL aggregates do the same fold in-database (`loadRecentEvents`,
 `loadDailyAggregates`, `loadWindowAggregates`):
-`DISTINCT ON (fold key) ... ORDER BY total DESC`. If you write a new query over
+`DISTINCT ON (fold key) ... ORDER BY` the one order every query shares, `lib/data.ts::FOLD_ORDER`
+(the pool's row, then the largest total, then the earliest). If you write a new query over
 `usage_event`, copy that shape.
 
 ## Token vocabulary

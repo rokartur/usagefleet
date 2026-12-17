@@ -280,7 +280,8 @@ the request carries a device token and a log of what the machine is working on,
 so only `login` sets the destination and no env var can redirect it (test in
 `config.test.ts`). `parseEndpoint` keeps the origin only, and `login` exits
 non-zero on a value that is not an http(s) URL rather than fall back to the
-hosted service. A `login` without the flag returns the collector to it. The web app
+hosted service. A `login` without the flag keeps the stored server (self-update runs one), and
+`--endpoint https://usagefleet.com` returns the collector to the hosted one. The web app
 prints the flag in its install command on every origin but the hosted one
 (`installCommands()` in `packages/shared/src/install-command.ts`), or a self-hoster's
 token would go to the hosted service.
@@ -296,8 +297,16 @@ with a nearly empty PATH. The node baked into the definition is Homebrew's
 reports (`stableNodePath`): `brew upgrade` deletes the old keg, the running
 collector survives on its open file, and the first time it stops launchd can
 never spawn it again (`EX_CONFIG`) — the machine then drops off the fleet with
-no error anywhere but `launchctl print`. `uninstall` removes the
-agent/unit/task, the guard hook, the pi guard extension, the jcode and pj
+no error anywhere but `launchctl print`.
+
+The definition carries the install shell's `USAGEFLEET_*` variables (`serviceEnv()`), with two
+rules that keep a token with the store naming its server. A store the service would not find by
+itself (the shell had `XDG_CONFIG_HOME`, the service does not) is pinned as `USAGEFLEET_CONFIG`.
+A token from a `login --endpoint` server, or an agent-only one, is not baked at all: without its
+store the service stops, where a baked token would report to the hosted server.
+
+`uninstall` removes the agent/unit/task and its definition file (a plist left in `LaunchAgents`
+starts again at the next login, and it holds the token), the guard hook, the pi guard extension, the jcode and pj
 `pre_tool` entries and the agent plugin.
 
 Linux without systemd as init (`/run/systemd/system` missing: Docker, WSL
