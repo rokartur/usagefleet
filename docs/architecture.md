@@ -190,8 +190,8 @@ treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
 Ceilings bound what one token can make the server keep or hold, all far above a real fleet: ingest
-stores at most 200k rows a device a day and answers `429` past it (the collector keeps its
-offsets, `reserveRows()` counts the rows before the insert), a limits post that names a new account
+stores at most 200k rows and 50 billion tokens a device a day and answers `429` past either (the
+collector keeps its offsets, `reserveRows()` counts both before the insert), a limits post that names a new account
 is skipped once the user holds 50, an account keeps a bounded number of change points a day, and a
 device has at most a handful of large bodies in flight at once, each with a deadline (the `sender`
 of `readJsonCapped()`).

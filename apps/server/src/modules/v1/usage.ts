@@ -33,6 +33,20 @@ const TOKENS_OPT = `0 <= number.integer <= 10000000 | null` as const
 // row is kept and folded on each dashboard read; the heaviest real user stores about 4k a day
 // over all devices. Counted on rows stored, so a first run's discarded history spends none.
 const ROWS_PER_DAY = 200_000
+// Tokens one device may book in a day, over all four counts. The row budget alone leaves room for
+// two hundred thousand rows at the per-record ceiling, and a row's tokens are what weigh in its
+// group's share and cost limits. The 4k rows a day of the heaviest real user, each a full context
+// window, would be four billion.
+const TOKENS_PER_DAY = 50_000_000_000
+
+interface Counts {
+	inputTokens: number
+	outputTokens: number
+	cacheCreationTokens: number
+	cacheReadTokens: number
+}
+const sumOf = (rows: Counts[]) =>
+	rows.reduce((total, r) => total + r.inputTokens + r.outputTokens + r.cacheCreationTokens + r.cacheReadTokens, 0)
 
 const RecordSchema = type({
 	uuid: `1 <= string <= ${ID}`,
@@ -169,15 +183,25 @@ export async function POST(req: Request) {
 			// The collector keeps its offsets on a 429 and asks again next cycle.
 			return tooMany(600)
 		}
+		const settleTokens = reserveRows(`tokens:${device.id}`, TOKENS_PER_DAY, sumOf(rows))
+		if (!settleTokens) {
+			settle(0)
+			return tooMany(600)
+		}
+		let storedTokens = 0
 		try {
 			const inserted = await db
 				.insert(usageEvents)
 				.values(rows)
 				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
-				.returning({ id: usageEvents.id })
+				.returning({ uuid: usageEvents.uuid })
 			accepted = inserted.length
+			// A duplicate row books nothing, so it spends nothing: a collector resending a batch is ordinary.
+			const stored = new Set(inserted.map(r => r.uuid))
+			storedTokens = sumOf(rows.filter(r => stored.has(r.uuid)))
 		} finally {
 			settle(accepted)
+			settleTokens(storedTokens)
 		}
 	}
 
