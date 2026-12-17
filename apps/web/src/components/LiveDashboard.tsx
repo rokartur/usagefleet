@@ -603,7 +603,7 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 	)
 }
 
-/** The groups with usage on this account, ranked by how much of their slice the picked window
+/** The groups with usage on this account, ranked by how much of their slice the first window
  *  took. A row picks the group the panel beside it shows; below xl the panel opens under the row. */
 function GroupBoard({
 	dash,
@@ -617,17 +617,16 @@ function GroupBoard({
 	now: number
 }) {
 	const t = useTranslations('dash.overview')
-	const tUsage = useTranslations('dash.usage')
 	const tGroups = useTranslations('dash.groups')
 	const accountName = useAccountName()
 	const headingId = useId()
 	const panelId = useId()
 	const [query, setQuery] = useState('')
 	const [filterKey, setFilterKey] = useState('all')
-	const [windowKey, setWindowKey] = useState<string | null>(null)
 	/** Key of the group detailed: null for the top row, '' for none. */
 	const [picked, setPicked] = useState<string | null>(null)
-	const w = windows.find(x => x.key === windowKey) ?? windows[0]
+	// Rows rank by the shortest window; the model limits are in the detail.
+	const w = windows[0]
 
 	const filters = [
 		{ key: 'all', label: t('filterAll'), test: (_g: LiveGroupUsage) => true },
@@ -663,8 +662,8 @@ function GroupBoard({
 		.toSorted((a, b) => Number(a.slicePct === null) - Number(b.slicePct === null) || w.groupPct(b) - w.groupPct(a))
 	const current = picked === null ? shown[0] : shown.find(g => groupKey(g.groupId) === picked)
 
-	const bars = windows.filter(x => x.key === '5h' || x.key === 'week' || x.key === 'fable')
-	const columns = 5
+	const bars = windows.filter(x => x.key === '5h' || x.key === 'week')
+	const columns = 2 + bars.length
 	// Against the busiest model on the account, so bars compare across groups.
 	const maxTokens = Math.max(0, ...dash.groups.flatMap(g => g.models.map(m => m.totals.totalTokens)))
 	// Where a group that left this account went: the one its devices are on now.
@@ -711,18 +710,6 @@ function GroupBoard({
 							</div>
 						</>
 					)}
-					{windows.length > 1 && (
-						<div className='ml-auto min-w-0 [&_label]:sr-only'>
-							<SegmentedControlRoot
-								label={t('window')}
-								value={w.key}
-								onValueChange={setWindowKey}
-								options={windows.map(x => ({ label: x.label, value: x.key }))}
-							>
-								<SegmentedControlList />
-							</SegmentedControlRoot>
-						</div>
-					)}
 				</div>
 				{/* relative: the sr-only text in a row would otherwise escape the scroller and widen the page. */}
 				<div className='@container relative overflow-x-auto px-2'>
@@ -733,13 +720,11 @@ function GroupBoard({
 									<span className='sr-only'>{t('groups')}</span>
 								</th>
 								<th className='px-3 py-2.5 font-normal max-lg:hidden'>{t('sliceColumn')}</th>
-								<th className='px-3 py-2.5 font-normal'>{t('sliceUsed')}</th>
-								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>
-									{t('ofLimitColumn')} · {w.label}
-								</th>
-								<th className='px-3 py-2.5 text-right font-normal max-sm:hidden'>
-									{tUsage('cost')} · {w.label}
-								</th>
+								{bars.map(bar => (
+									<th key={bar.key} className='px-3 py-2.5 font-normal'>
+										{bar.label}
+									</th>
+								))}
 							</tr>
 						</thead>
 						<tbody>
@@ -748,7 +733,6 @@ function GroupBoard({
 								const on = g === current
 								const detailId = `${headingId}-${key}`
 								const moved = movedAway(g)
-								const cost = w.cost?.(g)
 								return (
 									<Fragment key={key}>
 										<tr
@@ -787,36 +771,19 @@ function GroupBoard({
 													</>
 												)}
 											</td>
-											<td className={cn('px-3 py-3 sm:min-w-44', moved && 'opacity-60')}>
-												<div className='grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1'>
-													{bars.map(bar => (
-														<Fragment key={bar.key}>
-															<span
-																className={cn(
-																	'text-xs',
-																	bar.key === w.key
-																		? 'font-medium'
-																		: 'text-secondary',
-																)}
-															>
-																{bar.label}
-															</span>
-															<GroupWindow
-																pct={bar.groupPct(g)}
-																color={g.color}
-																slotted={g.slicePct !== null}
-																watchPct={bar.watchPct}
-															/>
-														</Fragment>
-													))}
-												</div>
-											</td>
-											<td className='px-3 py-3 text-right max-sm:hidden'>
-												{formatPct((w.points(dash, g.groupId) / w.limit) * 100)}
-											</td>
-											<td className='px-3 py-3 text-right whitespace-nowrap max-sm:hidden'>
-												{cost && <GroupCost {...cost} />}
-											</td>
+											{bars.map(bar => (
+												<td
+													key={bar.key}
+													className={cn('px-3 py-3 sm:min-w-44', moved && 'opacity-60')}
+												>
+													<GroupWindow
+														pct={bar.groupPct(g)}
+														color={g.color}
+														slotted={g.slicePct !== null}
+														watchPct={bar.watchPct}
+													/>
+												</td>
+											))}
 										</tr>
 										{on && picked !== null && (
 											<tr id={detailId} className='border-b border-(--border-subtle) xl:hidden'>
