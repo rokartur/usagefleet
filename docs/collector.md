@@ -47,7 +47,13 @@ Every `USAGEFLEET_INTERVAL` seconds (default 15) `runOnce()`:
    log moves it, an append does not); a folder changed in the last 10 s is
    always re-read, since a coarse mtime clock can hide a second change.
 2. `tailer.ts` reads each file from its stored byte offset (≤16 MB per file per
-   cycle), `parser.ts` turns lines into `UsageRecord`s.
+   cycle), `parser.ts` turns lines into `UsageRecord`s. A log line is text any local
+   program, or a checked-out repository's branch name, can shape, and the server answers
+   a record past one of its ceilings with `400`, after which the collector retries the
+   same offset for ever. So `fitRecord()` cuts or drops what is too long and skips a
+   record whose id or counts cannot pass, before anything is batched.
+   **Invariant:** the ceilings in `parser.ts` are the server's `RecordSchema` ones; raise
+   one there first, or a collector stalls on the record it now lets through.
 3. `uploader.ts` posts them in batches of ≤1000 (the server's `BatchSchema` cap)
    with retry + backoff. Each batch also carries `accountExtId`, the Claude
    account `~/.claude.json` names at send time, so the server books it on the
@@ -286,6 +292,15 @@ prints the flag in its install command on every origin but the hosted one
 (`installCommands()` in `packages/shared/src/install-command.ts`), or a self-hoster's
 token would go to the hosted service.
 
+A token belongs to the server that issued it. `pairDevice()` in `login.ts` changes the
+server only together with a token named in the same command and forgets the per-account
+tokens kept for the old one, so no stored token is ever sent to a server it was not made
+for. Every request to the server is sent with `redirect: 'error'`: a redirect would carry
+the device token to whatever origin the answer names. `login --token-stdin` reads the
+token from a hidden prompt or a pipe (`readDeviceToken()`); the positional form still
+works for the command the web app prints, and leaves the token in shell history and in
+the process list while it runs.
+
 ## Autostart (`service.ts`)
 
 User-scoped on every OS, never root: launchd `LaunchAgents` plist (macOS),
@@ -331,6 +346,13 @@ running, keeps reporting, and simply never leaves its version:
   own prefix, so a collector that bun or pnpm put on the machine needs that
   manager instead. The lockfile at the install root (parent of its
   `node_modules`) names it; npm leaves none, which is what makes it the default.
+- **The manager is an absolute path, run from the home directory.** A bare `npm` is
+  looked up on `PATH`, and on Windows in the working directory first, so a file named
+  `npm.cmd` in a project folder would run as the user on every update tick.
+  `managerBinary()` takes the manager beside the install or beside node, else from an
+  absolute `PATH` entry, and gives up when there is none. The Windows helpers the
+  service and the notifier start come from the system directory for the same reason
+  (`windowsSystemTool()` in `os.ts`).
 - **The install is verified.** A manager exits 0 for an install it wrote
   somewhere else, so the version is re-read off disk afterwards. Mismatch means
   two copies exist and the wrong one moved: log it and skip the restart, which

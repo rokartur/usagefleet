@@ -38,7 +38,10 @@ SQL aggregates do the same fold in-database (`loadRecentEvents`,
   prices per model, output 5×, cache write 1.25× (5m) or 2× (1h), cache read
   0.1×. Prices refresh from LiteLLM's map once a day per process (Anthropic, plus OpenAI
   and xAI for the pool's Codex and Grok accounts), falling back to hardcoded Claude tiers
-  offline: an unknown GPT or Grok model is priced as Sonnet. Cache writes are priced by the per-TTL breakdown the
+  offline: an unknown GPT or Grok model is priced as Sonnet. The map is a file on a third
+  party's branch, fetched unpinned so that new models get a price, and a price is the weight
+  of every split and every cost limit: `parsePriceFeed()` keeps an entry only when each of its
+  rates is inside the band real list prices span, and a refresh replaces the whole map. Cache writes are priced by the per-TTL breakdown the
   log carried (`cache_creation_5m/1h_tokens`, reported by the collector) where
   present: Claude Code's `cache_creation`, pi's `cacheWrite1h`, the agent's
   `cache_write_1h`, and for jcode/pj the `anthropic_cache_ttl_1h` key of their
@@ -255,6 +258,10 @@ owner cannot dodge the guard with a heavy group. Watch-only groups keep their
 stored settings and stay off the top: two groups and a watch one split 50/50, and
 the guard leaves watch-only devices to their own toggle. Every split loads its groups through
 `loadSplitGroups()` for that; a new one reading `groups` directly would bypass it.
+**Invariant:** under `enforced_blocking` no path puts a device into a watch-only group, which
+sits outside the guard: `ownedGroupId()` refuses the choice, and `ensureDefaultGroup()` and
+`deleteGroup()` make a fresh Default instead of falling back to one. A new path that assigns a
+group goes through one of them.
 
 A group may also carry a dollar cap per 5h and per weekly window
 (`session_cost_limit_usd`, `weekly_cost_limit_usd`): its list-price cost in the window

@@ -189,9 +189,23 @@ in Postgres verbatim. A device outside the limit gets `402` from all three, whic
 treats as open like any other non-OK. `last_seen_at` is touched by the two POST
 handlers, and on the `402` path so a parked device still shows as alive.
 
-Two ceilings bound what one token can make the server keep, both far above a real fleet: ingest
+Ceilings bound what one token can make the server keep or hold, all far above a real fleet: ingest
 stores at most 200k rows a device a day and answers `429` past it (the collector keeps its
-offsets), and a limits post that names a new account is skipped once the user holds 50.
+offsets, `reserveRows()` counts the rows before the insert), a limits post that names a new account
+is skipped once the user holds 50, an account keeps a bounded number of change points a day, and a
+device has at most a handful of large bodies in flight at once, each with a deadline (the `sender`
+of `readJsonCapped()`).
+
+A limits post is a device's word. A reset further away than the window it describes is dropped and
+the rest of the report kept (`plausibleReset()` in `modules/v1/limits.ts`): stored, it would pin a
+window open and hold the group's block with it. And a post never writes the percentages of an
+account connected to the pool: the server reads those from the provider itself, so the post only
+binds the device to the account and asks for a fresh reading.
+
+Every route outside `/api/v1/` is refused a body over a few hundred kilobytes before anything reads
+it (`oversizedWebBody()` in `lib/rate-limit.ts`). Elysia and better-auth parse a body before the
+session is known, so without it an anonymous request would make the server buffer the listener's
+whole ceiling, which is sized for the pool's 32 MB.
 
 - `POST /api/v1/usage` — `{ records: [...], sentAt, accountExtId? }`, ≤1000 per batch.
   `accountExtId` is the accountUuid from `~/.claude.json` at send time; rows are
@@ -294,6 +308,13 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   `x-should-retry: false`, and the request is never sent upstream. Unlike the prompt hook it
   refuses every request, so a reply in progress stops at its next tool call. `GET /v1/limits`
   measures a device on a pooled account against the same whole pool (`lib/data.ts::limitDashboard`).
+  Three things keep the decision off what the device itself reports. The asking device's group is
+  read against the slice it is set to hold even when no device of it shows on the pool's accounts
+  (`configuredSlice()`): presence comes from limits posts, and a device that posted itself onto
+  another account would otherwise be measured against the whole pool. A Claude reading older than
+  `LIMITS_STALE_MS` is read again from Anthropic before the decision. And Grok, which reports no
+  windows and so never gets a dashboard, has the group's dollar caps applied over the last five
+  hours and seven days of what its accounts booked (`rollingCostBlock()`).
 - Each subscription token is served only to requests that look like its own CLI's: Claude
   Code's identity block and headers, Codex CLI's `originator` and user agent, the Grok CLI's
   client headers. All three claim the version npm lists as latest (`lib/cli-version.ts`): rechecked every six
@@ -306,7 +327,10 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
 - The Codex backend only streams and never stores: `v1/responses` forces `stream: true` and
   `store: false`, and a client that asked for no stream gets the closing event's response.
 - A client that hangs up is read for two more seconds (`readClosing()`): the closing event carries
-  the usage, so leaving after the last word would otherwise book nothing.
+  the usage, so leaving after the last word would otherwise book nothing. A reply cut before that
+  event is booked as an estimate, one output token per streamed event (`partial()` of the readers
+  in `packages/shared/src/usage/pool.ts`): a reply that books nothing is free to whoever hangs up
+  early, and the group's cost limits would never see it.
 - Each reply is booked as a `usage_event` (`uuid` `pool:<message or response id>`, a prefix ingest
   refuses from collectors and the fold ranks first, see usage-math.md; the serving
   account, the device's group) and its rate-limit headers are stored like a collector's limits
@@ -350,7 +374,10 @@ meant as one login many people share: the owner connects the pool and issues the
 tokens, the others watch. `requireUser()` hands every route the owner's id on a `GET` and
 answers `403` to any other method, so a route needs no viewer check of its own, and
 `hooks.before` in `lib/auth.ts` refuses a viewer better-auth's password, profile, delete
-and session-revoke endpoints.
+and session-revoke endpoints. Deleting the owner deletes its viewers first
+(`deleteViewersOf()`): a viewer is one only by that link, and left behind it would be an
+ordinary read-write account in the hands of everyone who shares it. `viewer_of` is
+`ON DELETE RESTRICT`, so a deletion path that forgets fails instead.
 **Invariant:** a route that writes is never a `GET`, and `requireAdmin()` reads the
 signed-in user, never `requireUser()`: a viewer of an admin would pass with the admin's
 address.
