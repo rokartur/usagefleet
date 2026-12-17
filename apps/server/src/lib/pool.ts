@@ -115,6 +115,9 @@ export async function authenticatePool(
 	return { device }
 }
 
+// PostgreSQL sorts NULL last, so accounts added after a manual reorder follow the ranked ones.
+export const poolAccountOrder = [claudeAccounts.poolPriority, claudeAccounts.createdAt, claudeAccounts.id]
+
 /** The rows carry the sealed tokens: never return one to the browser. */
 export async function poolAccounts(userId: string, provider?: PoolProvider): Promise<PoolAccount[]> {
 	const rows = await db
@@ -127,6 +130,7 @@ export async function poolAccounts(userId: string, provider?: PoolProvider): Pro
 				provider && eq(claudeAccounts.provider, provider),
 			),
 		)
+		.orderBy(claudeAccounts.provider, ...poolAccountOrder)
 	return rows.flatMap(row => (row.oauthSealed === null ? [] : [{ ...row, oauthSealed: row.oauthSealed }]))
 }
 
@@ -136,7 +140,7 @@ const sessionOf = (req: Request) =>
 		200,
 	) ?? null
 
-/** Runs one request on the pool: the session's account first, the next one when the provider answers 429 or 403. */
+/** Runs one request on the pool: in priority or automatic order, the next one when the provider answers 429 or 403. */
 export async function sendPool(device: Device, req: Request, call: PoolCall): Promise<Response> {
 	const accounts = await poolAccounts(device.userId, call.provider)
 	if (accounts.length === 0) {
@@ -154,7 +158,8 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	const payload = JSON.stringify(call.payload)
 
 	let refused: Response | null = null
-	for (const account of poolOrder(open, pinned.get(sessionKey), new Date(now))) {
+	const manual = accounts.some(a => a.poolPriority !== null)
+	for (const account of poolOrder(open, pinned.get(sessionKey), new Date(now), manual)) {
 		const res = await askAccount(account, call.path, req, payload, sessionId)
 		if (!res) {
 			continue

@@ -11,6 +11,7 @@ export const setDeviceNotifyMode = formAction('/api/web/devices/notify')
 export const revokeDevice = formAction('/api/web/devices/revoke')
 export const hideClaudeAccount = formAction('/api/web/accounts/hide')
 export const connectPoolAccount = formAction('/api/web/pool/connect')
+export const prioritizePoolAccount = formAction('/api/web/pool/priority')
 export const disconnectPoolAccount = formAction('/api/web/pool/disconnect')
 
 /** Creates a device + its API token. Returns the plaintext token ONCE. */

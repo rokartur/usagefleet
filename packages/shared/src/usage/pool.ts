@@ -50,14 +50,15 @@ export function poolLoad(account: PoolWindows, now: Date): number {
 }
 
 /**
- * The accounts a request may run on, best first: the session's own account while it has
- * room, because its prompt cache lives there, then the emptiest. A full window with no known
- * reset stays in, last: left out, no reply could ever correct its reading.
+ * Manual mode preserves the provider's saved order. Automatic mode prefers the session's
+ * prompt cache, then the emptiest account. A full window without a reset stays last in
+ * either mode so a future reply can still correct the reading.
  */
 export function poolOrder<A extends PoolWindows & { id: string }>(
 	accounts: A[],
 	sessionAccountId: string | undefined,
 	now: Date,
+	manual = false,
 ): A[] {
 	return accounts
 		.filter(
@@ -65,11 +66,15 @@ export function poolOrder<A extends PoolWindows & { id: string }>(
 				!fullUntilReset(a.fiveHourPct, a.fiveHourResetsAt, now) &&
 				!fullUntilReset(a.sevenDayPct, a.sevenDayResetsAt, now),
 		)
-		.toSorted(
-			(a, b) =>
-				Number(b.id === sessionAccountId) - Number(a.id === sessionAccountId) ||
-				poolLoad(a, now) - poolLoad(b, now),
-		)
+		.toSorted((a, b) => {
+			const left = poolLoad(a, now)
+			const right = poolLoad(b, now)
+			const full = Number(left >= 100) - Number(right >= 100)
+			if (manual || full) {
+				return full
+			}
+			return Number(b.id === sessionAccountId) - Number(a.id === sessionAccountId) || left - right
+		})
 }
 
 /**

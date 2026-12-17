@@ -14,6 +14,7 @@ import {
 	hideClaudeAccount,
 	pollGrokPoolLogin,
 	poolLoginInput,
+	prioritizePoolAccount,
 	pushEndpointInput,
 	pushInput,
 	revokeDevice,
@@ -102,6 +103,7 @@ export const userWebRoutes = userModule('/api/web')
 	.post('/pool/grok/start', ({ user }) => startGrokPoolLogin(user))
 	.post('/pool/grok/poll', { body: grokPollInput }, ({ user, body }) => pollGrokPoolLogin(user, body))
 	.post('/pool/connect', FORM, async ({ user, request }) => connectPoolAccount(user, await request.formData()))
+	.post('/pool/priority', FORM, async ({ user, request }) => prioritizePoolAccount(user, await request.formData()))
 	.post('/pool/disconnect', FORM, async ({ user, request }) => disconnectPoolAccount(user, await request.formData()))
 
 /** Newest active device (the one just added, usually) and whether any device
@@ -161,7 +163,16 @@ async function poolView(userId: string) {
 		// One provider's windows say nothing about another's, so each sums on its own.
 		used: providers.flatMap(provider => {
 			const own = accounts.filter(a => a.provider === provider)
-			return own.length > 0 ? [{ count: own.length, provider, ...poolUsed(own, now) }] : []
+			return own.length > 0
+				? [
+						{
+							manual: own.some(a => a.poolPriority !== null),
+							count: own.length,
+							provider,
+							...poolUsed(own, now),
+						},
+					]
+				: []
 		}),
 	}
 }
