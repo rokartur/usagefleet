@@ -158,6 +158,9 @@ export const devices = pgTable(
 		// GET /api/v1/limits unless the machine pins its own mode locally.
 		notifyMode: text('notify_mode').$type<NotifyMode>().notNull().default('standard'),
 		os: osEnum('os'),
+		// Whether this machine's token may send requests through the account pool, once an admin
+		// enabled the pool for the user. Off keeps a reporting-only token from spending a subscription.
+		poolEnabled: boolean('pool_enabled').notNull().default(true),
 		revoked: boolean('revoked').notNull().default(false),
 		tokenHash: text('token_hash').notNull().unique(),
 		tokenPrefix: text('token_prefix').notNull(),

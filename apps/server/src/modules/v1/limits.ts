@@ -47,7 +47,8 @@ const LimitsSchema = type({
 	// storing a validated object wholesale would put attacker keys in jsonb.
 	'modelLimits?': type({
 		model: '/^[a-z0-9][a-z0-9_.-]{0,63}$/',
-		window: '/^\\d{1,3}[hdwm]$/',
+		// No zero: a window of no length has no start (windowStartOf divides by it).
+		window: '/^[1-9]\\d{0,2}[hdwm]$/',
 		'pct?': PCT,
 		'resetsAt?': 'string | null',
 	})
@@ -212,6 +213,11 @@ export async function POST(req: Request) {
 					.limit(1)
 					.then(r => r[0]?.extId ?? null)
 			: null
+	// A device names the account itself, so each new `extId` would be one more row every dashboard
+	// read loads. Past the ceiling a report still refreshes an account it already has.
+	if (identity && (await atAccountCeiling(device.userId, identity.extId))) {
+		return Response.json({ ok: true, skipped: true })
+	}
 	const [account] = await db
 		.insert(claudeAccounts)
 		.values({
@@ -289,4 +295,19 @@ export async function POST(req: Request) {
 	void freezeClosedWindows(account, now).catch(error => console.error('freeze windows failed', error))
 
 	return Response.json({ ok: true })
+}
+
+/** The most Anthropic accounts collectors may create for one user; real fleets report 1 to 6. */
+const MAX_ACCOUNTS = 50
+
+/** Whether `extId` would be a new account for a user already holding {@link MAX_ACCOUNTS}. */
+async function atAccountCeiling(userId: string, extId: string): Promise<boolean> {
+	const [row] = await db
+		.select({
+			known: sql<boolean>`coalesce(bool_or(${claudeAccounts.extId} = ${extId}), false)`,
+			total: sql<number>`count(*)::int`,
+		})
+		.from(claudeAccounts)
+		.where(eq(claudeAccounts.userId, userId))
+	return row !== undefined && !row.known && row.total >= MAX_ACCOUNTS
 }

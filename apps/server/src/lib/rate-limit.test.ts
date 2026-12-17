@@ -1,6 +1,14 @@
 import { type } from 'arktype'
-import { afterEach, describe, expect, expectTypeOf, it } from 'vitest'
-import { budgetExhausted, clientIp, rateLimit, readJsonCapped } from './rate-limit'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import {
+	budgetExhausted,
+	chainFault,
+	clientIp,
+	rateLimit,
+	readJsonCapped,
+	trustedProxies,
+	withoutForgedIp,
+} from './rate-limit'
 
 function req(headers: Record<string, string>): Request {
 	return new Request('http://x.test', { headers })
@@ -15,7 +23,103 @@ afterEach(() => {
 	}
 })
 
+describe('rateLimit as a volume budget', () => {
+	it('spends the cost of a call and reports the budget spent', () => {
+		const key = `rows:${Math.random()}`
+		expect(budgetExhausted(key, 1000)).toBeFalsy()
+		expect(rateLimit(key, 1000, 60_000, 600).ok).toBeTruthy()
+		expect(budgetExhausted(key, 1000)).toBeFalsy()
+		expect(rateLimit(key, 1000, 60_000, 600).ok).toBeFalsy()
+		expect(budgetExhausted(key, 1000)).toBeTruthy()
+	})
+})
+
+describe(withoutForgedIp, () => {
+	const signIn = () =>
+		new Request('http://x.test/api/auth/sign-in/email', {
+			body: '{"email":"a@b.co"}',
+			headers: { cookie: 's=1', 'x-forwarded-for': '1.2.3.4' },
+			method: 'POST',
+		})
+
+	it('drops a client-written X-Forwarded-For when no proxy is trusted, and keeps the rest', async () => {
+		delete process.env.TRUST_PROXY
+		const seen = withoutForgedIp(signIn())
+		expect(seen.headers.get('x-forwarded-for')).toBeNull()
+		expect(seen.headers.get('cookie')).toBe('s=1')
+		expect(seen.method).toBe('POST')
+		expect(seen.url).toBe('http://x.test/api/auth/sign-in/email')
+		await expect(seen.text()).resolves.toBe('{"email":"a@b.co"}')
+	})
+
+	it('hands the request on untouched behind a trusted proxy', () => {
+		process.env.TRUST_PROXY = 'true'
+		const req = signIn()
+		expect(withoutForgedIp(req)).toBe(req)
+	})
+})
+
+describe(trustedProxies, () => {
+	it('keeps addresses and ranges of both families and drops what better-auth would drop', () => {
+		expect(
+			trustedProxies(
+				' 203.0.113.10, 173.245.48.0/20 ,2400:cb00::/32, 10.0.0.0/, 10.0.0.0/33, /0x8, proxy.local,',
+			),
+		).toStrictEqual(['203.0.113.10', '173.245.48.0/20', '2400:cb00::/32'])
+	})
+})
+
+describe(chainFault, () => {
+	const edge = ['173.245.48.0/20', '2400:cb00::/32']
+
+	it('agrees with a chain whose proxy entries are all listed', () => {
+		// forged, caller, edge address appended by the proxy next to the app
+		expect(chainFault(['9.9.9.9', '198.51.100.7', '173.245.50.1'], 2, edge)).toBeNull()
+		expect(chainFault(['2001:db8::7', '2400:cb00:12::1'], 2, edge)).toBeNull()
+		expect(chainFault(['198.51.100.7'], 1, edge)).toBeNull()
+	})
+
+	it('names a count higher than the chain is long', () => {
+		expect(chainFault(['173.245.50.1'], 2, edge)).toBe('short')
+		expect(chainFault(['173.245.50.1'], 2, [])).toBe('short')
+	})
+
+	it('names an entry that no listed proxy wrote', () => {
+		// The proxy passed the edge's header through instead of appending: the entry taken
+		// as the caller is whatever the client sent.
+		expect(chainFault(['9.9.9.9', '198.51.100.7'], 2, edge)).toBe('unlisted')
+		expect(chainFault(['9.9.9.9', 'not-an-address'], 2, edge)).toBe('unlisted')
+	})
+
+	it('names a proxy taken for the caller', () => {
+		expect(chainFault(['198.51.100.7', '173.245.50.1'], 1, edge)).toBe('proxy')
+	})
+
+	it('checks only the length when no proxy is listed', () => {
+		expect(chainFault(['9.9.9.9', '198.51.100.7'], 2, [])).toBeNull()
+	})
+})
+
 describe(clientIp, () => {
+	it('reports a chain that contradicts the settings once, in production, without the addresses', () => {
+		const warn = vi.spyOn(console, 'warn').mockReturnValue()
+		vi.stubEnv('NODE_ENV', 'production')
+		vi.stubEnv('TRUSTED_PROXIES', '173.245.48.0/20')
+		vi.stubEnv('TRUST_PROXY', '2')
+		try {
+			const forged = req({ 'x-forwarded-for': '9.9.9.9, 198.51.100.7' })
+			expect(clientIp(forged)).toBe('9.9.9.9')
+			clientIp(forged)
+			expect(clientIp(req({ 'x-forwarded-for': '198.51.100.7, 173.245.50.1' }))).toBe('198.51.100.7')
+			expect(warn).toHaveBeenCalledOnce()
+			expect(warn.mock.calls[0]?.[0]).toContain('not in TRUSTED_PROXIES')
+			expect(warn.mock.calls[0]?.[0]).not.toContain('9.9.9.9')
+		} finally {
+			vi.unstubAllEnvs()
+			warn.mockRestore()
+		}
+	})
+
 	it('ignores forgeable X-Forwarded-For when no proxy is trusted (default)', () => {
 		delete process.env.TRUST_PROXY
 		expect(clientIp(req({ 'x-forwarded-for': '1.2.3.4' }))).toBe('anon')

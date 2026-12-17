@@ -234,6 +234,16 @@ export async function setDeviceBlocking(user: User, formData: FormData) {
 		.where(and(eq(devices.id, deviceId), eq(devices.userId, user.id)))
 }
 
+/** Per-device pool switch: off = this machine's token reports usage and cannot send a request
+ *  through the account pool (authenticatePool). */
+export async function setDevicePool(user: User, formData: FormData) {
+	// Unchecked switches aren't submitted, so absence means "off".
+	await db
+		.update(devices)
+		.set({ poolEnabled: formData.get('enabled') === 'on' })
+		.where(and(eq(devices.id, String(formData.get('deviceId'))), eq(devices.userId, user.id)))
+}
+
 /** Per-device desktop alert preset. The collector picks it up from its next limits
  *  read; a mode pinned in the machine's own config still wins. */
 export async function setDeviceNotifyMode(user: User, formData: FormData) {
@@ -419,7 +429,9 @@ export async function prioritizePoolAccount(user: User, formData: FormData) {
 			if (!rows[target]) {
 				throw httpError(400, 'Invalid pool position')
 			}
-			;[rows[index], rows[target]] = [rows[target], rows[index]]
+			const moved = rows[index]
+			rows[index] = rows[target]
+			rows[target] = moved
 		}
 		for (const [position, row] of rows.entries()) {
 			const poolPriority = move === 'auto' ? null : position

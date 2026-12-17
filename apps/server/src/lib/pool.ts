@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { roundTenth } from '@usagefleet/shared/format'
+import { POOL_UUID_PREFIX } from '@usagefleet/shared/usage/fold'
 import { reportedWindows } from '@usagefleet/shared/usage/limits'
 import {
 	codexLimitedUntil,
@@ -112,6 +113,9 @@ export async function authenticatePool(
 	if (!settings?.poolEnabled) {
 		return { response: apiError(403, 'permission_error', 'The pool is not enabled for this usagefleet account.') }
 	}
+	if (!device.poolEnabled) {
+		return { response: apiError(403, 'permission_error', 'The pool is switched off for this device.') }
+	}
 	return { device }
 }
 
@@ -201,7 +205,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 					source: 'agent',
 					ts: new Date(),
 					userId: device.userId,
-					uuid: `pool:${usage.messageId}`,
+					uuid: `${POOL_UUID_PREFIX}${usage.messageId}`,
 				})
 				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] }),
 		)
@@ -474,6 +478,7 @@ async function relay(
 	const body = new ReadableStream<Uint8Array>({
 		// A client that hangs up mid-reply still pays for what the provider generated.
 		async cancel(reason) {
+			await readClosing(upstream, chunk => usage.push(chunk))
 			book(usage.result())
 			await upstream.cancel(reason)
 		},
@@ -495,6 +500,34 @@ async function relay(
 		},
 	})
 	return new Response(body, { headers, status: res.status })
+}
+
+const CLOSING_GRACE_MS = 2000
+
+/**
+ * Reads on for a moment after the client left. The closing event carries the usage (all of it for
+ * Codex and Grok, the output side for Claude), so a client that hangs up after the last word and
+ * before that event would book nothing for a reply it received whole. Bounded: a reply stopped
+ * midway costs the subscription at most this much more generation.
+ */
+export async function readClosing(
+	upstream: ReadableStreamDefaultReader<Uint8Array>,
+	push: (chunk: Uint8Array) => void,
+	graceMs = CLOSING_GRACE_MS,
+): Promise<void> {
+	const deadline = Date.now() + graceMs
+	for (;;) {
+		let timer: ReturnType<typeof setTimeout> | undefined
+		const late = new Promise<null>(resolve => {
+			timer = setTimeout(resolve, Math.max(0, deadline - Date.now()), null)
+		})
+		const chunk = await Promise.race([upstream.read(), late]).catch(() => null)
+		clearTimeout(timer)
+		if (!chunk || chunk.done) {
+			return
+		}
+		push(chunk.value)
+	}
 }
 
 /** Stores the windows a reply's headers report, the way a collector's limits post does. Not awaited: the client waits on the reply. */

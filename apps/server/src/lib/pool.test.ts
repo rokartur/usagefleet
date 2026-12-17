@@ -26,7 +26,7 @@ vi.mock(import('./data'), async importOriginal => ({
 	stackForBlock: () => ({ modelLimits: [] }) as unknown as ReturnType<typeof DataModule.stackForBlock>,
 }))
 
-const { sendPool } = await import('./pool')
+const { readClosing, sendPool } = await import('./pool')
 
 const device = { groupId: null, id: 'd1', userId: 'u1' } as Device
 
@@ -66,6 +66,36 @@ const send = (session: string, model = 'claude-sonnet-4-5') =>
 afterEach(() => {
 	vi.unstubAllGlobals()
 	groupBlocked = null
+})
+
+describe(readClosing, () => {
+	const bytes = (text: string) => new TextEncoder().encode(text)
+
+	it('reads the closing event a reply still had to send, then stops at its end', async () => {
+		const upstream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(bytes('last words'))
+				controller.enqueue(bytes('usage'))
+				controller.close()
+			},
+		}).getReader()
+		const seen: string[] = []
+		await readClosing(upstream, chunk => seen.push(new TextDecoder().decode(chunk)), 1000)
+		expect(seen).toStrictEqual(['last words', 'usage'])
+	})
+
+	it('gives up after the grace on a reply that keeps generating', async () => {
+		const upstream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(bytes('more'))
+			},
+		}).getReader()
+		const seen: Uint8Array[] = []
+		const started = Date.now()
+		await readClosing(upstream, chunk => seen.push(chunk), 50)
+		expect(seen).toHaveLength(1)
+		expect(Date.now() - started).toBeLessThan(1000)
+	})
 })
 
 describe(sendPool, () => {

@@ -14,6 +14,7 @@ import {
 	slottedGroups,
 	splitByShare,
 	windowExpired,
+	windowDurationMs,
 	windowStartOf,
 	withAccountIds,
 } from './data'
@@ -490,6 +491,19 @@ describe(splitByShare, () => {
 		// — it is the "by cost" second opinion the group table shows.
 		expect(byRise.get('late')?.costPct).toBeCloseTo(45, 6)
 		expect(byRise.get('live')?.costPct).toBeCloseTo(5, 6)
+	})
+})
+
+describe(windowDurationMs, () => {
+	it('reads the count and the unit', () => {
+		expect(windowDurationMs('5h')).toBe(5 * 60 * 60 * 1000)
+		expect(windowDurationMs('7d')).toBe(7 * 24 * 60 * 60 * 1000)
+	})
+
+	it('has no length for a window of zero, which would otherwise divide a window start by 0', () => {
+		expect(windowDurationMs('0h')).toBeNull()
+		expect(windowDurationMs('000d')).toBeNull()
+		expect(windowDurationMs('week')).toBeNull()
 	})
 })
 

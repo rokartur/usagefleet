@@ -18,6 +18,7 @@ import {
 	modelBreakdown,
 	modelLabel,
 	monthKey,
+	POOL_UUID_PREFIX,
 	projectSession,
 	refreshPrices,
 	sinceEarlyReset,
@@ -79,6 +80,9 @@ const FOLD_KEY = sql`hashtextextended(coalesce(NULLIF(${usageEvents.messageId}, 
 // raise `integer out of range` on that user's every dashboard, history and guard
 // query, permanently and with no way to delete it from the app.
 const ROW_TOTAL = sql`(${usageEvents.inputTokens}::bigint + ${usageEvents.outputTokens} + ${usageEvents.cacheCreationTokens} + ${usageEvents.cacheReadTokens})`
+// The whole fold order, the same in every query: a row the pool booked first (see foldEvents: a
+// collector row must not displace it), then the largest total, then the earliest.
+const FOLD_ORDER = sql`${FOLD_KEY}, (${usageEvents.uuid} LIKE ${`${POOL_UUID_PREFIX}%`}) DESC, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC`
 // The group stamped at ingest, so a device moved since keeps its history where it was. NULL for a
 // deleted group (deleteGroup moved its devices) and rows older than migration 0038's backfill.
 const GROUP_ID = sql`COALESCE(${usageEvents.groupId}, d.group_id)`
@@ -157,7 +161,7 @@ export async function loadRecentEvents(
     WHERE ${usageEvents.userId} = ${userId}
       AND ${usageEvents.ts} >= ${cutoff.toISOString()}::timestamptz
       ${view ? sql`AND ${accountFilterSql(view, sql`${usageEvents.claudeAccountId}`)}` : sql``}
-    ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+    ORDER BY ${FOLD_ORDER}
   `)
 
 	const rows = result as unknown as {
@@ -244,7 +248,7 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
       WHERE ${usageEvents.userId} = ${userId}
         ${since ? sql`AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz` : sql``}
-      ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+      ORDER BY ${FOLD_ORDER}
     )
     SELECT
       to_char(folded.day, 'YYYY-MM-DD') AS day,
@@ -438,12 +442,16 @@ const SEVEN_D_MS = 7 * 24 * HOUR_MS
 
 /** Duration of a rate-limit window key ("5h", "7d", …); null when unparseable.
  *  Months are approximated as 30 days — only the split window, not limit math. */
-function windowDurationMs(window: string): number | null {
+export function windowDurationMs(window: string): number | null {
 	const m = window.match(/^(\d+)([hdwm])$/)
 	if (!m) {
 		return null
 	}
 	const n = Number(m[1])
+	// "0h" has no length: a window start divides by it. Rows stored before ingest refused it still carry it.
+	if (n === 0) {
+		return null
+	}
 	const unit =
 		m[2] === 'h' ? HOUR_MS : m[2] === 'd' ? 24 * HOUR_MS : m[2] === 'w' ? 7 * 24 * HOUR_MS : 30 * 24 * HOUR_MS
 	return n * unit
@@ -1632,7 +1640,7 @@ async function loadWindowAggregates(
       WHERE ${usageEvents.userId} = ${userId}
         AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz
         AND ${usageEvents.ts} < ${until.toISOString()}::timestamptz
-      ORDER BY ${FOLD_KEY}, ${ROW_TOTAL} DESC, ${usageEvents.ts} ASC
+      ORDER BY ${FOLD_ORDER}
     )
     SELECT
       win.win_set AS set,
@@ -2419,6 +2427,7 @@ export async function listDevices(userId: string) {
 				name: devices.name,
 				notifyMode: devices.notifyMode,
 				os: devices.os,
+				poolEnabled: devices.poolEnabled,
 				revoked: devices.revoked,
 				tokenPrefix: devices.tokenPrefix,
 			})

@@ -1,6 +1,7 @@
 // Lightweight in-memory fixed-window rate limiter. Adequate for a self-hosted
 // single-instance deployment; swap for a shared store if you scale horizontally.
 
+import { BlockList, isIP } from 'node:net'
 import { type } from 'arktype'
 import type { Type } from 'arktype'
 
@@ -24,7 +25,8 @@ export interface RateResult {
  *  exhaust memory (and cannot make the prune below an unbounded scan). */
 const MAX_BUCKETS = 10_000
 
-export function rateLimit(key: string, limit: number, windowMs: number): RateResult {
+/** `cost` is what the call spends: 1 for a request, or a count (rows stored) for a volume budget. */
+export function rateLimit(key: string, limit: number, windowMs: number, cost = 1): RateResult {
 	const now = Date.now()
 
 	if (buckets.size >= MAX_BUCKETS) {
@@ -56,7 +58,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateRes
 		b = { count: 0, limit, resetAt: now + windowMs }
 		buckets.set(key, b)
 	}
-	b.count += 1
+	b.count += cost
 	if (b.count > limit) {
 		return {
 			ok: false,
@@ -74,6 +76,109 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateRes
 export function proxyTrusted(): boolean {
 	const trust = process.env.TRUST_PROXY
 	return !!trust && trust !== 'false' && trust !== '0'
+}
+
+/**
+ * `TRUSTED_PROXIES` as better-auth will accept it: the addresses (IPs or CIDR ranges) of the proxies
+ * that appear inside `X-Forwarded-For`. It cannot read `TRUST_PROXY`, which is a hop count, so this
+ * is a second knob for the same promise: the app port is reachable only through those proxies.
+ *
+ * Entries are validated here because better-auth drops malformed ones with only a log line.
+ * Counting the raw strings would let a typo read as "configured" while the effective list is empty.
+ */
+export function trustedProxies(raw = process.env.TRUSTED_PROXIES ?? ''): string[] {
+	return raw
+		.split(',')
+		.map(entry => entry.trim())
+		.filter(entry => {
+			// Mirrors better-auth's own parseCIDR: split on the LAST slash, digits only in the
+			// prefix. A looser check would accept "10.0.0.0/" or "/0x8", which it drops, and a list
+			// that parses here but not there is the silent half-configuration this exists to prevent.
+			const slash = entry.lastIndexOf('/')
+			const version = isIP(slash === -1 ? entry : entry.slice(0, slash))
+			if (!version) {
+				return false
+			}
+			if (slash === -1) {
+				return true
+			}
+			const prefix = entry.slice(slash + 1)
+			return /^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)
+		})
+}
+
+function family(address: string): 'ipv4' | 'ipv6' | null {
+	const version = isIP(address)
+	return version === 4 ? 'ipv4' : version === 6 ? 'ipv6' : null
+}
+
+function blockList(proxies: string[]): BlockList {
+	const list = new BlockList()
+	for (const entry of proxies) {
+		const slash = entry.lastIndexOf('/')
+		const address = slash === -1 ? entry : entry.slice(0, slash)
+		const type = family(address)
+		if (type && slash === -1) {
+			list.addAddress(address, type)
+		} else if (type) {
+			list.addSubnet(address, Number(entry.slice(slash + 1)), type)
+		}
+	}
+	return list
+}
+
+export type ChainFault = 'short' | 'unlisted' | 'proxy'
+
+/**
+ * Where a forwarded chain contradicts the two proxy settings, or null when it agrees with them.
+ * The settings state one promise twice, so a real chain can check one against the other:
+ * - `short`: fewer addresses than `hops`. The count is too high: a proxy replaces the header where
+ *   the count expects it to append.
+ * - `unlisted`: an address right of the one taken as the caller is not a listed proxy. Something
+ *   other than a proxy wrote the entry being trusted: the count is too high, the list is incomplete,
+ *   or the request came around the proxy. The one fault where a caller may pick its own bucket.
+ * - `proxy`: the address taken as the caller is itself a listed proxy. The count is too low, and
+ *   callers share their proxy's bucket.
+ * An empty list checks only the length: the count alone names no address.
+ */
+export function chainFault(parts: string[], hops: number, proxies: string[]): ChainFault | null {
+	if (parts.length < hops) {
+		return 'short'
+	}
+	if (proxies.length === 0) {
+		return null
+	}
+	const list = blockList(proxies)
+	const listed = (address: string) => {
+		const type = family(address)
+		return type !== null && list.check(address, type)
+	}
+	if (parts.slice(parts.length - hops + 1).some(address => !listed(address))) {
+		return 'unlisted'
+	}
+	return listed(parts[parts.length - hops] ?? '') ? 'proxy' : null
+}
+
+const FAULT_TEXT: Record<ChainFault, string> = {
+	proxy: "TRUST_PROXY took an address listed in TRUSTED_PROXIES for the caller: the hop count is too low, so callers share their proxy's rate-limit bucket.",
+	short: 'X-Forwarded-For held fewer addresses than TRUST_PROXY counts: the hop count is too high, so those callers share one rate-limit bucket.',
+	unlisted:
+		'an address right of the caller in X-Forwarded-For is not in TRUSTED_PROXIES: TRUST_PROXY is too high, the list is incomplete, or the app port is reachable without the proxy. A caller may be choosing its own rate-limit bucket.',
+}
+
+const reported = new Set<ChainFault>()
+
+/** Once per fault and process, and never the addresses: a misconfiguration is one fact, and the
+ *  log is not a place for callers' IPs. Production only, like the boot warning in auth.ts. */
+function reportChain(parts: string[], hops: number): void {
+	if (process.env.NODE_ENV !== 'production' || reported.size === 3) {
+		return
+	}
+	const fault = chainFault(parts, hops, trustedProxies())
+	if (fault && !reported.has(fault)) {
+		reported.add(fault)
+		console.warn(`[usagefleet] ${FAULT_TEXT[fault]} See .env.example.`)
+	}
 }
 
 /**
@@ -119,12 +224,29 @@ export function clientIp(req: Request): string {
 			.split(',')
 			.map(s => s.trim())
 			.filter(Boolean)
+		reportChain(parts, hops)
 		const client = parts[parts.length - hops]
 		if (client) {
 			return client
 		}
 	}
 	return 'anon'
+}
+
+/**
+ * The request as better-auth may see it. Its own throttle (3 sign-ins per 10 s) believes an
+ * `X-Forwarded-For` of exactly one address even with no proxy configured, so on a port reachable
+ * without a proxy every caller would pick its bucket and guess passwords unthrottled. With no
+ * trusted proxy the header is the client's own word: dropped, and sign-ins share one bucket, which
+ * is what `.env.example` promises for `TRUST_PROXY=false`.
+ */
+export function withoutForgedIp(req: Request): Request {
+	if (proxyTrusted() || !req.headers.has('x-forwarded-for')) {
+		return req
+	}
+	const headers = new Headers(req.headers)
+	headers.delete('x-forwarded-for')
+	return new Request(req, { headers })
 }
 
 export function tooMany(retryAfter: number): Response {

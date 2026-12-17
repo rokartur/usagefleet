@@ -198,7 +198,8 @@ async function storeAccount(userId: string, provider: PoolProvider, result: Gran
 		.insert(claudeAccounts)
 		.values({ extId: result.extId, id: randomUUID(), provider, userId, ...identity })
 		.onConflictDoUpdate({
-			set: { ...identity, hiddenAt: null, updatedAt: new Date() },
+			// The provider too: a collector's limits post can have created this row first, as a Claude account.
+			set: { ...identity, hiddenAt: null, provider, updatedAt: new Date() },
 			target: [claudeAccounts.userId, claudeAccounts.extId],
 		})
 }
@@ -271,10 +272,15 @@ export async function startGrokLogin() {
 	if (parsed instanceof type.errors) {
 		throw new TypeError(`xAI device code: ${parsed.summary}`)
 	}
+	const url = parsed.verification_uri_complete ?? parsed.verification_uri
+	// The browser opens it as a link: `string.url` alone would also pass `javascript:`.
+	if (!url.startsWith('https://')) {
+		throw new TypeError('xAI device code: the verification url is not https')
+	}
 	return {
 		deviceCode: parsed.device_code,
 		intervalSec: parsed.interval ?? 5,
-		url: parsed.verification_uri_complete ?? parsed.verification_uri,
+		url,
 		userCode: parsed.user_code,
 	}
 }

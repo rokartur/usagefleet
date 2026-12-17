@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { seedAdmins } from './lib/accounts'
 import { auth } from './lib/auth'
+import { withoutForgedIp } from './lib/rate-limit'
 import { sendDueResetPushes } from './lib/reset-push'
 import { adminWebRoutes } from './modules/admin'
 import * as dashboard from './modules/dashboard'
@@ -28,7 +29,7 @@ const app = new Elysia()
 		return Response.json({ error: message }, { status, headers: { 'cache-control': 'no-store' } })
 	})
 	// Everything better-auth owns: /api/auth/sign-in, /sign-up, /sign-out.
-	.all('/api/auth/*', RAW, ({ request }) => auth.handler(request))
+	.all('/api/auth/*', RAW, ({ request }) => auth.handler(withoutForgedIp(request)))
 	// Liveness probe for the container healthcheck; answers while the DB is down.
 	.get('/api/health', () => Response.json({ status: 'ok' }, { headers: { 'cache-control': 'no-store' } }))
 	.get('/api/dashboard', ({ request }) => dashboard.GET(request))
@@ -70,7 +71,13 @@ function statusOf(error: unknown) {
 }
 
 if (import.meta.main) {
-	app.listen({ hostname: process.env.HOST ?? '0.0.0.0', port: Number(process.env.PORT ?? 3000) })
+	app.listen({
+		hostname: process.env.HOST ?? '0.0.0.0',
+		// The web routes let Elysia parse a JSON body before the session is checked, and Bun's own
+		// ceiling is 128 MB. Just above the largest capped reader (the pool's 32 MB), whose 413 answers first.
+		maxRequestBodySize: 33 * 1024 * 1024,
+		port: Number(process.env.PORT ?? 3000),
+	})
 	console.log(`UsageFleet listening on ${app.server?.url}`)
 	// ADMIN_PASSWORD is how a fresh server gets its first account; runs after the entrypoint's migrations.
 	seedAdmins().catch(error => console.error('admin seed failed', error))

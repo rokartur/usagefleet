@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { resolveClockOffset } from '@usagefleet/shared/usage/clock'
+import { POOL_UUID_PREFIX } from '@usagefleet/shared/usage/fold'
 import { type } from 'arktype'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../../db'
@@ -7,7 +8,7 @@ import { claudeAccounts, devices, usageEvents } from '../../db/schema'
 import { collectorDomain, visibleAccount } from '../../lib/collector-domain'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
-import { readJsonCapped } from '../../lib/rate-limit'
+import { budgetExhausted, rateLimit, readJsonCapped, tooMany } from '../../lib/rate-limit'
 
 const MAX_BODY = 8 * 1024 * 1024 // 8 MB (1000 records * generous per-record)
 
@@ -25,6 +26,12 @@ const TOKENS = `0 <= number.integer <= 500000000 = 0` as const
 // Same bound without the `= 0` default: for the cache-TTL breakdown, absent
 // means "unknown, price as 5m", not zero.
 const TOKENS_OPT = `0 <= number.integer <= 500000000 | null` as const
+
+// Rows one device may store in a day. A token can post 240 batches of 1000 a minute, and every
+// row is kept and folded on each dashboard read; the heaviest real user stores about 4k a day
+// over all devices. Counted on rows stored, so a first run's discarded history spends none.
+const ROWS_PER_DAY = 200_000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const RecordSchema = type({
 	uuid: `1 <= string <= ${ID}`,
@@ -77,6 +84,12 @@ export async function POST(req: Request) {
 		return overDeviceLimit(device.id)
 	}
 
+	const rowsKey = `rows:${device.id}`
+	if (budgetExhausted(rowsKey, ROWS_PER_DAY)) {
+		// The collector keeps its offsets on a 429 and asks again next cycle.
+		return tooMany(600)
+	}
+
 	const body = await readJsonCapped(req, MAX_BODY, BatchSchema)
 	if (!body.ok) {
 		return body.response
@@ -97,7 +110,12 @@ export async function POST(req: Request) {
 	// A collector tails the machine's whole JSONL history on its first cycle, so a
 	// new device would otherwise backdate the dashboard with months of usage that
 	// predate the token. Counting starts when the token was issued.
-	const records = batch.records.filter(r => tsOf(r) >= device.createdAt.getTime())
+	//
+	// The pool's prefix is the server's own: a collector row under it would take the uuid first and
+	// the pool's booking of that reply would then be dropped as a duplicate.
+	const records = batch.records.filter(
+		r => tsOf(r) >= device.createdAt.getTime() && !r.uuid.startsWith(POOL_UUID_PREFIX),
+	)
 
 	// Counted over the whole batch, not the surviving rows: a badly skewed device
 	// is exactly the one whose rows also fail the filter above, and it is the case
@@ -152,6 +170,7 @@ export async function POST(req: Request) {
 			.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
 			.returning({ id: usageEvents.id })
 		accepted = inserted.length
+		rateLimit(rowsKey, ROWS_PER_DAY, DAY_MS, accepted)
 	}
 
 	await db
@@ -181,7 +200,7 @@ export async function POST(req: Request) {
 		// reason as `clamped`: makes a bad clock diagnosable with one curl.
 		clockOffsetMs: clock?.ms ?? null,
 		duplicates: records.length - accepted,
-		// Pre-activation rows are neither stored nor duplicates, so they get their
+		// Pre-activation rows (and any under the pool's uuid prefix) are neither stored nor duplicates, so they get their
 		// own count rather than inflating `duplicates` on a new device's first cycle.
 		skipped: batch.records.length - records.length,
 	})

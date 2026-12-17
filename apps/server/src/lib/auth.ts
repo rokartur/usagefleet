@@ -1,4 +1,3 @@
-import { isIP } from 'node:net'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
@@ -7,7 +6,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '../db'
 import * as schema from '../db/schema'
 import { isAdminEmail, signupEnabled } from './flags'
-import { proxyTrusted } from './rate-limit'
+import { proxyTrusted, trustedProxies } from './rate-limit'
 
 // better-auth only WARNS on a short secret; enforce it. The secret signs/encrypts
 // session data, so a weak one silently weakens session integrity. Vite only
@@ -18,42 +17,14 @@ if (process.env.NODE_ENV === 'production' && (!secret || secret.length < 32)) {
 	throw new Error('BETTER_AUTH_SECRET must be set to at least 32 characters in production')
 }
 
-// Reverse-proxy addresses (IPs or CIDR ranges) better-auth may strip off
-// X-Forwarded-For to reach the real client. It cannot read TRUST_PROXY, which is
-// a hop count rather than the address list better-auth matches on, so this is a
-// second knob for the same promise: the app port is reachable only through the
-// proxy named here.
-//
-// Entries are validated here because better-auth drops malformed ones with only
-// a log line. Counting the raw strings would let a typo read as "configured"
-// while the effective list is empty — exactly the state the warning below exists
-// to catch.
-const trustedProxies = (process.env.TRUSTED_PROXIES ?? '')
-	.split(',')
-	.map(entry => entry.trim())
-	.filter(entry => {
-		// Mirrors better-auth's own parseCIDR: split on the LAST slash, digits only
-		// in the prefix. A looser check here would accept "10.0.0.0/" or "/0x8",
-		// which it drops — and a list that parses here but not there is exactly the
-		// silent half-configuration this filter exists to prevent.
-		const slash = entry.lastIndexOf('/')
-		const version = isIP(slash === -1 ? entry : entry.slice(0, slash))
-		if (!version) {
-			return false
-		}
-		if (slash === -1) {
-			return true
-		}
-		const prefix = entry.slice(slash + 1)
-		return /^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)
-	})
+const proxies = trustedProxies()
 
 // Both pre-auth throttles need to know which requests genuinely came through the
 // proxy before they can bucket by caller: TRUST_PROXY gates the collector
 // endpoints (rate-limit.ts), TRUSTED_PROXIES gates better-auth's. Unset is a
 // working deployment with no per-caller limit, not a broken one, so it warns
 // rather than throws.
-if (process.env.NODE_ENV === 'production' && !(proxyTrusted() && trustedProxies.length > 0)) {
+if (process.env.NODE_ENV === 'production' && !(proxyTrusted() && proxies.length > 0)) {
 	console.warn(
 		'[usagefleet] TRUST_PROXY / TRUSTED_PROXIES are not both set: pre-auth rate limits fall back to a shared bucket and cannot throttle one abusive caller.',
 	)
@@ -107,7 +78,7 @@ export const auth = betterAuth({
 	// them from config would weaken brute-force protection on the common
 	// single-proxy deployment to paper over a misconfiguration the warning above
 	// already reports.
-	advanced: { ipAddress: { trustedProxies } },
+	advanced: { ipAddress: { trustedProxies: proxies } },
 	// One way in: email (or username) + password. No mail is ever sent, so an
 	// address is never confirmed and a forgotten password is set again by an admin
 	// on /admin (lib/accounts.ts), not by a mailed link.
