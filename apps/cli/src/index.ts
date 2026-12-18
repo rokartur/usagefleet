@@ -4,7 +4,7 @@ import { detectClaudeCreds } from './claude-creds.js'
 import { reportLimitsOnce, runOnce } from './collector.js'
 import { commands, completionScript, installCompletions, removeCompletions, shells, suggest } from './completion.js'
 import type { Shell } from './completion.js'
-import { loadConfig, parseEndpoint, positiveNumber, tokenFor } from './config.js'
+import { loadConfig, parseEndpoint, positiveNumber, tokenFor, updateIntervalSeconds } from './config.js'
 import { runGuard } from './guard.js'
 import { pairDevice, readDeviceToken } from './login.js'
 import { loadNotifyConfig } from './notifier.js'
@@ -124,11 +124,7 @@ async function cmdWatch(): Promise<void> {
 	const explicitLimits = rawLimits ? rawLimits * 1000 : null
 	let limitsInterval = explicitLimits ?? 60_000
 	let lastLimitsAt = 0
-	// Self-update: once at startup, then every USAGEFLEET_UPDATE_INTERVAL seconds
-	// (default 6h — a release lands on a device the same day, not the next).
-	// USAGEFLEET_UPDATE=0 or `"update": false` opts out.
-	const rawUpdate = positiveNumber(process.env.USAGEFLEET_UPDATE_INTERVAL, settings.updateInterval) ?? 6 * 60 * 60
-	const updateInterval = Math.max(60, rawUpdate) * 1000
+	const updateInterval = updateIntervalSeconds(settings.updateInterval) * 1000
 	let lastUpdateAt = 0
 	const watching = [cfg.projectsDir, cfg.desktopDir, ...cfg.piDirs, cfg.jcodeDir, cfg.pjDir, cfg.agentDir].filter(
 		(d): d is string => !!d,
@@ -419,7 +415,11 @@ function cmdConfig(): void {
 		['notifyReset', 'USAGEFLEET_NOTIFY_RESET', 'also alert when a window that crossed a threshold resets'],
 		['notifyThresholds', 'USAGEFLEET_NOTIFY_THRESHOLDS', '% alerts · array; env comma list (replaces the preset)'],
 		['update', 'USAGEFLEET_UPDATE', 'self-update while watching (false/0 disables)'],
-		['updateInterval', 'USAGEFLEET_UPDATE_INTERVAL', 'seconds between update checks (default 21600)'],
+		[
+			'updateInterval',
+			'USAGEFLEET_UPDATE_INTERVAL',
+			'seconds between update checks (default 21600, or 300 with GITHUB_TOKEN)',
+		],
 		['—', 'USAGEFLEET_CONFIG', 'relocate the config file (env only — it locates the file)'],
 	]
 	console.log(header())

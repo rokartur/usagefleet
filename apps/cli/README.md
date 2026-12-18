@@ -89,7 +89,7 @@ usagefleet run            # one scan: upload usage + report limits
 usagefleet watch          # poll continuously (what the service runs)
 usagefleet limits         # report ONLY your real 5h/weekly limit usage
 usagefleet notify-test    # fire a sample desktop notification
-usagefleet update         # upgrade now (it also self-updates every 6h)
+usagefleet update         # check for an update and install it now
 usagefleet config         # config file location + every env override
 usagefleet login --token-stdin  # pair this device + (re)install the service, idempotent
 usagefleet uninstall      # remove it
@@ -234,7 +234,7 @@ it (`usagefleet config` prints this same table):
 | `notifyThresholds` | `USAGEFLEET_NOTIFY_THRESHOLDS` | utilization % that trigger an alert, replacing the mode's list — array in the file, comma list in env, one decimal kept |
 | `batch` | `USAGEFLEET_BATCH` | records per upload (default 100, server caps at 1000) |
 | `update` | `USAGEFLEET_UPDATE` | `false`/`0` turns the self-update check off |
-| `updateInterval` | `USAGEFLEET_UPDATE_INTERVAL` | seconds between update checks (default `21600` = 6h) |
+| `updateInterval` | `USAGEFLEET_UPDATE_INTERVAL` | seconds between update checks (default `21600`, or `300` with `GITHUB_TOKEN`) |
 | — | `USAGEFLEET_CONFIG` | override the config file path (env only — it locates the file) |
 | — | `CLAUDE_CONFIG_DIR` | Claude Code's own knob: which login to watch (default `~/.claude`) |
 
@@ -300,8 +300,10 @@ until you re-run `usagefleet login` under the new one.
 
 ## Updates
 
-`watch` checks the npm registry at startup and every 6 hours; on a new version
-it runs `npm install -g @usagefleet/cli@<version>` and re-runs `login` to
+`watch` checks the npm registry at startup, then every 6 hours by default.
+A nonblank `GITHUB_TOKEN` shortens the default to 5 minutes. To enable it for
+an installed service, re-run `usagefleet login` with the variable exported.
+The service definition stores only a flag. When an update is available, the collector runs `npm install -g @usagefleet/cli@<version>` and re-runs `login` to
 restart the service on it. `usagefleet update` does the same on demand. npm is
 resolved next to the running `node` or from absolute PATH entries. The
 manager runs from your home directory so project settings cannot redirect

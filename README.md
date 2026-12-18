@@ -80,7 +80,7 @@ on macOS, Linux and Windows. Manual: [apps/cli/README.md](apps/cli/README.md).
 
 - **Users.** The server sends no mail. An admin creates accounts and resets
   passwords on `/admin`. `ALLOW_SIGNUP=true` lets anyone with the URL register.
-- **Update.** `docker compose pull && docker compose up -d`
+- **Update.** For PostgreSQL 17, follow the major upgrade below first. For routine updates run `docker compose pull && docker compose up -d`
 - **Back up.** All history lives in the `pgdata` volume; `docker compose down -v`
   deletes it.
 
@@ -88,6 +88,36 @@ on macOS, Linux and Windows. Manual: [apps/cli/README.md](apps/cli/README.md).
 docker compose exec -T db pg_dump -U app app > usagefleet.sql   # back up
 docker compose exec -T db psql -U app app < usagefleet.sql      # restore into an empty db
 ```
+
+### Upgrade PostgreSQL 17 to 19
+
+Schedule downtime for the dump and restore. With the **old Compose file** and
+the database running, stop the app and back up the UsageFleet database. Use a
+fresh backup filename and continue only after the dump succeeds.
+
+```bash
+umask 077
+cp docker-compose.yml compose.pg17.yml
+docker compose stop web
+docker compose exec -T db sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > usagefleet-pg17.dump
+docker compose stop db
+```
+
+Replace `docker-compose.yml` with the new file and keep the existing `.env`,
+including its database credentials and app secret. Set `POSTGRES_VOLUME` in
+that file to a new, unused volume name unique to this installation. Keep
+that setting for future restarts. The original volume remains available for
+rollback. Start only the database and restore the dump before starting the app.
+
+```bash
+docker compose up -d --wait db
+docker compose exec -T db sh -ec 'pg_restore --single-transaction --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < usagefleet-pg17.dump
+docker compose up -d web
+```
+
+Check the dashboard against your previous usage history. To roll back before
+resuming writes, stop the new stack with `docker compose down`, restore the
+saved Compose file and previous `.env` settings, then run `docker compose up -d`.
 
 ### Rolling updates with host Nginx
 
