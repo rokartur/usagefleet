@@ -172,7 +172,7 @@ function AccountSettings({ account: a }: { account: Account }) {
 	const t = useTranslations('dash.admin')
 	return (
 		<tr className='@max-[620px]:block'>
-			<td colSpan={4} className='bg-surface px-3 py-4 @max-[620px]:block'>
+			<td colSpan={4} className='bg-surface-muted/40 px-3 py-4 @max-[620px]:block'>
 				<div className='grid gap-6 md:grid-cols-3'>
 					<Setting title={t('deviceLimit')} help={t('deviceLimitHelp')}>
 						{/* Enter submits: a form with one field needs no button. */}

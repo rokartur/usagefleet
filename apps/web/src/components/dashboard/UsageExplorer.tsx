@@ -239,7 +239,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 					</div>
 				</div>
 				{pickable.length > 0 && (
-					<div className='grid gap-3 border-t px-5 py-4 sm:grid-cols-2 xl:grid-cols-4'>
+					<div className='grid gap-3 border-t border-border px-5 py-4 sm:grid-cols-2 xl:grid-cols-4'>
 						{pickable.map(d => (
 							<MultiSelectRoot
 								key={d}
@@ -309,7 +309,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 					<table className='w-full border-collapse text-sm tabular-nums'>
 						<caption className='sr-only'>{t('splitByDim', { dim: t(DIM_KEY[dim]).toLowerCase() })}</caption>
 						<thead className='text-xs text-secondary'>
-							<tr className='border-b'>
+							<tr className='border-b border-border'>
 								<th scope='col' className='px-5 py-3 text-left font-normal'>
 									{t(DIM_KEY[dim])}
 								</th>
@@ -339,7 +339,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 						</thead>
 						<tbody>
 							{view.series.map(s => (
-								<tr key={s.key} className='border-b border-(--border-subtle) last:border-b-0'>
+								<tr key={s.key} className='border-b border-border-subtle last:border-b-0'>
 									<th
 										scope='row'
 										className='max-w-48 truncate px-5 py-3 text-left font-medium before:mr-2 before:inline-block before:size-2 before:rounded-full before:bg-(--dot)'

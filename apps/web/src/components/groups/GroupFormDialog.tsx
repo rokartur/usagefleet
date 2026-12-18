@@ -72,7 +72,7 @@ function ColorField({ selected }: { selected?: string }) {
 							className={cn(
 								'block size-6 rounded-full ring-offset-2 ring-offset-background',
 								'peer-checked:ring-2 peer-checked:ring-foreground',
-								'peer-focus-visible:ring-2 peer-focus-visible:ring-accent-strong',
+								'peer-focus-visible:ring-ring/30 peer-focus-visible:ring-3',
 							)}
 						/>
 					</label>

@@ -52,7 +52,7 @@
       "dependencies": {
         "@elysia/eden": "2.0.0-rc.2",
         "@fontsource-variable/inter": "^5.3.2",
-        "@rokartur/ui": "^5.0.2",
+        "@rokartur/ui": "^6.0.0",
         "@tabler/icons-react": "^3.60.0",
         "@tanstack/react-router": "^1.171.0",
         "@ui-sdk/core": "^0.1.0-beta.26",
@@ -322,7 +322,7 @@
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.98.0", "", { "os": "win32", "cpu": "x64" }, "sha512-kWNPpX2Nw06c4QrxmGVW6tv2a0oIw0DcoBjLXF6JFTDMdPjAuCCDgMUSzOGnXVJ5GviZvONUe+5igZDnIIZqkg=="],
 
-    "@rokartur/ui": ["@rokartur/ui@5.0.2", "https://npm.pkg.github.com/download/@rokartur/ui/5.0.2/17ff2c50948f629954114a2710632c606528560c", { "peerDependencies": { "@fontsource-variable/inter": "^5.3.2", "@tabler/icons-react": "^3.60.0", "@ui-sdk/core": "^0.1.0-beta.26", "@ui-sdk/react": "^0.1.0-beta.26", "@xyflow/react": "^13.1.0", "cn": "^0.5.2", "motion": "^15.0.3", "react": "^19.2.0", "react-dom": "^19.2.0", "shiki": "^4.6.1", "tailwindcss": "^4.3.5" }, "bin": { "rokartur-ui": "bin/rokartur-ui.mjs" } }, "sha512-a4Hl6DR4DPB/c08dXYPStmBFh/1K0Y5A/rZw/WqUKjzur6k1jb36OfqdIiZ+H3Ys8tqOCFJymtuXXcMYRM2eQw=="],
+    "@rokartur/ui": ["@rokartur/ui@6.0.0", "https://npm.pkg.github.com/download/@rokartur/ui/6.0.0/65b629106f90f420df7ed0cb1fa09037d0c6e764", { "peerDependencies": { "@fontsource-variable/inter": "^5.3.2", "@tabler/icons-react": "^3.60.0", "@ui-sdk/core": "^0.1.0-beta.26", "@ui-sdk/react": "^0.1.0-beta.26", "@xyflow/react": "^13.1.0", "cn": "^0.5.2", "motion": "^15.0.3", "react": "^19.2.0", "react-dom": "^19.2.0", "shiki": "^4.6.1", "tailwindcss": "^4.3.5" }, "bin": { "rokartur-ui": "bin/rokartur-ui.mjs" } }, "sha512-9rGNCr2HXvItuvvDQSUa52/YjlBPoywn4qQW3O3GRtZFaWjoJ7UV4/7d2zWM1fLxNh3supBCs1FGOpvbWMP1qw=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.5.1", "", { "os": "android", "cpu": "arm" }, "sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ=="],
 

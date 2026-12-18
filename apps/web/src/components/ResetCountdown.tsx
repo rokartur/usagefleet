@@ -105,7 +105,7 @@ export function ResetCountdown({
 				<>
 					<dt>{t('pace')}</dt>
 					{projection.fullAt ? (
-						<dd className='text-right text-(--danger)'>
+						<dd className='text-right text-danger'>
 							{t('fullAt', { clock: clockLabel(projection.fullAt, locale) ?? '' })}
 						</dd>
 					) : (

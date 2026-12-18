@@ -41,7 +41,7 @@ export function UsageTrend({
 
 	return (
 		<section className={cn(PANEL, 'flex flex-col')}>
-			<div className='flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-2.5'>
+			<div className='flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-5 py-2.5'>
 				<h2 className='text-sm font-medium'>
 					{title}{' '}
 					<span className='font-normal text-secondary'>
@@ -50,7 +50,7 @@ export function UsageTrend({
 				</h2>
 				{actions}
 			</div>
-			<dl className='grid grid-cols-2 border-b md:grid-cols-4 [&>div]:border-(--border-subtle) md:[&>div+div]:border-l max-md:[&>div:nth-child(even)]:border-l max-md:[&>div:nth-child(n+3)]:border-t'>
+			<dl className='grid grid-cols-2 border-b border-border md:grid-cols-4 [&>div]:border-border-subtle md:[&>div+div]:border-l max-md:[&>div:nth-child(even)]:border-l max-md:[&>div:nth-child(n+3)]:border-t'>
 				<Kpi
 					label={metricLabel}
 					value={format(view.sum.metric)}
@@ -82,7 +82,7 @@ export function UsageTrend({
 				/>
 			</dl>
 			{/* The plot takes whatever height the card is stretched to, and 13rem when nothing stretches it. */}
-			<div className='grid flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(13rem,1fr)_auto] gap-x-3 gap-y-2 px-5 pt-6 pb-4 text-xs leading-3 text-(--text-muted) tabular-nums'>
+			<div className='grid flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(13rem,1fr)_auto] gap-x-3 gap-y-2 px-5 pt-6 pb-4 text-xs leading-3 text-muted tabular-nums'>
 				{/* Labels are 12px tall and the column overhangs the plot by 6px, so each sits on its gridline. */}
 				<div className='-my-1.5 flex flex-col-reverse justify-between text-right' aria-hidden>
 					{ticks.map(v => (
@@ -93,7 +93,7 @@ export function UsageTrend({
 					{ticks.map(v => (
 						<span
 							key={v}
-							className='absolute inset-x-0 border-t border-(--border-subtle) first:border-border'
+							className='absolute inset-x-0 border-t border-border-subtle first:border-border'
 							style={{ bottom: `${(v / top) * 100}%` }}
 							aria-hidden
 						/>
@@ -190,7 +190,7 @@ function Kpi({ label, value, context }: { label: string; value: string; context:
 		<div className='min-w-0 px-5 py-4'>
 			<dt className='truncate text-xs text-secondary'>{label}</dt>
 			<dd className='mt-1 font-display text-xl font-medium tabular-nums'>{value}</dd>
-			<dd className='text-xs text-(--text-muted)'>{context}</dd>
+			<dd className='text-xs text-muted'>{context}</dd>
 		</div>
 	)
 }
@@ -199,7 +199,7 @@ function Kpi({ label, value, context }: { label: string; value: string; context:
 export function Change({ now, before }: { now: number; before: number }) {
 	const t = useTranslations('dash.usage')
 	if (before <= 0) {
-		return <span className='text-(--text-muted)'>{now > 0 ? t('new') : ''}</span>
+		return <span className='text-muted'>{now > 0 ? t('new') : ''}</span>
 	}
 	const pct = Math.round((now / before - 1) * 100)
 	return <span className='tabular-nums'>{pct > 0 ? `+${pct}%` : `${pct}%`}</span>
