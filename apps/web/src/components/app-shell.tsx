@@ -65,12 +65,12 @@ export function AppShell({
 
 	return (
 		<div className='min-h-dvh'>
-			<header className='sticky top-0 z-20 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur md:gap-6 md:px-5'>
+			<header className='sticky top-0 z-20 flex h-13 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-md md:gap-6 md:px-5'>
 				<Link
 					to='/dashboard'
 					className='font-semibold flex shrink-0 items-center gap-2.5 px-1 font-display text-sm'
 				>
-					<span className='grid size-[26px] place-items-center rounded-control bg-foreground text-background'>
+					<span className='grid size-[26px] place-items-center rounded-control bg-accent text-accent-foreground'>
 						<UsageFleetMark className='size-[14px]' />
 					</span>
 					<span className='max-md:sr-only'>UsageFleet</span>

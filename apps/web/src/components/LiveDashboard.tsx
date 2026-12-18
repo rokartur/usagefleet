@@ -485,8 +485,8 @@ function AccountCard({
 	return (
 		<li
 			className={cn(
-				'relative flex min-w-0 flex-col gap-1.5 rounded-panel border px-3 py-2.5',
-				shown && switchable && 'bg-surface-muted',
+				'relative flex min-w-0 flex-col gap-1.5 rounded-panel border border-border bg-surface px-3 py-2.5 shadow-resting transition-colors',
+				shown && switchable && 'border-border-strong bg-surface-muted',
 			)}
 		>
 			<div className='flex min-h-7 items-center gap-2 text-xs'>
@@ -496,7 +496,7 @@ function AccountCard({
 						type='button'
 						aria-pressed={shown}
 						onClick={() => onSelect(accountKey(owner))}
-						className='min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
+						className='focus-visible:after:ring-ring/30 min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:ring-3'
 					>
 						{accountName(a)}
 					</button>
@@ -561,7 +561,7 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 			)}
 		>
 			<h3 className='col-span-full flex items-center gap-2 text-sm font-normal' title={t('outsideHint')}>
-				<span aria-hidden className='size-2 rounded-[2px] bg-(--text-muted)' />
+				<span aria-hidden className='size-2 rounded-[2px] bg-muted' />
 				{dash.hasFiveHour
 					? t('outsideTitle', { session: points(session), week: points(week) })
 					: t('outsideTitleWeek', { week: points(week) })}
@@ -649,7 +649,7 @@ function GroupBoard({
 		// An empty filter is noise, unless it is the one picked: its rows just ran out.
 		if (count > 0 || f === filter) {
 			filterOptions.push({
-				accessory: <span className='text-(--text-muted) tabular-nums'>{count}</span>,
+				accessory: <span className='text-muted tabular-nums'>{count}</span>,
 				label: f.label,
 				value: f.key,
 			})
@@ -680,7 +680,7 @@ function GroupBoard({
 	return (
 		<div className='grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]'>
 			<section aria-labelledby={headingId} className={PANEL}>
-				<div className='flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-2.5'>
+				<div className='flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-5 py-2.5'>
 					<h2 id={headingId} className='text-sm font-medium'>
 						<abbr title={t('sliceHint')} className='no-underline'>
 							{t('groups')}
@@ -715,7 +715,7 @@ function GroupBoard({
 				<div className='@container relative overflow-x-auto px-2'>
 					<table className='w-full text-sm tabular-nums'>
 						<thead>
-							<tr className='border-b border-(--border-subtle) text-left text-xs text-secondary'>
+							<tr className='border-b border-border-subtle text-left text-xs text-secondary'>
 								<th className='px-3 py-2.5 font-normal'>
 									<span className='sr-only'>{t('groups')}</span>
 								</th>
@@ -737,7 +737,7 @@ function GroupBoard({
 									<Fragment key={key}>
 										<tr
 											className={cn(
-												'relative border-b border-(--border-subtle) align-top hover:bg-surface-muted/60',
+												'relative border-b border-border-subtle align-top hover:bg-surface-muted/60',
 												on && 'bg-surface-muted shadow-[inset_3px_0_0_var(--accent)]',
 											)}
 										>
@@ -749,7 +749,7 @@ function GroupBoard({
 														aria-expanded={picked === key}
 														aria-controls={`${detailId} ${panelId}`}
 														onClick={() => setPicked(on ? '' : key)}
-														className='flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong focus-visible:after:ring-inset'
+														className='focus-visible:after:ring-ring/30 flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-3 focus-visible:after:ring-inset'
 													>
 														<GroupDot color={g.color} />
 														<span className='truncate font-medium'>{g.name}</span>
@@ -786,7 +786,7 @@ function GroupBoard({
 											))}
 										</tr>
 										{on && picked !== null && (
-											<tr id={detailId} className='border-b border-(--border-subtle) xl:hidden'>
+											<tr id={detailId} className='border-b border-border-subtle xl:hidden'>
 												<td colSpan={columns} className='px-3 pt-2 pb-5'>
 													{/* Pinned to the scroller's visible width: on a phone the table scrolls sideways, the detail does not. */}
 													<div className='sticky left-3 w-[calc(100cqw-1.5rem)]'>
@@ -819,7 +819,7 @@ function GroupBoard({
 			>
 				{current ? (
 					<>
-						<div className='flex min-h-13 items-center gap-2 border-b px-5 py-2.5'>
+						<div className='flex min-h-13 items-center gap-2 border-b border-border px-5 py-2.5'>
 							<GroupDot color={current.color} />
 							<h3 className='truncate text-sm font-medium'>{current.name}</h3>
 							{current.watchOnly && <WatchOnlyMark />}
@@ -864,7 +864,7 @@ function GroupWindow({
 	const at = (p: number) => `${(Math.min(max, Math.max(0, p * left)) / max) * 100}%`
 	return (
 		<div className='flex items-center gap-3'>
-			<span className='relative flex h-1.5 min-w-16 flex-1 rounded-full bg-current/10' aria-hidden>
+			<span className='relative flex h-1.5 min-w-16 flex-1 rounded-full bg-surface-muted' aria-hidden>
 				<span
 					className={cn('rounded-l-full', pct >= 100 || 'rounded-r-full', pct > 0 && 'min-w-1')}
 					style={{ backgroundColor: color, width: at(Math.min(100, pct)) }}

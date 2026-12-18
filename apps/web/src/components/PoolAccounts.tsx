@@ -47,7 +47,7 @@ export function PoolAccounts({ pool }: { pool: PoolView }) {
 
 	return (
 		<div>
-			<div className='flex flex-col divide-y border-y'>
+			<div className='flex flex-col divide-y divide-border border-y border-border'>
 				{pool.accounts.length === 0 && <p className='py-3 text-sm text-secondary'>{t('empty')}</p>}
 				{pool.used.map(({ provider, count, manual }) => {
 					const accounts = pool.accounts.filter(a => a.provider === provider)

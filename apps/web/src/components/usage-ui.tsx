@@ -69,8 +69,8 @@ export function Num({
 	)
 }
 
-/** Every card in the dashboard: one radius, one border, one surface. */
-export const PANEL = 'min-w-0 rounded-panel border bg-surface'
+/** Every card in the dashboard: one radius, one border, one surface, one resting shadow. */
+export const PANEL = 'min-w-0 rounded-surface border border-border bg-surface shadow-resting'
 
 /** A dashboard panel: a header row with the title and its controls, ruled off from the body. */
 export function Section({
@@ -84,7 +84,7 @@ export function Section({
 }) {
 	return (
 		<section className={PANEL}>
-			<div className='flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-2.5'>
+			<div className='flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-5 py-2.5'>
 				<h2 className='text-sm font-medium'>{title}</h2>
 				{actions}
 			</div>

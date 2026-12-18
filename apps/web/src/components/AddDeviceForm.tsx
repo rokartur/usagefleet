@@ -35,7 +35,9 @@ function TokenReveal({ token, deviceName }: { token: string; deviceName: string 
 
 			<div className='flex flex-col gap-2'>
 				<p className='font-medium'>{t('tokenStep2')}</p>
-				<code className='rounded-control bg-surface-muted p-3 font-mono text-xs'>usagefleet status</code>
+				<code className='rounded-control border border-border-subtle bg-control-surface p-3 font-mono text-xs'>
+					usagefleet status
+				</code>
 				<p className='text-secondary'>{t('tokenStep2Hint')}</p>
 			</div>
 
@@ -48,7 +50,7 @@ function TokenReveal({ token, deviceName }: { token: string; deviceName: string 
 							title: t('tokenRaw'),
 							content: (
 								<div className='flex items-start gap-2'>
-									<code className='min-w-0 flex-1 rounded-control bg-surface-muted p-3 font-mono text-xs break-all'>
+									<code className='min-w-0 flex-1 rounded-control border border-border-subtle bg-control-surface p-3 font-mono text-xs break-all'>
 										{token}
 									</code>
 									<CopyButton value={token} label={t('copyToken')} />

@@ -212,7 +212,7 @@ export function ActivityHeatmap({ days, label, formatValue, lessLabel, moreLabel
 			</div>
 
 			<div
-				className='pointer-events-none absolute top-0 left-0 z-5 -translate-x-1/2 -translate-y-full rounded-(--radius-control) border border-[color-mix(in_oklab,var(--background)_14%,var(--foreground))] bg-(--foreground) px-3 py-1.5 whitespace-nowrap text-(--background) shadow-(--shadow-raised) transition-opacity duration-(--duration-fast) ease-(--ease-standard)'
+				className='pointer-events-none absolute top-0 left-0 z-5 -translate-x-1/2 -translate-y-full rounded-control border border-transparent bg-foreground px-3 py-1.5 whitespace-nowrap text-background shadow-raised transition-opacity duration-(--duration-fast) ease-(--ease-standard)'
 				style={{ left: tip?.x, opacity: tip ? 1 : 0, top: (tip?.y ?? 0) - 6 }}
 				aria-hidden
 			>

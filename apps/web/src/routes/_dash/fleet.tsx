@@ -142,8 +142,8 @@ function FleetPage() {
 						const selectable = items.filter(d => !d.revoked).map(d => d.id)
 						const picked = selectable.filter(id => selected.has(id)).length
 						return (
-							<tbody key={key} className='border-t first:border-t-0 max-md:block'>
-								<tr className='bg-surface-muted max-md:flex max-md:items-center'>
+							<tbody key={key} className='border-t border-border first:border-t-0 max-md:block'>
+								<tr className='bg-surface-muted/60 max-md:flex max-md:items-center'>
 									<td className='w-10 py-2.5 pl-5 align-middle max-md:w-12 max-md:shrink-0'>
 										<Checkbox
 											aria-label={t('selectGroup', { name: g?.name ?? t('ungrouped') })}
@@ -158,7 +158,7 @@ function FleetPage() {
 											<h2 className='flex items-center gap-2 text-sm font-medium'>
 												<span
 													className='size-2 rounded-full'
-													style={{ backgroundColor: g?.color ?? '#94a3b8' }}
+													style={{ backgroundColor: g?.color ?? 'var(--text-muted)' }}
 													aria-hidden
 												/>
 												{g?.name ?? t('ungrouped')}
@@ -228,7 +228,7 @@ function FleetPage() {
 									</td>
 								</tr>
 								{items.length === 0 && (
-									<tr className='border-t border-(--border-subtle)'>
+									<tr className='border-t border-border-subtle'>
 										<td colSpan={6} className='px-5 py-4 text-secondary'>
 											{t('noneInGroup')}
 										</td>
@@ -237,7 +237,7 @@ function FleetPage() {
 								{items.map(d => (
 									<tr
 										key={d.id}
-										className='border-t border-(--border-subtle) max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-y-2 max-md:pb-3'
+										className='border-t border-border-subtle max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-y-2 max-md:pb-3'
 									>
 										<td className='py-3 pl-5 align-middle max-md:w-12 max-md:shrink-0'>
 											{!d.revoked && (
@@ -352,7 +352,7 @@ function ViewerFleet() {
 		{
 			key: 'ungrouped',
 			name: t('ungrouped'),
-			color: '#94a3b8',
+			color: 'var(--text-muted)',
 			items: active.filter(d => !groups.some(g => g.id === d.groupId)),
 		},
 	].filter(s => s.items.length > 0)

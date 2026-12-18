@@ -196,9 +196,7 @@ export function WindowHistory({
 						<tbody>
 							{windows.map(w => (
 								<tr key={w.start}>
-									<td className='py-1 pr-3 text-xs text-(--text-secondary)'>
-										{windowLabel(w, kind)}
-									</td>
+									<td className='py-1 pr-3 text-xs text-secondary'>{windowLabel(w, kind)}</td>
 									<td className='py-1'>
 										{w.accountPct === null ? (
 											<span className='text-xs text-secondary'>{t('noLimitSample')}</span>
@@ -234,7 +232,7 @@ function WindowBar({ window: w, average }: { window: PastWindow; average: number
 	return (
 		<TooltipRoot>
 			<TooltipTrigger>
-				<span className='relative flex h-3.5 overflow-hidden rounded-[3px] bg-(--surface-muted)'>
+				<span className='relative flex h-3.5 overflow-hidden rounded-[3px] bg-surface-muted'>
 					<span className='sr-only'>{readout}</span>
 					{split.map(g => (
 						<span
@@ -310,7 +308,7 @@ function SliceSummary({ groups, windowCount }: { groups: ReturnType<typeof group
 								<span className='sr-only'>
 									{formatPct(average)}, {t('sliceWorst')} {formatPct(g.budgetPeak)}
 								</span>
-								<span className='relative flex h-3.5 rounded-[3px] bg-(--surface-muted)' aria-hidden>
+								<span className='relative flex h-3.5 rounded-[3px] bg-surface-muted' aria-hidden>
 									<span
 										className='my-1 rounded-[2px]'
 										style={{ backgroundColor: g.color, width: at(average) }}
