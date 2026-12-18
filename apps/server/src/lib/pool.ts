@@ -515,6 +515,16 @@ async function relay(
 	}
 	const encoder = new TextEncoder()
 	const upstream = res.body.getReader()
+	const startedAt = Date.now()
+	const interrupted = (reason: 'client_disconnect' | 'upstream_error' | 'upstream_eof') => {
+		console.warn('pool: interrupted stream', {
+			provider: call.provider,
+			reason,
+			requestId: headers.get('request-id') ?? headers.get('x-request-id'),
+			terminalEvent: usage.terminalEvent(),
+			elapsedMs: Date.now() - startedAt,
+		})
+	}
 	let closing: Promise<void> | undefined
 	let onAbort: () => void
 	// `cut`: the client left before the closing event, so the reader's estimate stands in for the total.
@@ -526,7 +536,13 @@ async function relay(
 	// Only one path reads the tail and books it, even with a pull in flight.
 	const close = (reason: unknown) => {
 		signal.removeEventListener('abort', onAbort)
-		closing ??= readClosing(upstream, usage.push).finally(async () => {
+		if (closing) {
+			return closing
+		}
+		if (!usage.terminalEvent()) {
+			interrupted('client_disconnect')
+		}
+		closing = readClosing(upstream, usage.push).finally(async () => {
 			finish(true)
 			await upstream.cancel(reason).catch(() => null)
 		})
@@ -548,6 +564,7 @@ async function relay(
 		async pull(controller) {
 			const chunk = await upstream.read().catch((error: unknown) => {
 				if (!closing) {
+					interrupted('upstream_error')
 					finish()
 				}
 				throw error
@@ -559,6 +576,9 @@ async function relay(
 				return
 			}
 			if (chunk.done) {
+				if (!usage.terminalEvent()) {
+					interrupted('upstream_eof')
+				}
 				finish()
 				if (chat) {
 					controller.enqueue(encoder.encode(chat.end()))
@@ -659,33 +679,39 @@ async function storeReading(account: PoolAccount, reading: Reading & { modelLimi
 }
 
 const READING_MAX_AGE_MS = 60_000
-// Per account, when oauth/usage was last read. Not limitsReportedAt: every pool reply's headers bump that,
-// and they carry no per-model caps, so a busy account would never read its Fable limit.
-const oauthReadAt = new Map<string, number>()
+// Pool reply headers refresh limitsReportedAt but omit per-model caps.
+const oauthReads = new Map<string, { nextAt: number; backoffMs: number }>()
 
 /**
  * Reads each pooled Claude account's windows from oauth/usage, the endpoint the collector reads.
  * Replies through the pool are not the only traffic on an account, so their headers alone go stale.
  */
 export async function refreshPoolReadings(userId: string) {
-	const now = new Date()
-	const stale = (await poolAccounts(userId, 'claude')).filter(
-		a => now.getTime() - (oauthReadAt.get(a.id) ?? 0) > READING_MAX_AGE_MS,
-	)
-	for (const account of stale) {
-		oauthReadAt.set(account.id, now.getTime())
-	}
+	const accounts = await poolAccounts(userId, 'claude')
+	const now = Date.now()
 	await Promise.all(
-		stale.map(account =>
-			readOauthUsage(account)
-				.then(reading => reading && storeReading(account, reading, now))
-				// The page renders the last stored reading when Anthropic does not answer.
-				.catch(error => console.error('pool: oauth/usage reading failed', error)),
-		),
+		accounts.map(async account => {
+			const previous = oauthReads.get(account.id)
+			if (previous && now < previous.nextAt) {
+				return
+			}
+			// Reserve before awaiting the token so simultaneous dashboard and guard reads share the cooldown.
+			const state = { nextAt: now + READING_MAX_AGE_MS, backoffMs: previous?.backoffMs ?? READING_MAX_AGE_MS }
+			oauthReads.set(account.id, state)
+			try {
+				const reading = await readOauthUsage(account, state)
+				if (reading) {
+					await storeReading(account, reading, new Date(now))
+				}
+			} catch (error) {
+				// Keep the last stored reading available to the guard and dashboard.
+				console.error('pool: oauth/usage reading failed', error)
+			}
+		}),
 	)
 }
 
-async function readOauthUsage(account: PoolAccount) {
+async function readOauthUsage(account: PoolAccount, state: { nextAt: number; backoffMs: number }) {
 	const token = await poolAccessToken(account)
 	if (!token) {
 		return null
@@ -694,9 +720,20 @@ async function readOauthUsage(account: PoolAccount) {
 		headers: { 'anthropic-beta': 'oauth-2025-04-20', authorization: `Bearer ${token}` },
 		signal: AbortSignal.timeout(5000),
 	})
+	if (res.status === 429) {
+		const now = Date.now()
+		const retry = res.headers.get('retry-after') ?? ''
+		const retryAt = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry)
+		state.backoffMs = Math.min(state.backoffMs * 2, 15 * 60_000)
+		state.nextAt = Math.max(now + state.backoffMs, Number.isFinite(retryAt) ? retryAt : 0)
+		console.warn('pool: oauth/usage HTTP 429', { retryInMs: state.nextAt - now })
+		await res.body?.cancel()
+		return null
+	}
 	if (!res.ok) {
 		throw new Error(`oauth/usage HTTP ${res.status}`)
 	}
 	const reading = oauthUsageReading(await res.json())
+	state.backoffMs = READING_MAX_AGE_MS
 	return reading.fiveHourPct === null && reading.sevenDayPct === null ? null : reading
 }

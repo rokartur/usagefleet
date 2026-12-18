@@ -335,10 +335,15 @@ export function createUsageReader() {
 	let usage: typeof usageShape.infer = {}
 	let events = 0
 	let closed = false
+	let stopped = false
 
 	const push = createSseDataReader(
-		'"usage"',
+		/"usage"|"message_stop"/,
 		json => {
+			if (typeof json === 'object' && json !== null && 'type' in json && json.type === 'message_stop') {
+				stopped = true
+				return
+			}
 			const event = usageEvent(json)
 			if (event instanceof type.errors) {
 				return
@@ -375,6 +380,7 @@ export function createUsageReader() {
 
 	return {
 		push,
+		terminalEvent: () => stopped,
 		/** The reply's usage as `usage_event` columns, or null when no `message_start` arrived. */
 		result() {
 			return started && usageColumns(started.id, started.model, usage)
@@ -395,7 +401,7 @@ export function createUsageReader() {
  * Feeds each SSE `data:` line that contains `marker` to `onData` as parsed JSON. Thousands of
  * text deltas pass per reply, so lines without the marker are never parsed.
  */
-export function createSseDataReader(marker: string, onData: (json: unknown) => void, onEvent?: () => void) {
+export function createSseDataReader(marker: string | RegExp, onData: (json: unknown) => void, onEvent?: () => void) {
 	const decoder = new TextDecoder()
 	let partialLine = ''
 	const readLine = (line: string) => {
@@ -403,7 +409,7 @@ export function createSseDataReader(marker: string, onData: (json: unknown) => v
 			return
 		}
 		onEvent?.()
-		if (!line.includes(marker)) {
+		if (typeof marker === 'string' ? !line.includes(marker) : !marker.test(line)) {
 			return
 		}
 		let json: unknown
@@ -470,7 +476,7 @@ export function createResponsesReader() {
 	let events = 0
 	// Most providers report only at close. Retain any earlier usage if a stream breaks.
 	const push = createSseDataReader(
-		'"usage"',
+		/"usage"|"response\.(?:completed|incomplete|failed)"/,
 		json => {
 			const event = finalResponseEvent(json)
 			if (!(event instanceof type.errors)) {
@@ -490,6 +496,7 @@ export function createResponsesReader() {
 		push,
 		/** The closing event's response, which a client that asked for no stream gets as the body. */
 		response: () => final,
+		terminalEvent: () => final !== null,
 		result: () => latest,
 		/** As the Messages reader's `partial()`: a reply cut before its closing event reported no usage at all. */
 		partial: () =>
