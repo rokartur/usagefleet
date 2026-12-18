@@ -70,7 +70,7 @@ export function Num({
 }
 
 /** Every card in the dashboard: one radius, one border, one surface. */
-export const PANEL = 'min-w-0 rounded-(--radius-panel) border bg-surface'
+export const PANEL = 'min-w-0 rounded-panel border bg-surface'
 
 /** A dashboard panel: a header row with the title and its controls, ruled off from the body. */
 export function Section({

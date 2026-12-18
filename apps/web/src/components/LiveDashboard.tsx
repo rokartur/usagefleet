@@ -485,7 +485,7 @@ function AccountCard({
 	return (
 		<li
 			className={cn(
-				'relative flex min-w-0 flex-col gap-1.5 rounded-[12px] border px-3 py-2.5',
+				'relative flex min-w-0 flex-col gap-1.5 rounded-panel border px-3 py-2.5',
 				shown && switchable && 'bg-surface-muted',
 			)}
 		>
@@ -496,7 +496,7 @@ function AccountCard({
 						type='button'
 						aria-pressed={shown}
 						onClick={() => onSelect(accountKey(owner))}
-						className='min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-[12px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
+						className='min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent-strong'
 					>
 						{accountName(a)}
 					</button>
