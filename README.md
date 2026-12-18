@@ -119,6 +119,34 @@ Check the dashboard against your previous usage history. To roll back before
 resuming writes, stop the new stack with `docker compose down`, restore the
 saved Compose file and previous `.env` settings, then run `docker compose up -d`.
 
+### Rolling updates with host Nginx
+
+For the stock Compose deployment on Linux, put [update.sh](update.sh) beside
+`docker-compose.yml` and `.env`. Use Docker Compose 2.24.4 or newer and reserve
+loopback ports 3000 and 3001. Start with `web` running on 3000.
+
+1. Install the upstream file once, while port 3000 serves the site:
+
+   ```sh
+   sh update.sh --nginx-config | sudo tee /etc/nginx/conf.d/usagefleet-upstream.conf >/dev/null
+   ```
+
+2. In the site's existing Nginx location, change
+   `proxy_pass http://127.0.0.1:3000;` to `proxy_pass http://usagefleet_backend;`.
+   Keep the existing proxy headers and TLS settings. Apply with
+   `sudo nginx -t && sudo nginx -s reload` and check the site's `/api/health`.
+3. Run `sudo sh update.sh` for updates, including from cron. Use this script
+   in place of `docker compose up` for subsequent web deployments. Read
+   `update.log` in the same directory for the active port and backup path.
+
+The script keeps seven database dumps. The new image runs migrations against the
+live database while the old version serves requests, so migrations must be compatible
+with both versions. A failed health check leaves the old backend selected. During
+a successful handoff, requests to the new backend can wait while the old process
+stops (up to 10 seconds for Docker's stop timeout). This keeps the two processes
+from handling pool requests concurrently. A container rollback keeps database writes
+and migrations in place.
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/`](docs/).
