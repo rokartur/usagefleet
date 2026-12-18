@@ -11,6 +11,7 @@ import {
 	positiveNumber,
 	resolvePiDirs,
 	tokenFor,
+	updateIntervalSeconds,
 } from './config.js'
 
 const realEnv = { ...process.env }
@@ -104,6 +105,22 @@ describe(positiveNumber, () => {
 		expect(positiveNumber('abc', 60)).toBe(60)
 		expect(positiveNumber('0', 60)).toBe(60)
 		expect(positiveNumber('abc', -5)).toBeNull()
+	})
+})
+
+describe(updateIntervalSeconds, () => {
+	it('uses the faster default only for a nonblank token or its service hint', () => {
+		expect(updateIntervalSeconds(undefined, {})).toBe(21_600)
+		expect(updateIntervalSeconds(undefined, { GITHUB_TOKEN: '  ' })).toBe(21_600)
+		expect(updateIntervalSeconds(undefined, { GITHUB_TOKEN: 'example' })).toBe(300)
+		expect(updateIntervalSeconds(undefined, { USAGEFLEET_FAST_UPDATES: '1' })).toBe(300)
+	})
+
+	it('keeps explicit intervals ahead of the default and enforces the minimum', () => {
+		const env = { GITHUB_TOKEN: 'example' }
+		expect(updateIntervalSeconds(900, env)).toBe(900)
+		expect(updateIntervalSeconds(900, { ...env, USAGEFLEET_UPDATE_INTERVAL: '120' })).toBe(120)
+		expect(updateIntervalSeconds(10, env)).toBe(60)
 	})
 })
 

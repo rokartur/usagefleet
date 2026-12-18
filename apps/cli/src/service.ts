@@ -175,8 +175,14 @@ function systemdBooted(): boolean {
  *  than a hand-kept allowlist: that list had already drifted, silently dropping
  *  USAGEFLEET_PI, USAGEFLEET_DESKTOP and USAGEFLEET_LIMITS_INTERVAL, so a
  *  documented override did nothing once the collector ran as a service. */
-function presentEnv(): [string, string][] {
-	return Object.entries(process.env).filter(
+export function presentEnv(source = process.env): [string, string][] {
+	// Autostart has its own environment. Carry the scheduling hint across restarts
+	// without writing a GitHub credential into a service definition.
+	const env = { ...source }
+	if (env.GITHUB_TOKEN?.trim()) {
+		env.USAGEFLEET_FAST_UPDATES = '1'
+	}
+	return Object.entries(env).filter(
 		(entry): entry is [string, string] =>
 			!!entry[1] && (entry[0].startsWith('USAGEFLEET_') || EXTRA_PASSTHROUGH_ENV.has(entry[0])),
 	)

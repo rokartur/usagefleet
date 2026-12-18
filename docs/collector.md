@@ -99,7 +99,7 @@ data; uploads resume when a slot frees up.
 
 On the same loop, less often: the limits report every
 `USAGEFLEET_LIMITS_INTERVAL` seconds and a self-update check every
-`USAGEFLEET_UPDATE_INTERVAL` seconds (default 6h). The limits default is
+`USAGEFLEET_UPDATE_INTERVAL` seconds (default 6h, or 5 min with a nonblank `GITHUB_TOKEN`). The limits default is
 source-aware: 60s for subscription logins (the oauth/usage read below is free)
 and 300s for API keys (each reading costs a billable token).
 
@@ -331,7 +331,9 @@ and `status` reads `no autostart` rather than a stopped service.
 ## Self-update
 
 `update.ts` reinstalls `@usagefleet/cli` from the public registry when a newer
-version exists — no server, no token, no GitHub involved.
+version exists. When the install shell has a nonblank `GITHUB_TOKEN`,
+`login` carries only a fast-check flag into the service environment. The npm
+lookup is public at either interval.
 `USAGEFLEET_UPDATE=0` opts out.
 
 Upgrading *this* install, rather than some other copy, takes four steps that all
