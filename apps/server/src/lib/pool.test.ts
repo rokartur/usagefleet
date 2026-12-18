@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, test, vi } from 'vitest'
 import type * as DbModule from '../db'
 import type { Device } from '../db/schema'
 import type * as DataModule from './data'
@@ -25,7 +25,7 @@ vi.mock(import('./data'), async importOriginal => ({
 	stackForBlock: () => dashboard,
 }))
 
-const { readClosing, sendPool } = await import('./pool')
+const { readClosing, refreshPoolReadings, sendPool } = await import('./pool')
 
 const device = { groupId: null, id: 'd1', userId: 'u1' } as Device
 
@@ -70,6 +70,27 @@ afterEach(() => {
 	dashboard = null
 })
 
+test('backs off usage reads per account and respects Retry-After', async () => {
+	accounts = pooled('busy')
+	const now = vi.spyOn(Date, 'now').mockReturnValue(100_000_000)
+	vi.spyOn(console, 'warn').mockReturnValue()
+	const asked = upstream({
+		other: [Response.json({})],
+		busy: [new Response(null, { status: 429, headers: { 'retry-after': '180' } }), 429],
+	})
+	await refreshPoolReadings('u1')
+	now.mockReturnValue(100_121_000)
+	accounts = pooled('busy', 'other')
+	await refreshPoolReadings('u1')
+	expect(asked).toStrictEqual(['busy', 'other'])
+	accounts = pooled('busy')
+	now.mockReturnValue(100_181_000)
+	await refreshPoolReadings('u1')
+	now.mockReturnValue(100_390_000)
+	await refreshPoolReadings('u1')
+	expect(asked).toStrictEqual(['busy', 'other', 'busy'])
+})
+
 describe(readClosing, () => {
 	const bytes = (text: string) => new TextEncoder().encode(text)
 
@@ -101,8 +122,33 @@ describe(readClosing, () => {
 })
 
 describe(sendPool, () => {
+	it.each([true, false])('detects a Claude stream ending with message_stop=%s', async complete => {
+		accounts = pooled('eof')
+		const warn = vi.spyOn(console, 'warn').mockReturnValue()
+		const data = `data: {"type":"message_start","message":{"id":"m","model":"claude","usage":{"input_tokens":7}}}\n\ndata: {"type":"message_delta","usage":{"output_tokens":5}}\n\n${
+			complete ? 'data: {"type":"message_stop"}\n\n' : ''
+		}`
+		upstream({
+			eof: [new Response(data, { headers: { 'content-type': 'text/event-stream', 'request-id': 'req_test' } })],
+		})
+		const res = await sendPool(device, new Request('http://pool.test'), {
+			clientStreams: true,
+			path: '/messages',
+			payload: { model: 'claude', stream: true },
+			provider: 'claude',
+			reply: 'native',
+		})
+		await expect(res.text()).resolves.toBe(data)
+		const warning = [
+			'pool: interrupted stream',
+			expect.objectContaining({ reason: 'upstream_eof', requestId: 'req_test', terminalEvent: false }),
+		]
+		expect(warn.mock.calls).toStrictEqual(complete ? [] : [warning])
+	})
+
 	it('reads the closing usage once when a disconnect races an in-flight pull', async () => {
 		accounts = pooled('stream')
+		const warn = vi.spyOn(console, 'warn').mockReturnValue()
 		const client = new AbortController()
 		let stream!: ReadableStreamDefaultController<Uint8Array>
 		const upstreamBody = new ReadableStream<Uint8Array>({
@@ -131,6 +177,10 @@ describe(sendPool, () => {
 		stream.close()
 		await expect(pending).resolves.toMatchObject({ done: true })
 		await vi.waitFor(() => expect(booked).toHaveBeenCalledOnce())
+		expect(warn).toHaveBeenCalledWith(
+			'pool: interrupted stream',
+			expect.objectContaining({ reason: 'client_disconnect', terminalEvent: false }),
+		)
 		expect(booked).toHaveBeenCalledWith(
 			expect.objectContaining({ inputTokens: 7, outputTokens: 80, uuid: 'pool:m' }),
 		)

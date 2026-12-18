@@ -219,6 +219,15 @@ describe(withIdentity, () => {
 const sse = (events: object[]) => events.map(e => `event: x\ndata: ${JSON.stringify(e)}\n\n`).join('')
 
 describe(createUsageReader, () => {
+	it('recognizes message_stop split across chunks', () => {
+		const reader = createUsageReader()
+		const encoder = new TextEncoder()
+		reader.push(encoder.encode('data: {"type":"message_'))
+		expect(reader.terminalEvent()).toBeFalsy()
+		reader.push(encoder.encode('stop"}\r\n\r\n'))
+		expect(reader.terminalEvent()).toBeTruthy()
+	})
+
 	const stream = sse([
 		{
 			message: {
@@ -363,6 +372,13 @@ describe(codexReading, () => {
 })
 
 describe(createResponsesReader, () => {
+	it('recognizes a terminal event even when the provider omits counters', () => {
+		const reader = createResponsesReader()
+		reader.push(new TextEncoder().encode('data: {"type":"response.failed","response":{"id":"r"}}\n\n'))
+		expect(reader.terminalEvent()).toBeTruthy()
+		expect(reader.result()).toBeNull()
+	})
+
 	const response = {
 		id: 'resp_1',
 		model: 'gpt-5.6-sol',

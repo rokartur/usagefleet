@@ -46,9 +46,19 @@ const app = new Elysia()
 	.get('/api/v1/limits', ({ request }) => limits.GET(request))
 	.post('/api/v1/limits', RAW, ({ request }) => limits.POST(request))
 	.get('/api/v1/pool/v1/models', ({ request }) => poolModels.GET(request))
-	.post('/api/v1/pool/v1/messages', RAW, ({ request }) => poolMessages.POST(request))
-	.post('/api/v1/pool/v1/responses', RAW, ({ request }) => poolResponses.POST(request))
-	.post('/api/v1/pool/v1/chat/completions', RAW, ({ request }) => poolChatCompletions.POST(request))
+	// Model streams can go quiet longer than Bun's default ten seconds between chunks.
+	.post('/api/v1/pool/v1/messages', RAW, ({ request, server }) => {
+		server?.timeout(request, 120)
+		return poolMessages.POST(request)
+	})
+	.post('/api/v1/pool/v1/responses', RAW, ({ request, server }) => {
+		server?.timeout(request, 120)
+		return poolResponses.POST(request)
+	})
+	.post('/api/v1/pool/v1/chat/completions', RAW, ({ request, server }) => {
+		server?.timeout(request, 120)
+		return poolChatCompletions.POST(request)
+	})
 	.use(publicWebRoutes)
 	.use(userWebRoutes)
 	.use(adminWebRoutes)
