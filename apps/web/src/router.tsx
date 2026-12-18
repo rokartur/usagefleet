@@ -91,7 +91,7 @@ function RouteNotFound() {
 			<div className='mx-auto flex w-full max-w-7xl flex-1 flex-col px-6'>
 				<main className='flex flex-1 items-center justify-center py-20'>
 					<div className='w-full max-w-xl'>
-						<div className='overflow-hidden rounded-[8px] border border-border font-mono text-xs'>
+						<div className='overflow-hidden rounded-control border border-border font-mono text-xs'>
 							<div className='flex items-center justify-between border-b border-border px-3.5 py-2 text-[11px] tracking-[0.06em] text-secondary/70'>
 								<span>USAGEFLEET</span>
 								<span>404</span>

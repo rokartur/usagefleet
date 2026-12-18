@@ -43,7 +43,7 @@ const NAV = [
 ] as const satisfies { href: string; key: string; Icon: TablerIcon }[]
 
 const navLink =
-	'flex h-8 shrink-0 items-center gap-2 rounded-[8px] px-2.5 text-sm text-secondary transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-(--surface-muted) hover:text-foreground data-[status=active]:bg-(--surface-muted) data-[status=active]:font-medium data-[status=active]:text-foreground motion-reduce:transition-none'
+	'flex h-8 shrink-0 items-center gap-2 rounded-control px-2.5 text-sm text-secondary transition-colors duration-(--duration-fast) ease-(--ease-standard) hover:bg-surface-muted hover:text-foreground data-[status=active]:bg-surface-muted data-[status=active]:font-medium data-[status=active]:text-foreground motion-reduce:transition-none'
 
 /** One bar across the top, so the tables below get the whole width. Below 1024px the links shrink to icons. */
 export function AppShell({
@@ -70,7 +70,7 @@ export function AppShell({
 					to='/dashboard'
 					className='font-semibold flex shrink-0 items-center gap-2.5 px-1 font-display text-sm'
 				>
-					<span className='grid size-[26px] place-items-center rounded-[8px] bg-foreground text-background'>
+					<span className='grid size-[26px] place-items-center rounded-control bg-foreground text-background'>
 						<UsageFleetMark className='size-[14px]' />
 					</span>
 					<span className='max-md:sr-only'>UsageFleet</span>

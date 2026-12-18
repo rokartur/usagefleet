@@ -86,6 +86,7 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 	const [to, setTo] = useState('')
 	const [dim, setDim] = useState<Dim>('group')
 	const [metric, setMetric] = useState<Metric>('billable')
+	const [today] = useState(() => utcDay(new Date()))
 	const [filters, setFilters] = useState<Record<Dim, string[]>>({
 		device: [],
 		group: [],
@@ -139,7 +140,6 @@ export function UsageExplorer({ history }: { history: HistoryDTO }) {
 	const matchesFilters = (r: HistoryRow) =>
 		DIMENSIONS.every(d => filters[d].length === 0 || filters[d].includes(keyOf(r, d)))
 	const filtered = history.rows.filter(matchesFilters)
-	const today = utcDay(new Date())
 
 	// The heatmap keeps a fixed 13 weeks whatever the period, so the rhythm reads the same every visit.
 	const perDay = new Map<string, number>()

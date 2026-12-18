@@ -27,7 +27,7 @@ export function InstallCommand({ token }: { token: string }) {
 						{/* Wraps rather than scrolls: the token makes this line far wider than
 						    the dialog, and `wrap-anywhere` keeps its min-content size at one
 						    character so it can never widen the layout around it. */}
-						<pre className='min-w-0 flex-1 rounded-[8px] bg-surface-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap'>
+						<pre className='min-w-0 flex-1 rounded-control bg-surface-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap'>
 							{c.command}
 						</pre>
 						<CopyButton value={c.command} label={t('copyCommand', { name: c.label })} />
