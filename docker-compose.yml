@@ -1,15 +1,14 @@
 services:
   db:
-    # Pinned by digest like the app's base images; Dependabot moves the pin. Stay on major 17:
-    # the data volume is not readable by another major without a dump and restore.
-    image: postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+    # Dependabot updates this pin within major 19. See README.md before upgrading a 17 volume.
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-app}
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
     # Uncomment to reach the DB from the host (host port → container 5432):
     # ports:
     #   - "127.0.0.1:${DB_PORT:-5432}:5432"
@@ -78,3 +77,4 @@ services:
 
 volumes:
   pgdata:
+    name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_pgdata}
