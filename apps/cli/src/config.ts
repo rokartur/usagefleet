@@ -93,6 +93,12 @@ export function positiveNumber(env?: string, fromFile?: number): number | null {
 	return null
 }
 
+export function updateIntervalSeconds(fromFile?: number, env = process.env): number {
+	const configured = positiveNumber(env.USAGEFLEET_UPDATE_INTERVAL, fromFile)
+	const fast = env.GITHUB_TOKEN?.trim() || env.USAGEFLEET_FAST_UPDATES === '1'
+	return Math.max(60, configured ?? (fast ? 5 * 60 : 6 * 60 * 60))
+}
+
 /** The off-switches (update, notifications): an env value wins when
  *  present — 0/false/off/no disable, anything else enables — otherwise `false`
  *  under the config-file key disables. */

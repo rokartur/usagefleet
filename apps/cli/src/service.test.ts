@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { windowsSystemTool } from './os.js'
 import {
 	looksLikeCompiledBinary,
+	presentEnv,
 	serviceEnv,
 	shadowingBinary,
 	stableNodePath,
@@ -111,6 +112,15 @@ describe(looksLikeCompiledBinary, () => {
 
 	it('treats argv[1] === execPath as a compiled binary', () => {
 		expect(looksLikeCompiledBinary('/x/usagefleet', '/x/usagefleet')).toBeTruthy()
+	})
+})
+
+describe(presentEnv, () => {
+	it('carries only the scheduling hint through login and a subsequent service reinstall', () => {
+		const env = presentEnv({ GITHUB_TOKEN: 'example' })
+		expect(env).toStrictEqual([['USAGEFLEET_FAST_UPDATES', '1']])
+		expect(presentEnv(Object.fromEntries(env))).toStrictEqual(env)
+		expect(presentEnv({ GITHUB_TOKEN: ' ' })).toStrictEqual([])
 	})
 })
 
