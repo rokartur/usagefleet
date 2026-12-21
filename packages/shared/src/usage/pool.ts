@@ -1,10 +1,9 @@
 import { type } from 'arktype'
-import { roundTenth } from '../format'
+import { PROVIDER_NAMES } from './pool-display'
+import type { PoolProvider } from './pool-display'
 
-export type PoolProvider = 'claude' | 'codex' | 'grok'
-
-/** Brand names, the same in every locale. */
-export const PROVIDER_NAMES: Record<PoolProvider, string> = { claude: 'Claude', codex: 'ChatGPT', grok: 'Grok' }
+export { poolBudgetPct, PROVIDER_NAMES } from './pool-display'
+export type { PoolProvider } from './pool-display'
 
 /** An account's name for a card or a switcher: a pooled ChatGPT or Grok account says which it is. */
 export function accountLabel(account: { email: string | null; orgName: string | null; provider: PoolProvider }) {
@@ -75,20 +74,6 @@ export function poolOrder<A extends PoolWindows & { id: string }>(
 			}
 			return Number(b.id === sessionAccountId) - Number(a.id === sessionAccountId) || left - right
 		})
-}
-
-/**
- * A group's use of its slice of a pool of `n` accounts. `points` and `watchPoints` are in points of one
- * account, `slice` the group's fraction of the whole pool; without a slice, its plain share of the pool.
- */
-export function poolBudgetPct(points: number, slice: number | undefined, watchPoints: number, n: number) {
-	const share = points / n
-	if (slice === undefined) {
-		return roundTenth(share)
-	}
-	// Floor at 1% left, as groupBudgetPct: watch groups that ate the whole pool would divide by zero.
-	const left = Math.max(0.01, 1 - watchPoints / (100 * n))
-	return roundTenth(share / (slice * left))
 }
 
 /** Each window's use summed over the pool, in percent of ONE account: two accounts at 50% and 30% read 80 of 200. */

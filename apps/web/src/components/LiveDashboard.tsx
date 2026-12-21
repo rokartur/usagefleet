@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useState } from 'react'
 import { Badge } from '@rokartur/ui/badge'
 import { SearchField } from '@rokartur/ui/search-field'
 import { SegmentedControlList, SegmentedControlRoot } from '@rokartur/ui/segmented-control'
@@ -29,6 +29,7 @@ import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
 import { latest, outsidePct, stackPool } from '@/lib/stack-pool'
 import type { ResetStep, StackedDashboard } from '@/lib/stack-pool'
+import { visibleRefresh } from '@/lib/visible-refresh'
 
 const POLL_MS = 5000
 const NO_POOL: Parameters<typeof stackPool>[1] = []
@@ -300,24 +301,10 @@ export function LiveDashboard({
 	// rendered is.
 	const [clock, setClock] = useState(() => Date.now())
 	const now = useMounted() ? clock : 0
-	// Serialises polling: /api/dashboard scans the whole window, so a server
-	// slower than POLL_MS would otherwise stack a new request every tick and add
-	// load to something already struggling. One outstanding request at a time also
-	// means responses can never land out of order.
-	const inFlightRef = useRef(false)
 
 	const refresh = useCallback(async () => {
-		if (inFlightRef.current) {
-			return
-		}
-		inFlightRef.current = true
 		try {
-			// The in-flight guard serialises polls, so a request that never settles
-			// would park every later tick for the life of the tab. The deadline is what
-			// ends one. Unmount does not abort in flight: clearing the interval already
-			// stops new polls, and one discarded response costs less than composing
-			// signals with AbortSignal.any, which needs a newer browser than anything
-			// else this app relies on.
+			// visibleRefresh waits for this poll. Bound it so a hung request cannot stop all later ticks.
 			const res = await fetch('/api/dashboard', {
 				cache: 'no-store',
 				signal: AbortSignal.timeout(POLL_MS * 3),
@@ -337,8 +324,6 @@ export function LiveDashboard({
 			}
 		} catch {
 			/* transient network/abort — keep last good data; staleness shows below */
-		} finally {
-			inFlightRef.current = false
 		}
 	}, [])
 
@@ -347,24 +332,16 @@ export function LiveDashboard({
 		if (!poll) {
 			return () => clearInterval(ticker)
 		}
-		// A background tab would cost the server a full dashboard query every 5s for nobody.
-		const id = setInterval(() => {
-			if (document.visibilityState === 'visible') {
-				refresh()
-			}
-		}, POLL_MS)
-		const onVisible = () => {
-			if (document.visibilityState === 'visible') {
-				// No polls ran while hidden, so count "reconnecting" from now, not from the last one.
+		const stop = visibleRefresh(POLL_MS, resumed => {
+			if (resumed) {
+				// Count reconnecting time from the return to the tab.
 				setLastOk(Date.now())
-				refresh()
 			}
-		}
-		document.addEventListener('visibilitychange', onVisible)
+			return refresh()
+		})
 		return () => {
-			clearInterval(id)
+			stop()
 			clearInterval(ticker)
-			document.removeEventListener('visibilitychange', onVisible)
 		}
 	}, [refresh, poll])
 

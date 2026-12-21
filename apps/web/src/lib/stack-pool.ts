@@ -1,8 +1,8 @@
 import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
 import { roundTenth } from '@usagefleet/shared/format'
 import type { ModelUsage, TokenTotals } from '@usagefleet/shared/usage'
-import { poolBudgetPct, PROVIDER_NAMES } from '@usagefleet/shared/usage/pool'
-import type { PoolProvider } from '@usagefleet/shared/usage/pool'
+import { poolBudgetPct, PROVIDER_NAMES } from '@usagefleet/shared/usage/pool-display'
+import type { PoolProvider } from '@usagefleet/shared/usage/pool-display'
 
 type ModelLimitDTO = DashboardDTO['modelLimits'][number]
 

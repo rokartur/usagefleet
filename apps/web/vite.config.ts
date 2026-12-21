@@ -25,9 +25,53 @@ export default defineConfig({
 		tailwindcss(),
 		viteReact(),
 		babel({ presets: [reactCompilerPreset()] }),
+		preloadLogin(),
 		precompress(),
 	],
 })
+
+/** Start the login form and its static imports alongside the router. Keep dashboard
+ *  chunks behind the session check so a redirect never downloads them. */
+function preloadLogin(): Plugin {
+	return {
+		name: 'preload-login',
+		apply: 'build',
+		transformIndexHtml(_, { bundle }) {
+			if (!bundle) {
+				return
+			}
+			const files = new Set<string>()
+			function collect(file: string) {
+				const chunk = bundle?.[file]
+				if (chunk?.type !== 'chunk' || chunk.isEntry || files.has(file)) {
+					return
+				}
+				files.add(file)
+				for (const dependency of chunk.imports) {
+					collect(dependency)
+				}
+			}
+			for (const chunk of Object.values(bundle)) {
+				if (chunk.type === 'chunk' && chunk.isDynamicEntry && chunk.name === 'login') {
+					collect(chunk.fileName)
+				}
+			}
+			return [
+				{
+					tag: 'script',
+					children: `if (location.pathname === '/login') {
+					for (const file of ${JSON.stringify([...files])}) {
+						const link = document.createElement('link')
+						link.rel = 'modulepreload'
+						link.href = '/' + file
+						document.head.append(link)
+					}
+				}`,
+				},
+			]
+		},
+	}
+}
 
 /** Writes .br and .gz next to every text asset; the API server serves them as-is, so a first
  *  dashboard load does not ship ~1.3 MB of raw JS and CSS. */
