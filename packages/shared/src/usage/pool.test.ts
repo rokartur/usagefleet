@@ -5,6 +5,7 @@ import {
 	codexReading,
 	createResponsesReader,
 	createUsageReader,
+	groupHeaders,
 	headerReading,
 	limitedUntil,
 	messageUsage,
@@ -119,6 +120,25 @@ describe(poolHeaders, () => {
 			'anthropic-ratelimit-unified-7d-utilization': '0.3',
 			'x-usagefleet-pool-accounts': '1',
 		})
+	})
+})
+
+describe(groupHeaders, () => {
+	const group = { sessionBudgetPct: 11.3, weeklyBudgetPct: 8.2 }
+
+	it("reports the group's budget for each window the pool reports", () => {
+		const windows = poolHeaders([account('a', 50, 30)], now)
+		expect(groupHeaders(windows, group)).toStrictEqual({
+			'x-usagefleet-group-5h-pct': '11.3',
+			'x-usagefleet-group-7d-pct': '8.2',
+		})
+		expect(groupHeaders(poolHeaders([account('a', null, 30)], now), group)).toStrictEqual({
+			'x-usagefleet-group-7d-pct': '8.2',
+		})
+	})
+
+	it('sends nothing for a device in no group', () => {
+		expect(groupHeaders(poolHeaders([account('a', 50, 30)], now), undefined)).toStrictEqual({})
 	})
 })
 

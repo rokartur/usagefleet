@@ -341,7 +341,9 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   them and nothing is counted twice.
 - A Claude reply's `anthropic-ratelimit-unified-*` headers describe the whole pool: utilization
   is the share of all accounts together, `x-usagefleet-pool-accounts` their count
-  (`poolHeaders`).
+  (`poolHeaders`). `x-usagefleet-group-5h-pct` and `-7d-pct` carry the asking device's group
+  budget for the same windows, the dashboard's group numbers, absent for a device in no group
+  (`groupHeaders`).
 
 Status codes carry meaning to the CLI: `401` revoked/unknown token (stop),
 `402` device outside the account's device limit (park, keep data), `400`

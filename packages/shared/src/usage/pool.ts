@@ -125,6 +125,27 @@ export function poolHeaders(accounts: PoolWindows[], now: Date) {
 	return headers
 }
 
+/**
+ * The asking device's group budget next to `poolHeaders`, per window the pool reports: the
+ * percentages the dashboard's group table shows, so a client can show its own share, not the pool's.
+ */
+export function groupHeaders(
+	windows: Record<string, string>,
+	group: { sessionBudgetPct: number; weeklyBudgetPct: number } | undefined,
+) {
+	const headers: Record<string, string> = {}
+	if (!group) {
+		return headers
+	}
+	if ('anthropic-ratelimit-unified-5h-utilization' in windows) {
+		headers['x-usagefleet-group-5h-pct'] = String(group.sessionBudgetPct)
+	}
+	if ('anthropic-ratelimit-unified-7d-utilization' in windows) {
+		headers['x-usagefleet-group-7d-pct'] = String(group.weeklyBudgetPct)
+	}
+	return headers
+}
+
 const headerNumber = (headers: Headers, name: string) => {
 	const raw = headers.get(name)
 	// Number('') is 0, which would read as a real reset or utilization.

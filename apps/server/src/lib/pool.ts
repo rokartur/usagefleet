@@ -8,6 +8,7 @@ import {
 	createResponsesReader,
 	createUsageReader,
 	grokLimitedUntil,
+	groupHeaders,
 	headerReading,
 	limitedUntil,
 	messageUsage,
@@ -156,7 +157,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	const sessionKey = `${device.id}:${sessionId ?? ''}`
 	const now = Date.now()
 	const limitKey = (account: PoolAccount) => `${account.id}:${call.payload.model}`
-	const block = await poolBlock(device, accounts, call)
+	const { block, pool } = await poolState(device, accounts, call)
 	if (block) {
 		return groupBlocked(call.provider, block)
 	}
@@ -193,7 +194,8 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 						new Date(),
 					)
 				: {}
-		return relay(res, call, windows, req.signal, usage =>
+		const group = device.groupId === null ? undefined : pool?.groups.find(g => g.groupId === device.groupId)
+		return relay(res, call, { ...windows, ...groupHeaders(windows, group) }, req.signal, usage =>
 			db
 				.insert(usageEvents)
 				.values({
@@ -222,17 +224,18 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
  * costs keep being enforced however old they are: the live dashboard already expires each percentage
  * at its reset and recomputes costs over the open window. A reading that has gone stale is read again
  * first, so a group is neither let through nor held back on a number Anthropic has since moved.
+ * The stacked pool is also read without a block switch on a Claude call: its reply reports the group's budget.
  */
-async function poolBlock(device: Device, accounts: PoolAccount[], call: PoolCall) {
+async function poolState(device: Device, accounts: PoolAccount[], call: PoolCall) {
 	const switches = await loadGuardSwitches(device)
-	if (!switches) {
-		return null
+	if (!switches && call.provider !== 'claude') {
+		return { block: null, pool: null }
 	}
 	const ids = new Set(accounts.map(a => a.id))
 	// Grok reports no windows, so its accounts never get a dashboard to stack: without this a group's
 	// dollar caps, the only limit that can apply to them, would never be read.
 	if (call.provider === 'grok') {
-		return loadRollingCostBlock(device, ids, switches)
+		return { block: switches && (await loadRollingCostBlock(device, ids, switches)), pool: null }
 	}
 	const now = Date.now()
 	if (accounts.some(a => a.provider === 'claude' && now - (a.limitsReportedAt?.getTime() ?? 0) > LIMITS_STALE_MS)) {
@@ -241,7 +244,8 @@ async function poolBlock(device: Device, accounts: PoolAccount[], call: PoolCall
 	}
 	const [dashboards, slicePct] = await Promise.all([getLiveDashboards(device.userId), configuredSlice(device)])
 	const pool = stackForBlock(dashboards, ids, { groupId: device.groupId, slicePct })
-	return pool && groupBlock(forModel(pool, call.payload.model), device.groupId, switches)
+	const block = switches && pool && groupBlock(forModel(pool, call.payload.model), device.groupId, switches)
+	return { block, pool }
 }
 
 /** The refusal sent instead of the request, never retried by the client before `resetsAt`. */
