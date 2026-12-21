@@ -1009,7 +1009,8 @@ async function loadLiveDashboard(
 	const sessionSplit = splitByShare(events, fiveStart, now, base.fiveHourPct, pointsFor('5h'), calibration)
 	const weeklySplit = splitByShare(events, weekStart, now, base.sevenDayPct, pointsFor('7d'), calibration)
 
-	const keys = new Set<string | null>([...sessionSplit.keys(), ...weeklySplit.keys()])
+	// Keep idle groups visible after a reset, and retain usage without a named group.
+	const keys = new Set([...sessionSplit.keys(), ...weeklySplit.keys(), ...groupRows.map(g => g.id)])
 	const isWatchOnly = (id: string | null) => id !== null && watchOnly.has(id)
 	const labelFor = (id: string | null) => {
 		const g = id === null ? undefined : groupRows.find(g => g.id === id)
