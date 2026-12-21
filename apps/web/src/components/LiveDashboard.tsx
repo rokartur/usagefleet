@@ -56,7 +56,7 @@ export const accountKey = (dash: DashboardDTO) => dash.accountId ?? 'unidentifie
 
 /** A group with usage here but none of its devices on this account any more: it
  *  switched Claude accounts. Watch-only groups never hold a slice, so they don't count. */
-const movedAway = (g: LiveGroupUsage) => !g.watchOnly && g.devices.length === 0
+const movedAway = (g: LiveGroupUsage) => !g.watchOnly && g.devices.length === 0 && g.lastUsedAt !== null
 
 /** Whose subscription this card reports on. An account the collector could not
  *  name (API-key login, or a collector too old to report one) is the bucket
