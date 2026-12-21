@@ -68,9 +68,10 @@ on :3001.
   with seroval so a `Date` or `undefined` reaches the browser as itself, and gzipped in
   `webModule` itself: no proxy in front compresses that content type. Form posts are
   read with `request.formData()` (`parse: 'none'`), JSON bodies are validated by arktype.
-  The dashboard's loader reads `/api/web/dashboard/live`, the live cards only; the history
-  and the past windows are `/api/web/dashboard/analysis`, which a page fetches after it
-  renders. `/api/web/dashboard` answers both at once, for a tab opened before that split.
+  The dashboard reads its live cards and navigation state from `/api/web/dashboard/live`.
+  History and past windows load separately after render. Older tabs still use
+  `/api/web/dashboard/analysis` for both. The original `/api/web/dashboard` endpoint also
+  includes live cards.
 - The SPA fallback (`modules/spa.ts`): the web build's files, `index.html` for every other path.
 
 Errors: an `httpError(status, message)` (`lib/session.ts`) answers `{ error: message }`
@@ -96,14 +97,15 @@ Routing is file-based under `routes/`; loaders call the API through the Eden cli
 `lib/api.ts` (`unwrap()` turns a 401 into a redirect to `/login`, a 403 into one to
 `/dashboard`, a 404 into `notFound()`), forms through `lib/actions.ts`.
 
-- `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/shell`. The API
-  checks the session on every route, so the layout guard is UX, not the security boundary.
+- `_dash.tsx`: authenticated layout; its `beforeLoad` reads `/api/web/dashboard/live` for
+  the overview and `/api/web/shell` elsewhere. The API checks the session on every route.
 - `_dash/{dashboard,history,windows,fleet,account,admin}.tsx`: the app. `components/app-shell.tsx`
   is its top bar, the links shrunk to icons below 1024px. The overview (`dashboard`)
   shows the live limits and the groups ranked against their slices; the explorer and the
-  past windows have their own pages, which read `/api/web/dashboard/analysis` through
-  `hooks/use-analysis.ts::useAnalysis`. The admin's view of a user stacks all three.
-- `index.tsx` (redirects to `/login`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
+  past windows have their own pages, which read `/api/web/dashboard/history` and
+  `/api/web/dashboard/windows` through `hooks/use-analysis.ts::useAnalysis`. The admin's
+  view of a user stacks all three.
+- `index.tsx` (redirects to `/dashboard`), `login.tsx`, `privacy.tsx`, `terms.tsx`: public surface.
 
 ## Data model (`apps/server/src/db/schema.ts`)
 

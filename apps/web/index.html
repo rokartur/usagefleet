@@ -20,12 +20,12 @@
 				e.style.colorScheme = d ? 'dark' : 'light'
 			} catch (_) {}
 		</script>
-		<!-- Overlap the first route check with the app download. The router still checks
-		     the response before it starts any dashboard loaders. -->
+		<!-- The first authenticated response also carries the navigation state. -->
 		<script>
 			{
 				const path = location.pathname
-				const check = path === '/dashboard' ? 'shell' : path === '/' || path === '/login' ? 'session' : null
+				const check =
+					path === '/' || path === '/dashboard' ? 'dashboard/live' : path === '/login' ? 'session' : null
 				if (check) {
 					const link = document.createElement('link')
 					link.rel = 'preload'

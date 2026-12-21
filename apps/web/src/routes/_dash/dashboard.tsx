@@ -4,7 +4,7 @@ import { Cockpit } from '@/components/dashboard/Cockpit'
 import { api, unwrap } from '@/lib/api'
 
 export const Route = createFileRoute('/_dash/dashboard')({
-	loader: () => unwrap(api.dashboard.live.get()),
+	loader: ({ context }) => context.live ?? unwrap(api.dashboard.live.get()),
 	component: DashboardPage,
 })
 

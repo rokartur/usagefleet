@@ -878,6 +878,11 @@ function accountFilterSql(view: { account: { id: string } | null; absorbsUnstamp
  * while unstamped devices remain, since everything in it moves on identifying.
  */
 export async function listAccountViews(userId: string): Promise<AccountView[]> {
+	return (await loadAccountViews(userId)).views
+}
+
+// Reuse the same device snapshot for account visibility and group slots.
+async function loadAccountViews(userId: string) {
 	const [rows, deviceRows] = await Promise.all([
 		db
 			.select()
@@ -886,7 +891,7 @@ export async function listAccountViews(userId: string): Promise<AccountView[]> {
 		loadDevicesWithAccounts(userId),
 	])
 	const liveOn = new Set(deviceRows.filter(d => !d.revoked).flatMap(d => d.accountIds))
-	return accountViews(
+	const views = accountViews(
 		// The bucket also answers for devices that never reported a login.
 		rows.filter(
 			a =>
@@ -897,6 +902,7 @@ export async function listAccountViews(userId: string): Promise<AccountView[]> {
 		),
 		userId,
 	)
+	return { views, deviceRows }
 }
 
 /** {@link listAccountViews} minus the query. */
@@ -1242,12 +1248,16 @@ const cachedMonthRows = createPromiseCache(60_000, (userId: string) =>
  * hand the first dashboard of a cold process a different answer than the next
  * poll gives. It is a no-op after the first call.
  */
-function loadSharedRows(userId: string, earliest: Date) {
+function loadSharedRows(
+	userId: string,
+	earliest: Date,
+	deviceRows: Awaited<ReturnType<typeof loadDevicesWithAccounts>>,
+) {
 	return Promise.all([
 		loadRecentEvents(userId, earliest),
 		loadSplitGroups(userId),
 		cachedMonthRows(userId),
-		loadDevicesWithAccounts(userId),
+		deviceRows,
 		refreshPrices(),
 	])
 }
@@ -1265,7 +1275,7 @@ function loadSharedRows(userId: string, earliest: Date) {
  */
 export const getLiveDashboards = createPromiseCache(5000, async (userId: string) => {
 	const now = new Date()
-	const views = await listAccountViews(userId)
+	const { views, deviceRows } = await loadAccountViews(userId)
 	// One shared load per flight, lazy so a user with no reported limits still
 	// loads nothing. The event scan starts at the earliest window any view is in,
 	// not a rolling week: on average half the rows. The 5 min slack covers lag and
@@ -1273,7 +1283,7 @@ export const getLiveDashboards = createPromiseCache(5000, async (userId: string)
 	const starts = views.flatMap(v => (v.account ? [limitWindows(v.account, now).earliestStart.getTime()] : []))
 	const earliest = new Date(Math.min(now.getTime(), ...starts) - 5 * 60 * 1000)
 	let flight: ReturnType<typeof loadSharedRows> | null = null
-	const shared = () => (flight ??= loadSharedRows(userId, earliest))
+	const shared = () => (flight ??= loadSharedRows(userId, earliest, deviceRows))
 	return Promise.all(views.map(view => loadLiveDashboard(view, now, shared)))
 })
 
@@ -2294,7 +2304,12 @@ export function buildPastWindows(
  *  Window boundaries come from the recorded utilization samples (Anthropic's
  *  windows are not on a fixed grid — see {@link windowSpans}); only time no
  *  sample covers falls back to a grid guess. */
-export async function getWindowHistories(userId: string, views: AccountView[], now: Date): Promise<WindowHistoryDTO[]> {
+export async function getWindowHistories(
+	userId: string,
+	views: AccountView[],
+	now: Date,
+	devicesSnapshot?: Awaited<ReturnType<typeof loadDevicesWithAccounts>>,
+): Promise<WindowHistoryDTO[]> {
 	const settings = await ensureSettings(userId)
 	// Reach a little past the shown count: sampled windows can sit sparser than
 	// the grid stride when the account idled between sessions.
@@ -2323,7 +2338,7 @@ export async function getWindowHistories(userId: string, views: AccountView[], n
 	await refreshPrices()
 	const [groupRows, deviceRows, aggregates] = await Promise.all([
 		loadSplitGroups(userId),
-		loadDevicesWithAccounts(userId),
+		devicesSnapshot ?? loadDevicesWithAccounts(userId),
 		loadWindowAggregates(
 			userId,
 			views.flatMap((view, i) => [
@@ -2466,17 +2481,21 @@ export function toDashboardDTO(d: LiveDashboard): DashboardDTO {
 	}
 }
 
-/** What the dashboard shows under its live cards: the usage history and each
- *  account's past windows. The two slowest scans of the page, so the page loads
- *  them beside the live cards, not before them. */
+/** The windows page only needs account labels and whether to offer the 5h tab. */
+export async function getPastWindows(userId: string, now = new Date()) {
+	const { views, deviceRows } = await loadAccountViews(userId)
+	const histories = await getWindowHistories(userId, views, now, deviceRows)
+	const accounts = views.map(({ account }) => ({
+		accountId: account?.id ?? null,
+		accountLabel: account ? accountLabel(account) : null,
+		hasFiveHour: account?.fiveHourPct != null,
+	}))
+	return { accounts, windows: accounts.map(({ accountId }, i) => ({ accountId, windows: histories[i] })) }
+}
+
+/** The admin overview and older clients still request both scans together. */
 export async function getDashboardAnalysis(userId: string, now = new Date()) {
-	const [history, windows] = await Promise.all([
-		getHistory(userId),
-		listAccountViews(userId).then(async views => {
-			const histories = await getWindowHistories(userId, views, now)
-			return views.map((view, i) => ({ accountId: view.account?.id ?? null, windows: histories[i] }))
-		}),
-	])
+	const [history, { windows }] = await Promise.all([getHistory(userId), getPastWindows(userId, now)])
 	return { history, windows }
 }
 

@@ -77,7 +77,7 @@ export function PastWindows({
 	accounts,
 	windows,
 }: {
-	accounts: DashboardDTO[]
+	accounts: Pick<DashboardDTO, 'accountId' | 'accountLabel' | 'hasFiveHour'>[]
 	windows: DashboardAnalysis['windows']
 }) {
 	const t = useTranslations('dash.overview')

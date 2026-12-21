@@ -59,7 +59,7 @@ function preloadLogin(): Plugin {
 			return [
 				{
 					tag: 'script',
-					children: `if (location.pathname === '/' || location.pathname === '/login') {
+					children: `if (location.pathname === '/login') {
 					for (const file of ${JSON.stringify([...files])}) {
 						const link = document.createElement('link')
 						link.rel = 'modulepreload'

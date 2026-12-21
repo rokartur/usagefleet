@@ -32,6 +32,8 @@ import {
 	ensureSettings,
 	getDashboardAnalysis,
 	getDashboardOverview,
+	getHistory,
+	getPastWindows,
 	getLiveDashboards,
 	listDevices,
 	listGroups,
@@ -53,13 +55,13 @@ export const publicWebRoutes = webModule('/api/web').get('/session', async ({ re
 	signupEnabled: signupEnabled(),
 }))
 
+// Only decides whether the nav link renders. The admin routes re-check.
+function shell(user: { email: string; viewer: boolean }) {
+	return { email: user.email, isAdmin: !user.viewer && isAdminEmail(user.email), viewer: user.viewer }
+}
+
 export const userWebRoutes = userModule('/api/web')
-	// Only decides whether the nav link renders; the admin routes re-check.
-	.get('/shell', ({ user }) => ({
-		email: user.email,
-		isAdmin: !user.viewer && isAdminEmail(user.email),
-		viewer: user.viewer,
-	}))
+	.get('/shell', ({ user }) => shell(user))
 	// A tab opened before /dashboard/live existed reloads this every minute, and reads this
 	// shape. Nothing in the current web client calls it.
 	.get('/dashboard', async ({ user }) => {
@@ -72,9 +74,11 @@ export const userWebRoutes = userModule('/api/web')
 		// Only a never-reported account sees the setup rail, so this extra query costs
 		// nothing once data is flowing.
 		const setup = dashboards.some(d => d.connected) ? null : await setupState(user.id)
-		return { accounts: dashboards.map(toDashboardDTO), pool: pool?.accounts ?? [], setup }
+		return { shell: shell(user), accounts: dashboards.map(toDashboardDTO), pool: pool?.accounts ?? [], setup }
 	})
-	// Apart from /dashboard/live: these scans take several times longer than the live cards.
+	.get('/dashboard/history', ({ user }) => getHistory(user.id))
+	.get('/dashboard/windows', ({ user }) => getPastWindows(user.id))
+	// Keep the combined endpoint for tabs opened before the split.
 	.get('/dashboard/analysis', ({ user }) => getDashboardAnalysis(user.id))
 	.get('/fleet', ({ user }) => fleetData(user.id))
 	.get('/account', async ({ user }) => ({
