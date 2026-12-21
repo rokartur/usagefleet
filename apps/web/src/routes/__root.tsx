@@ -1,6 +1,3 @@
-// The one subset any page here actually renders. Imported for its URL so the
-// preload below points at the same hashed asset the @font-face rule requests.
-import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
 import { en, UiLocaleProvider } from '@rokartur/ui/locale'
 import {
 	ToastStackClose,
@@ -23,17 +20,6 @@ import '@/styles/globals.css'
 export const Route = createRootRoute({
 	head: () => ({
 		meta: [{ title: SITE_NAME }],
-		links: [
-			// Starts the font fetch with the stylesheet instead of after it, so text
-			// paints in Inter rather than swapping out of the fallback mid-load.
-			{
-				rel: 'preload',
-				as: 'font',
-				type: 'font/woff2',
-				href: interLatin,
-				crossOrigin: 'anonymous',
-			},
-		],
 	}),
 	component: RootLayout,
 })

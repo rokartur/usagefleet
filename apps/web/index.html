@@ -20,6 +20,22 @@
 				e.style.colorScheme = d ? 'dark' : 'light'
 			} catch (_) {}
 		</script>
+		<!-- Overlap the first route check with the app download. The router still checks
+		     the response before it starts any dashboard loaders. -->
+		<script>
+			{
+				const path = location.pathname
+				const check = path === '/dashboard' ? 'shell' : path === '/' || path === '/login' ? 'session' : null
+				if (check) {
+					const link = document.createElement('link')
+					link.rel = 'preload'
+					link.as = 'fetch'
+					link.crossOrigin = 'anonymous'
+					link.href = '/api/web/' + check
+					document.head.append(link)
+				}
+			}
+		</script>
 		<!-- Vexdock analytics, served first-party by the proxy in front of this app. Cookieless: the
 		     privacy page promises one session cookie, and a visitor-id cookie would need consent. -->
 		<script src="/_vx/script.js" defer data-cookieless></script>
