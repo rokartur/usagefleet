@@ -18,7 +18,10 @@ usagefleet login --token-stdin
 Paste the device token into the hidden prompt. For automation, pipe a single
 line from your secret manager into the same command. Older scripts using a
 positional token still work, but the token can appear in process listings
-and shell history.
+and shell history. Use two ASCII hyphens for options. If a chat app replaces
+them with a dash, login stops before changing the stored server or token.
+Check the destination with `usagefleet status`. Switching servers keeps the
+file offsets, so previously uploaded records stay on the original server.
 
 Same two commands on macOS, Linux and Windows (in PowerShell chain them with
 `;` — 5.1 has no `&&`). `login` stores the token (the server checks it on the
