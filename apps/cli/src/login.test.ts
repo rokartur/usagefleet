@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_ENDPOINT } from './config.js'
-import { pairDevice, readDeviceToken } from './login.js'
+import { loginToken, pairDevice, readDeviceToken } from './login.js'
 import type { Store } from './types.js'
 
 describe(readDeviceToken, () => {
@@ -48,4 +48,23 @@ describe(pairDevice, () => {
 		pairDevice(store)
 		expect(store.accountTokens).toStrictEqual({ personal: 'uf_home', work: 'uf_other' })
 	})
+})
+
+describe('login arguments', () => {
+	it('preserves ASCII double hyphens inside tokens and accepts options in either order', async () => {
+		await expect(loginToken(['--endpoint', 'https://example.org', 'uf_a--b', '--only', 'all'])).resolves.toBe(
+			'uf_a--b',
+		)
+		await expect(loginToken(['--only=all', '--token=uf_a--b'], 'uf_a--b')).resolves.toBe('uf_a--b')
+		await expect(loginToken([])).resolves.toBeUndefined()
+	})
+
+	it.each(['—only', '–endpoint', '−endpoint', '-endpoint', 'uf_bad—token'])(
+		'rejects %s before writing settings',
+		async arg => {
+			await expect(loginToken(arg.startsWith('uf_') ? [arg] : ['uf_device', arg, 'all'])).rejects.toThrow(
+				/ASCII/u,
+			)
+		},
+	)
 })

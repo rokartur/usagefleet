@@ -6,7 +6,7 @@ import { commands, completionScript, installCompletions, removeCompletions, shel
 import type { Shell } from './completion.js'
 import { loadConfig, parseEndpoint, positiveNumber, tokenFor, updateIntervalSeconds } from './config.js'
 import { runGuard } from './guard.js'
-import { pairDevice, readDeviceToken } from './login.js'
+import { loginToken, pairDevice } from './login.js'
 import { loadNotifyConfig } from './notifier.js'
 import { sendNotification } from './notify.js'
 import { detectOs } from './os.js'
@@ -299,19 +299,6 @@ function limitHealth(fiveHour: number | null, sevenDay: number | null): 'ok' | '
 	return worst >= 95 ? 'bad' : worst >= 80 ? 'warn' : 'ok'
 }
 
-async function loginToken(): Promise<string | undefined> {
-	// Older installers and scripts still use the positional token or --token.
-	const args = process.argv.slice(3)
-	const provided =
-		args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--endpoint' && args[i - 1] !== '--only') ??
-		flag('token')
-	const stdin = args.includes('--token-stdin')
-	if (stdin && provided !== undefined) {
-		throw new Error('use only one device token input')
-	}
-	return stdin ? readDeviceToken() : provided
-}
-
 /** Setup in one command: `usagefleet login --token-stdin`, then install the
  *  background service, which refuses to install without a resolvable token.
  *  The write merges over the existing store, so re-running login rotates the
@@ -334,7 +321,7 @@ async function cmdLogin(): Promise<void> {
 		console.log(warn('endpoint', 'plain http · the device token travels unencrypted'))
 	}
 
-	const explicitToken = await loginToken()
+	const explicitToken = await loginToken(process.argv.slice(3), flag('token'))
 	const stored = readStore()
 	// Keep env-only provisioning on a fresh install. Once paired, require the user
 	// to name the new token explicitly when changing destinations.

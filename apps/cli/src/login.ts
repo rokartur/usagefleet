@@ -45,3 +45,22 @@ export function pairDevice(store: Store, origin?: string, token?: string, extId?
 		}
 	}
 }
+
+export async function loginToken(args: string[], named?: string): Promise<string | undefined> {
+	// Chat apps can replace two hyphens with a dash. Ignoring a damaged
+	// --endpoint would pair the device with the previously stored server.
+	if (args.some(arg => /^[–—−‐‑‒]|^-[^-]/u.test(arg))) {
+		throw new Error('use two ASCII hyphens for login options: --only, --endpoint, --token-stdin')
+	}
+	// Older installers and scripts still use the positional token or --token.
+	const provided =
+		args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--endpoint' && args[i - 1] !== '--only') ?? named
+	const stdin = args.includes('--token-stdin')
+	if (stdin && provided !== undefined) {
+		throw new Error('use only one device token input')
+	}
+	if (provided !== undefined && !/^uf_[A-Za-z0-9_-]+$/.test(provided)) {
+		throw new Error('expected an ASCII device token · paste it using --token-stdin')
+	}
+	return stdin ? readDeviceToken() : provided
+}
