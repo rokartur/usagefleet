@@ -1,7 +1,7 @@
 import type { DashboardDTO, LiveGroupUsage } from '@usagefleet/server'
 import { describe, expect, it } from 'vitest'
 import { dashboard } from './shots-fixture'
-import { stackPool } from './stack-pool'
+import { outsidePct, stackPool } from './stack-pool'
 
 const [laptops, desktops] = dashboard.groups
 const group = (g: LiveGroupUsage, weeklyAccountPct: number, slicePct: number | null): LiveGroupUsage => ({
@@ -69,5 +69,43 @@ describe(stackPool, () => {
 			['c', 100],
 		])
 		expect(stacked[0].accounts).toStrictEqual([a])
+	})
+})
+
+describe(outsidePct, () => {
+	it('scales unexplained usage and weekly surfaces to percent of the whole pool', () => {
+		const outside = {
+			...account('a', 76, []),
+			fiveHourPct: 0,
+			hasFiveHour: false,
+			weeklySurfaces: [{ key: 'claude_code', label: 'Claude Code', pct: 60 }],
+		}
+		const fleet = {
+			...account('b', 40, [{ ...group(laptops, 40, 20), sessionAccountPct: 8 }]),
+			fiveHourPct: 12,
+			hasFiveHour: true,
+			weeklySurfaces: [{ key: 'claude_code', label: 'Claude Code', pct: 40 }],
+		}
+		const [stacked] = stackPool([outside, fleet], pool)
+		expect(outsidePct(stacked)).toStrictEqual({
+			session: 2,
+			surfaces: [{ key: 'claude_code', label: 'Claude Code', pct: 50 }],
+			week: 38,
+		})
+	})
+
+	it('leaves single-account outside percentages as points out of 100 and zeroes 5h when absent', () => {
+		const solo = {
+			...account('c', 76, [group(laptops, 40, 50)]),
+			fiveHourPct: 10,
+			hasFiveHour: false,
+			weeklySurfaces: [{ key: 'chats', label: 'Chats', pct: 36 }],
+		}
+		const [single] = stackPool([solo], [])
+		expect(outsidePct(single)).toStrictEqual({
+			session: 0,
+			surfaces: [{ key: 'chats', label: 'Chats', pct: 36 }],
+			week: 36,
+		})
 	})
 })
