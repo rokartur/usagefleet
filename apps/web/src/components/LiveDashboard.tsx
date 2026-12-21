@@ -27,7 +27,7 @@ import { Num, overrun, PANEL, SLICE_TRACK_MAX, UsageBar, WatchOnlyMark } from '@
 import { useMounted } from '@/hooks/use-mounted'
 import { hideClaudeAccount } from '@/lib/actions'
 import { buttonClassName } from '@/lib/link-button'
-import { latest, stackPool } from '@/lib/stack-pool'
+import { latest, outsidePct, stackPool } from '@/lib/stack-pool'
 import type { ResetStep, StackedDashboard } from '@/lib/stack-pool'
 
 const POLL_MS = 5000
@@ -540,10 +540,9 @@ function AccountBar({ label, pct }: { label: string; pct: number }) {
 /** What the meters' grey share was and where to look for it: Anthropic's own
  *  weekly split by surface, and the groups whose collectors all went quiet.
  *  Quiet needs the viewer's clock, so that row waits for mount (`now` is 0 before). */
-function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
+function OutsideCallout({ dash, now }: { dash: StackedDashboard; now: number }) {
 	const t = useTranslations('dash.usage')
-	const session = dash.hasFiveHour ? dash.fiveHourPct - dash.groups.reduce((s, g) => s + g.sessionAccountPct, 0) : 0
-	const week = dash.sevenDayPct - dash.groups.reduce((s, g) => s + g.weeklyAccountPct, 0)
+	const { session, surfaces, week } = outsidePct(dash)
 	if (roundTenth(session) <= 0 && roundTenth(week) <= 0) {
 		return null
 	}
@@ -552,7 +551,6 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 		.map(g => ({ groupId: g.groupId, name: g.name, lastSeenAt: latest(g.devices.map(d => d.lastSeenAt)) }))
 		.filter(g => g.lastSeenAt === null || now - Date.parse(g.lastSeenAt) > LIMITS_STALE_MS)
 		.toSorted((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))
-	const points = (n: number) => formatPctNumber(Math.max(0, n))
 	return (
 		<section
 			className={cn(
@@ -563,14 +561,14 @@ function OutsideCallout({ dash, now }: { dash: DashboardDTO; now: number }) {
 			<h3 className='col-span-full flex items-center gap-2 text-sm font-normal' title={t('outsideHint')}>
 				<span aria-hidden className='size-2 rounded-[2px] bg-muted' />
 				{dash.hasFiveHour
-					? t('outsideTitle', { session: points(session), week: points(week) })
-					: t('outsideTitleWeek', { week: points(week) })}
+					? t('outsideTitle', { session: formatPct(session), week: formatPct(week) })
+					: t('outsideTitleWeek', { week: formatPct(week) })}
 			</h3>
-			{dash.weeklySurfaces.length > 0 && (
+			{surfaces.length > 0 && (
 				<>
 					<span className='text-secondary'>{t('outsideSurfaces')}</span>
 					<ul className='flex flex-wrap gap-1.5'>
-						{dash.weeklySurfaces.map(s => (
+						{surfaces.map(s => (
 							<li key={s.key}>
 								<Badge size='sm'>
 									{s.label} {formatPct(s.pct)}

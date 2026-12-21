@@ -255,6 +255,18 @@ export function latest(at: (string | null)[]) {
 	)
 }
 
+/** What the fleet's groups did not explain, on the 0–100% scale of `dash.limit` (the same scale as
+ *  the top bars): a pool of two accounts sums points to 200, so raw differences would read double. */
+export function outsidePct(dash: StackedDashboard) {
+	const toPct = (points: number) => (points / dash.limit) * 100
+	const session = dash.hasFiveHour
+		? Math.max(0, toPct(dash.fiveHourPct - sum(dash.groups, g => g.sessionAccountPct)))
+		: 0
+	const week = Math.max(0, toPct(dash.sevenDayPct - sum(dash.groups, g => g.weeklyAccountPct)))
+	const surfaces = dash.weeklySurfaces.map(s => ({ ...s, pct: toPct(s.pct) }))
+	return { session, surfaces, week }
+}
+
 /** The points the pool gets back, soonest first, accounts resetting together summed: an unused account frees nothing. */
 function resetSteps(windows: { at: string | null; pct: number }[]): ResetStep[] {
 	const steps: ResetStep[] = []
