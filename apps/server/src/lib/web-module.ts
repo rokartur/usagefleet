@@ -8,6 +8,19 @@ import { httpError, requireAdmin, requireUser } from './session'
 /** Content type the web client's Eden `onResponse` decodes with seroval's `fromJSON`. */
 export const SEROVAL_JSON = 'application/x-seroval+json'
 
+/** Content type of an answer that is plain JSON. Not `application/json`: Eden turns date-like
+ *  strings of that into Dates, and a usage row's day is one. */
+export const PLAIN_JSON = 'application/x-plain+json'
+
+/** Call in a route that returns megabytes of rows without a Date, Map or undefined: seroval takes
+ *  ten times as long as JSON on both ends. A tab from before this existed does not accept it and
+ *  still gets seroval. */
+export function answerPlainJson({ request, set }: { request: Request; set: { headers: Record<string, unknown> } }) {
+	if (request.headers.get('accept')?.includes(PLAIN_JSON)) {
+		set.headers['content-type'] = PLAIN_JSON
+	}
+}
+
 /** The session cookie is SameSite=Lax and rides along from a sibling subdomain, so a
  *  cookie-authenticated route answers only requests the app itself made. */
 export function assertSameOrigin(request: Request) {
@@ -29,11 +42,13 @@ export function assertSameOrigin(request: Request) {
 export function webModule<const Prefix extends string>(prefix: Prefix) {
 	return new Elysia<Prefix>({ prefix })
 		.onBeforeHandle(({ request }) => assertSameOrigin(request))
-		.mapResponse(({ request, responseValue }) => {
+		.mapResponse(({ request, responseValue, set }) => {
 			if (responseValue instanceof Response) {
 				return
 			}
-			return serovalResponse(request, JSON.stringify(toJSON(responseValue)))
+			return set.headers['content-type'] === PLAIN_JSON
+				? encodedResponse(request, JSON.stringify(responseValue), PLAIN_JSON)
+				: encodedResponse(request, JSON.stringify(toJSON(responseValue)), SEROVAL_JSON)
 		})
 }
 
@@ -42,11 +57,11 @@ const GZIP_MIN_CHARS = 1024
 
 const gzipOffThread = promisify(gzip)
 
-// Gzipped here: Cloudflare compresses a fixed list of content types, and SEROVAL_JSON is
-// not on it. The all-time history is megabytes of it, and gzipSync would hold every
+// Gzipped here: Cloudflare compresses a fixed list of content types, and neither of these is
+// on it. The all-time history is megabytes of it, and gzipSync would hold every
 // other request for the 50 ms it takes.
-async function serovalResponse(request: Request, body: string) {
-	const headers = { 'cache-control': 'no-store', 'content-type': SEROVAL_JSON, vary: 'accept-encoding' }
+async function encodedResponse(request: Request, body: string, contentType: string) {
+	const headers = { 'cache-control': 'no-store', 'content-type': contentType, vary: 'accept-encoding' }
 	if (body.length < GZIP_MIN_CHARS || !request.headers.get('accept-encoding')?.includes('gzip')) {
 		return new Response(body, { headers })
 	}
