@@ -473,7 +473,7 @@ function AccountCard({
 						type='button'
 						aria-pressed={shown}
 						onClick={() => onSelect(accountKey(owner))}
-						className='focus-visible:after:ring-ring/30 min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:ring-3'
+						className='min-w-0 truncate text-left font-medium after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:ring-3 focus-visible:after:ring-ring/30'
 					>
 						{accountName(a)}
 					</button>
@@ -724,7 +724,7 @@ function GroupBoard({
 														aria-expanded={picked === key}
 														aria-controls={`${detailId} ${panelId}`}
 														onClick={() => setPicked(on ? '' : key)}
-														className='focus-visible:after:ring-ring/30 flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-3 focus-visible:after:ring-inset'
+														className='flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-3 focus-visible:after:ring-ring/30 focus-visible:after:ring-inset'
 													>
 														<GroupDot color={g.color} />
 														<span className='truncate font-medium'>{g.name}</span>
