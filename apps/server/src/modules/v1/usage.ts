@@ -4,8 +4,9 @@ import { POOL_UUID_PREFIX } from '@usagefleet/shared/usage/fold'
 import { type } from 'arktype'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../../db'
-import { claudeAccounts, devices, usageEvents } from '../../db/schema'
+import { claudeAccounts, devices } from '../../db/schema'
 import { collectorDomain, visibleAccount } from '../../lib/collector-domain'
+import { insertUsage } from '../../lib/data'
 import { authenticateDevice } from '../../lib/device-auth'
 import { deviceWithinLimit, overDeviceLimit } from '../../lib/device-limit'
 import { readJsonCapped, reserveRows, rowsExhausted, tooMany } from '../../lib/rate-limit'
@@ -190,11 +191,7 @@ export async function POST(req: Request) {
 		}
 		let storedTokens = 0
 		try {
-			const inserted = await db
-				.insert(usageEvents)
-				.values(rows)
-				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
-				.returning({ uuid: usageEvents.uuid })
+			const inserted = await insertUsage(rows)
 			accepted = inserted.length
 			// A duplicate row books nothing, so it spends nothing: a collector resending a batch is ordinary.
 			const stored = new Set(inserted.map(r => r.uuid))

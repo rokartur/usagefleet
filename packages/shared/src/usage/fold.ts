@@ -15,6 +15,10 @@ function bookedByPool(e: UsageRecord): boolean {
 	return e.uuid.startsWith(POOL_UUID_PREFIX)
 }
 
+/** One row per logical message. Only the fold sets `startedAt` on every row, so code that sums
+ *  asks for this type and a raw row does not compile. */
+export type FoldedRecord = UsageRecord & { startedAt: Date }
+
 /** Whether `e` replaces `prev` as its logical message's row. */
 function outranks(e: UsageRecord, prev: UsageRecord): boolean {
 	const pooled = bookedByPool(e)
@@ -40,8 +44,14 @@ function outranks(e: UsageRecord, prev: UsageRecord): boolean {
  * started (see `anchorTs`). Idempotent: refolding SQL-folded rows keeps the
  * earlier of the two starts.
  */
-export function foldEvents(events: UsageRecord[]): UsageRecord[] {
-	const byKey = new Map<string, UsageRecord>()
+export function foldEvents(events: UsageRecord[]): FoldedRecord[] {
+	const byKey = new Map<string, FoldedRecord>()
+	foldInto(byKey, events)
+	return [...byKey.values()]
+}
+
+/** {@link foldEvents} into rows folded before. Folding the same rows in again changes nothing. */
+export function foldInto(byKey: Map<string, FoldedRecord>, events: UsageRecord[]) {
 	const startOf = (e: UsageRecord) => (e.startedAt ?? e.ts).getTime()
 	for (const e of events) {
 		const key = e.messageId ? `m:${e.messageId}::${e.requestId ?? ''}` : `u:${e.uuid}`
@@ -50,7 +60,6 @@ export function foldEvents(events: UsageRecord[]): UsageRecord[] {
 		const startedAt = new Date(prev ? Math.min(startOf(prev), startOf(e)) : startOf(e))
 		byKey.set(key, { ...best, startedAt })
 	}
-	return [...byKey.values()]
 }
 
 /** Sum anything carrying the four token counts — folded records or pre-bucketed

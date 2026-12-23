@@ -1,4 +1,4 @@
-import type { BucketWeights, Calibration, UsageRecord } from '@usagefleet/shared/usage'
+import type { BucketWeights, Calibration, FoldedRecord } from '@usagefleet/shared/usage'
 import { describe, expect, it } from 'vitest'
 import {
 	buildPastWindows,
@@ -169,12 +169,13 @@ const ev = (groupId: string | null, model: string, inputTokens: number, at = new
 		model,
 		outputTokens: 0,
 		requestId: null,
+		startedAt: at,
 		ts: at,
 		uuid: `u${seq}`,
-	} satisfies UsageRecord
+	} satisfies FoldedRecord
 }
 
-const split = (events: UsageRecord[], officialPct: number) => splitByShare(events, WIN_START, NOW, officialPct)
+const split = (events: FoldedRecord[], officialPct: number) => splitByShare(events, WIN_START, NOW, officialPct)
 
 describe(splitByShare, () => {
 	it('weighs each group by cost, not by token count', () => {
@@ -226,13 +227,6 @@ describe(splitByShare, () => {
 		)
 		expect(s.get('a')).toBeUndefined()
 		expect(s.get('b')?.exactPct).toBeCloseTo(50, 6)
-	})
-
-	it('folds streamed segments instead of summing them', () => {
-		// Two rows of one logical message: the largest wins, they do not add up.
-		const a = ev('a', 'claude-sonnet-4', 400_000)
-		const b = { ...ev('a', 'claude-sonnet-4', 1_000_000), messageId: a.messageId, requestId: a.requestId }
-		expect(split([a, b], 50).get('a')?.tokens).toBe(1_000_000)
 	})
 
 	it('keys loose devices under null rather than dropping them', () => {

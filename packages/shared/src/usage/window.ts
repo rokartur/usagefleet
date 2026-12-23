@@ -127,7 +127,7 @@ export function windowSpans(
 	return spans.slice(0, count)
 }
 
-export function filterByWindow(events: UsageRecord[], start: Date, end: Date): UsageRecord[] {
+export function filterByWindow<E extends UsageRecord>(events: E[], start: Date, end: Date): E[] {
 	const s = start.getTime()
 	const e = end.getTime()
 	return events.filter(x => {

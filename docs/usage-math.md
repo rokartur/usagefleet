@@ -29,6 +29,26 @@ SQL aggregates do the same fold in-database (`loadRecentEvents`,
 (the pool's row, then the largest total, then the earliest). If you write a new query over
 `usage_event`, copy that shape.
 
+Code that sums asks for `usage/fold.ts::FoldedRecord`, which only the fold makes, so a raw row
+does not compile there.
+
+### A finished period is folded once
+
+Rows are only ever added to `usage_event`, so what a past day or window folds to is kept in the
+process (`lib/closed-usage.ts`) and only the end that still moves is read again: today and
+yesterday for the history (`dailyRows()`), the windows that ended in the last day
+(`loadWindowAggregates()`), the last ten minutes for the live split and the guard
+(`recentEvents()`). A restart costs each user one full fold, in chunks of a week.
+
+- A range is folded with a day of rows on both sides (`lib/closed-usage.ts::FOLD_REACH_MS`), and a
+  message counts in the range its largest row is in. Two rows of one message more than a day
+  apart would count twice; a response does not stream that long.
+- **Invariant:** every write to `usage_event` goes through `insertUsage()`, which forgets the days
+  and windows a late row lands in (`forgetClosedUsage()`). An insert beside it leaves a machine
+  that was offline out of the history until the next restart.
+- **Invariant:** a write that moves a device to another group or deletes a group calls
+  `forgetAllClosedUsage()`: rows with no group of their own read the device's current one.
+
 ## Token vocabulary
 
 - **total** = input + output + cache_creation + cache_read.

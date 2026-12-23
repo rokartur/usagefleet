@@ -1,4 +1,5 @@
-import { billableTokens, foldEvents, sumTokens } from './fold'
+import { billableTokens, sumTokens } from './fold'
+import type { FoldedRecord } from './fold'
 import { costUsd, versionParts } from './pricing'
 import type { TokenTotals, UsageRecord } from './types'
 
@@ -59,15 +60,14 @@ export interface ModelUsage {
 }
 
 /**
- * Break a set of events down by model. Folds streamed segments FIRST (one model
- * per logical message), then groups the folded rows by model and sums each.
+ * Break folded messages down by model and sum each.
  * Sorted by billable tokens desc, with total tokens as a tiebreaker.
  */
-export function modelBreakdown(events: UsageRecord[]): ModelUsage[] {
+export function modelBreakdown(events: FoldedRecord[]): ModelUsage[] {
 	// Key by the raw id ("unknown" when absent), but keep the original (possibly
 	// null) model so the label reads "Unknown" rather than the literal key.
 	const byModel = new Map<string, { model: string | null; evs: UsageRecord[] }>()
-	for (const e of foldEvents(events)) {
+	for (const e of events) {
 		const key = e.model ?? 'unknown'
 		const cur = byModel.get(key)
 		if (cur) {

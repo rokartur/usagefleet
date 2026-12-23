@@ -45,6 +45,9 @@ already does the thing; a second copy drifts from the first. A row reads
 | Hand a request to better-auth | `lib/rate-limit.ts::withoutForgedIp`: its throttle believes a lone `X-Forwarded-For` |
 | Fold usage rows in SQL | `lib/data.ts::FOLD_KEY`, ordered by `lib/data.ts::FOLD_ORDER` (it ranks by `lib/data.ts::ROW_TOTAL`) |
 | The group of a usage row | `lib/data.ts::GROUP_ID` |
+| Store usage rows | `lib/data.ts::insertUsage`, the only writer |
+| The folded messages of the last week, daily aggregates | `lib/data.ts::recentEvents`, `lib/data.ts::dailyRows` |
+| Answer megabytes of rows | `lib/web-module.ts::answerPlainJson` |
 | The groups of a split, enforced blocking applied | `lib/data.ts::loadSplitGroups` |
 | Which groups hold a slice, and a share read against it | `lib/data.ts::slottedGroups`, `lib/data.ts::groupBudgetPct` |
 | Split an official percentage across groups | `lib/data.ts::splitByShare` |

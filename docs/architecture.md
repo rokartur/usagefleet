@@ -66,7 +66,8 @@ on :3001.
   same-origin only (`Sec-Fetch-Site`, else `Origin`), a session for every route of
   `userModule` (401) and `ADMIN_EMAILS` for `adminModule` (403). Responses are encoded
   with seroval so a `Date` or `undefined` reaches the browser as itself, and gzipped in
-  `webModule` itself: no proxy in front compresses that content type. Form posts are
+  `webModule` itself: no proxy in front compresses that content type. The usage history goes out
+  as plain JSON instead (`answerPlainJson()`), ten times cheaper on both ends. Form posts are
   read with `request.formData()` (`parse: 'none'`), JSON bodies are validated by arktype.
   The dashboard reads its live cards and navigation state from `/api/web/dashboard/live`.
   History and past windows load separately after render. Older tabs still use
@@ -88,7 +89,8 @@ Data access is layered so routes stay thin:
 | limits | `lib/device-limit.ts` | the per-account device limit |
 | guards | `lib/rate-limit.ts`, `lib/device-auth.ts`, `lib/device-token.ts` | trust boundary |
 
-`lib/promise-cache.ts` collapses concurrent identical loads (in-process only).
+`lib/promise-cache.ts` collapses concurrent identical loads, and `lib/closed-usage.ts` keeps what
+finished days and windows fold to ([`usage-math.md`](usage-math.md)). Both are in-process only.
 `lib/flags.ts` reads the env switches: `ALLOW_SIGNUP` and the `ADMIN_EMAILS` list.
 
 ## Web client (`apps/web/src`)
@@ -393,7 +395,7 @@ address.
 
 ## One instance
 
-Rate limits (`lib/rate-limit.ts`), the promise cache, the reset push sweep and the
+Rate limits (`lib/rate-limit.ts`), the promise cache, the closed usage, the reset push sweep and the
 pool's session pins and token refreshes live in the server process. Two instances
 refreshing one Claude token would log the account out, so add a shared store before
 running replicas.
