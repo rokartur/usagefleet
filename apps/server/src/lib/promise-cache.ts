@@ -5,7 +5,10 @@
  * share it instead of stampeding the source — the case that matters here, since
  * both users (the all-time history scan, and the live dashboard behind both the
  * 5s poll and the collector's per-prompt guard) are expensive things a burst of
- * tabs or devices asks for at once.
+ * tabs or devices asks for at once. A flight still running is shared however old
+ * it is: a cold load can outlast a short ttl, and a second one beside it takes
+ * the same connections to compute the same answer. The statement timeout ends a
+ * stuck one.
  *
  * A rejected entry is evicted as soon as it settles, so one blip cannot serve a
  * stuck error for the rest of the window. Expired entries are pruned on the way
@@ -17,31 +20,35 @@
  * replica simply means a second flight.
  */
 export function createPromiseCache<K, V>(ttlMs: number, load: (key: K) => Promise<V>) {
-	const entries = new Map<K, { at: number; value: Promise<V> }>()
+	const entries = new Map<K, { at: number; pending: boolean; value: Promise<V> }>()
+
+	const settle = async (key: K, entry: { pending: boolean; value: Promise<V> }) => {
+		try {
+			await entry.value
+			entry.pending = false
+		} catch {
+			// The caller holds the same promise and sees the error.
+			entries.delete(key)
+		}
+	}
 
 	const get = (key: K): Promise<V> => {
 		const now = Date.now()
 		const hit = entries.get(key)
-		if (hit && now - hit.at < ttlMs) {
+		if (hit && (hit.pending || now - hit.at < ttlMs)) {
 			return hit.value
 		}
 
 		for (const [k, entry] of entries) {
-			if (now - entry.at >= ttlMs) {
+			if (!entry.pending && now - entry.at >= ttlMs) {
 				entries.delete(k)
 			}
 		}
 
-		const value = load(key)
-		entries.set(key, { at: now, value })
-		// Compare identity, not presence: a newer flight may already have replaced
-		// this entry by the time a slow rejection lands, and it must not be evicted.
-		value.catch(() => {
-			if (entries.get(key)?.value === value) {
-				entries.delete(key)
-			}
-		})
-		return value
+		const entry = { at: now, pending: true, value: load(key) }
+		entries.set(key, entry)
+		void settle(key, entry)
+		return entry.value
 	}
 
 	// `size` exists so the prune above is testable at all: every other effect of
