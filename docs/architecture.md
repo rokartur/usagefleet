@@ -204,6 +204,11 @@ window open and hold the group's block with it. And a post never writes the perc
 account connected to the pool: the server reads those from the provider itself, so the post only
 binds the device to the account and asks for a fresh reading.
 
+A window missing from a reading keeps its last value, because Anthropic drops one on a hiccup. An
+account can also lose its 5h window for good: `limits[]` then lists no `session` entry, and both
+readers (the collector and `oauthUsageReading()`) say so with `noFiveHourWindow`. The stored
+window is cleared once it is over (`lib/data.ts::endedFiveHour`), and the account shows weekly only.
+
 Every route outside `/api/v1/` is refused a body over a few hundred kilobytes before anything reads
 it (`oversizedWebBody()` in `lib/rate-limit.ts`). Elysia and better-auth parse a body before the
 session is known, so without it an anonymous request would make the server buffer the listener's

@@ -20,6 +20,8 @@ import {
 } from '@/lib/actions'
 
 interface Windows {
+	/** False once Anthropic took the 5h window off the account: fiveHourPct then reads 0 and means nothing. */
+	hasFiveHour: boolean
 	fiveHourPct: number
 	sevenDayPct: number
 }
@@ -82,7 +84,7 @@ export function PoolAccounts({ pool }: { pool: PoolView }) {
 												{t(`provider.${account.provider}`)}
 												{/* xAI reports no windows, so a Grok account has no percentages to show. */}
 												{account.provider !== 'grok' &&
-													` · ${t('windows', {
+													` · ${t(account.hasFiveHour ? 'windows' : 'windowsWeek', {
 														fiveHour: formatPct(account.fiveHourPct),
 														sevenDay: formatPct(account.sevenDayPct),
 													})}`}
@@ -112,7 +114,7 @@ export function PoolAccounts({ pool }: { pool: PoolView }) {
 						.filter(used => used.provider !== 'grok')
 						.map(used => (
 							<span key={used.provider}>
-								{t('total', {
+								{t(used.hasFiveHour ? 'total' : 'totalWeek', {
 									capacity: formatPct(used.count * 100),
 									fiveHour: formatPct(used.fiveHourPct),
 									provider: t(`provider.${used.provider}`),
