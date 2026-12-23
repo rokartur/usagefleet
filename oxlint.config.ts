@@ -17,6 +17,11 @@ const houseOverrides = defineConfig({
 				// Fixtures have a known shape, so `rows[0]!.total` beats a guard per assertion.
 				'typescript/no-non-null-assertion': 'off',
 				'vitest/max-expects': 'off',
+				'vitest/padding-around-after-each-blocks': 'off',
+				'vitest/padding-around-before-all-blocks': 'off',
+				'vitest/padding-around-before-each-blocks': 'off',
+				'vitest/padding-around-describe-blocks': 'off',
+				'vitest/padding-around-expect-groups': 'off',
 				'vitest/require-mock-type-parameters': 'off',
 				'vitest/require-top-level-describe': 'off',
 			},

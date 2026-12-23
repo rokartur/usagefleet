@@ -36,14 +36,14 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # Pinned with packageManager in package.json: the job that publishes to npm runs no tool it did not name.
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       # Matches release.yml: oxlint strips types off oxlint.config.ts natively
       # and needs >=22.18.
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
 
       # @rokartur/ui is private on GitHub Packages; NPM_TOKEN is a read:packages classic PAT.
       # Written for the install alone and removed with it: lint, tests and the build run

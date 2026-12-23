@@ -10,7 +10,7 @@
 # ---- deps: workspace install (incl dev) for the build ----
 # Base images are pinned by digest: the published image is what self-hosted servers pull, so its
 # base must not change between two builds of one commit. Dependabot (.github/dependabot.yml) moves the pins.
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS deps
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS deps
 WORKDIR /repo
 # Manifests only, so a source-only change reuses this layer.
 COPY package.json bun.lock .npmrc ./
@@ -32,7 +32,7 @@ EXPOSE 3000
 CMD ["sh", "-c", "bun install --frozen-lockfile && bun run db:migrate && exec bun run --parallel dev:server dev:web"]
 
 # ---- builder: the web client's static build + the server and migrator bundled to plain JS ----
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS builder
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS builder
 WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
 COPY . .
@@ -47,7 +47,7 @@ COPY --from=builder /repo/apps/web/dist /srv
 EXPOSE 3000
 
 # ---- runner: Bun, no node_modules (the bundles carry every dependency), non-root ----
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS runner
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
