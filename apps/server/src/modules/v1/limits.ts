@@ -8,6 +8,7 @@ import { acceptsEmail, collectorDomain, visibleAccount } from '../../lib/collect
 import {
 	freezeClosedWindows,
 	deviceBlock,
+	endedFiveHour,
 	getLiveDashboards,
 	limitDashboard,
 	loadGuardSwitches,
@@ -281,12 +282,7 @@ export async function POST(req: Request) {
 					hiddenAt: null,
 					...(identity?.email ? { email: identity.email } : {}),
 					...(identity?.org ? { orgName: identity.org } : {}),
-					// Cleared only once the stored 5h window is over, so one odd payload mid-window
-					// cannot hide a Max account's live session meter.
-					...(b.noFiveHourWindow && {
-						fiveHourPct: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourPct} END`,
-						fiveHourResetsAt: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourResetsAt} END`,
-					}),
+					...(b.noFiveHourWindow && endedFiveHour),
 				},
 			})
 			.returning({

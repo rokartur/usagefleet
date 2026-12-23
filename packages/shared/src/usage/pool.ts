@@ -181,7 +181,18 @@ export function oauthUsageReading(body: unknown) {
 		sevenDayPct: seven.pct,
 		sevenDayResetsAt: seven.resetsAt,
 		modelLimits: oauthModelLimits(root.limits),
+		noFiveHourWindow: five.pct === null && listsNoSessionLimit(root.limits),
 	}
+}
+
+/** Anthropic can take the 5h window off an account and leave the weekly one. Same rule as the collector's
+ *  `listsNoSessionLimit`: an empty `limits[]` says nothing either way. */
+function listsNoSessionLimit(limits: unknown) {
+	return (
+		Array.isArray(limits) &&
+		limits.length > 0 &&
+		!limits.some(l => typeof l === 'object' && l !== null && 'kind' in l && l.kind === 'session')
+	)
 }
 
 /** The per-model caps in oauth/usage's `limits[]` ("Fable · 24% used"), keyed like the collector's

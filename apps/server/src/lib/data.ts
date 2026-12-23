@@ -1854,6 +1854,13 @@ export interface WindowHistoryDTO {
 /** Half a year: past the sixteen weekly windows the past-windows card reads back, with room to spare. */
 const SAMPLE_KEEP_MS = 26 * SEVEN_D_MS
 
+/** The 5h columns of an account Anthropic says has no 5h window. Cleared only once the stored window
+ *  is over, so one odd payload mid-window cannot hide a live session meter. */
+export const endedFiveHour = {
+	fiveHourPct: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourPct} END`,
+	fiveHourResetsAt: sql`CASE WHEN ${claudeAccounts.fiveHourResetsAt} > now() THEN ${claudeAccounts.fiveHourResetsAt} END`,
+}
+
 /** Record the utilization Claude reports for the window that is open right now.
  *  Kept at its maximum per window: reports are sampled, so the last one before
  *  a window closes is not necessarily the highest. No-ops without a pct or a
