@@ -174,6 +174,7 @@ describe(oauthUsageReading, () => {
 			fiveHourPct: 12.3,
 			fiveHourResetsAt: '2026-03-10T15:00:00.000Z',
 			modelLimits: [],
+			noFiveHourWindow: false,
 			sevenDayPct: 43,
 			sevenDayResetsAt: '2026-03-14T15:00:00.000Z',
 		})
@@ -184,9 +185,23 @@ describe(oauthUsageReading, () => {
 			fiveHourPct: null,
 			fiveHourResetsAt: null,
 			modelLimits: [],
+			noFiveHourWindow: false,
 			sevenDayPct: null,
 			sevenDayResetsAt: null,
 		})
+	})
+
+	it('tells an account that lost its 5h window from a payload that dropped it', () => {
+		const seven_day = { resets_at: '2026-03-14T15:00:00Z', utilization: 3 }
+		const weekly = { group: 'weekly', kind: 'weekly_all', percent: 3, scope: null }
+		const session = { group: 'session', kind: 'session', percent: 0, scope: null }
+		const lost = (body: object) => oauthUsageReading({ five_hour: null, seven_day, ...body }).noFiveHourWindow
+
+		expect(lost({ limits: [weekly] })).toBeTruthy()
+		expect(lost({ limits: [session, weekly] })).toBeFalsy()
+		expect(lost({ limits: [] })).toBeFalsy()
+		expect(lost({})).toBeFalsy()
+		expect(lost({ five_hour: { utilization: 0 }, limits: [weekly] })).toBeFalsy()
 	})
 
 	it('reads model-scoped caps from limits[] and skips account-wide ones', () => {

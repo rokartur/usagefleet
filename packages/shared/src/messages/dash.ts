@@ -368,7 +368,9 @@ const en = {
 		reset: 'resets {clock}',
 		title: 'Account pool',
 		total: '{provider}: 5h {fiveHour} of {capacity} · 7d {sevenDay} of {capacity}',
+		totalWeek: '{provider}: 7d {sevenDay} of {capacity}',
 		windows: '5h {fiveHour} · 7d {sevenDay}',
+		windowsWeek: '7d {sevenDay}',
 	},
 	reset: {
 		back: '+{pct} back',
@@ -860,7 +862,9 @@ const pl: typeof en = {
 		reset: 'reset {clock}',
 		title: 'Pula kont',
 		total: '{provider}: 5h {fiveHour} z {capacity} · 7d {sevenDay} z {capacity}',
+		totalWeek: '{provider}: 7d {sevenDay} z {capacity}',
 		windows: '5h {fiveHour} · 7d {sevenDay}',
+		windowsWeek: '7d {sevenDay}',
 	},
 	reset: {
 		back: '+{pct} wraca',

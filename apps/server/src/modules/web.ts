@@ -160,6 +160,7 @@ async function poolView(userId: string) {
 	const providers = ['claude', 'codex', 'grok'] as const
 	return {
 		accounts: accounts.map(a => ({
+			hasFiveHour: a.fiveHourPct !== null,
 			id: a.id,
 			name: a.email ?? a.orgName ?? a.id,
 			provider: a.provider,
@@ -176,6 +177,7 @@ async function poolView(userId: string) {
 						{
 							manual: own.some(a => a.poolPriority !== null),
 							count: own.length,
+							hasFiveHour: own.some(a => a.fiveHourPct !== null),
 							provider,
 							...poolUsed(own, now),
 						},

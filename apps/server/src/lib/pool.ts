@@ -26,6 +26,7 @@ import type { Device, StoredModelLimit } from '../db/schema'
 import { chatFromMessage, chatFromResponse, createChatStream } from './chat-completions'
 import { cliVersion } from './cli-version'
 import {
+	endedFiveHour,
 	freezeClosedWindows,
 	groupBlock,
 	forModel,
@@ -648,7 +649,11 @@ function recordReading(account: PoolAccount, device: Device, headers: Headers) {
 type Reading = NonNullable<ReturnType<typeof readingOf>>
 
 /** Stores one account's windows the way a collector's limits post does. */
-async function storeReading(account: PoolAccount, reading: Reading & { modelLimits?: StoredModelLimit[] }, now: Date) {
+async function storeReading(
+	account: PoolAccount,
+	reading: Reading & { modelLimits?: StoredModelLimit[]; noFiveHourWindow?: boolean },
+	now: Date,
+) {
 	const windows = reportedWindows(reading)
 	// Same keep-last-good rule as the collector's post: an empty set must not wipe the stored caps.
 	const modelLimits = reading.modelLimits?.length ? reading.modelLimits : null
@@ -657,6 +662,7 @@ async function storeReading(account: PoolAccount, reading: Reading & { modelLimi
 			.update(claudeAccounts)
 			.set({
 				...windows,
+				...(reading.noFiveHourWindow && endedFiveHour),
 				...(modelLimits && { modelLimits }),
 				limitSource: 'sub',
 				limitsReportedAt: now,
