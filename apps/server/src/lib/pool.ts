@@ -21,7 +21,7 @@ import type { PoolProvider } from '@usagefleet/shared/usage/pool'
 import { type } from 'arktype'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { db } from '../db'
-import { claudeAccounts, deviceAccounts, devices, usageEvents, userSettings } from '../db/schema'
+import { claudeAccounts, deviceAccounts, devices, userSettings } from '../db/schema'
 import type { Device, StoredModelLimit } from '../db/schema'
 import { chatFromMessage, chatFromResponse, createChatStream } from './chat-completions'
 import { cliVersion } from './cli-version'
@@ -31,6 +31,7 @@ import {
 	groupBlock,
 	forModel,
 	getLiveDashboards,
+	insertUsage,
 	loadGuardSwitches,
 	loadRollingCostBlock,
 	configuredSlice,
@@ -197,9 +198,8 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 				: {}
 		const group = device.groupId === null ? undefined : pool?.groups.find(g => g.groupId === device.groupId)
 		return relay(res, call, { ...windows, ...groupHeaders(windows, group) }, req.signal, usage =>
-			db
-				.insert(usageEvents)
-				.values({
+			insertUsage([
+				{
 					...usage,
 					claudeAccountId: account.id,
 					deviceId: device.id,
@@ -211,8 +211,8 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 					ts: new Date(),
 					userId: device.userId,
 					uuid: `${POOL_UUID_PREFIX}${usage.messageId}`,
-				})
-				.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] }),
+				},
+			]),
 		)
 	}
 	return (

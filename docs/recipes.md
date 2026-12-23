@@ -51,6 +51,8 @@ user's row id and see it change nothing.
 3. A row's group is `lib/data.ts::GROUP_ID`, its account is
    `usage_event.claude_account_id`. Never join to the device's group or account of today.
 4. Filter by `user_id` and a `ts` range: that pair is the index a dashboard query rides.
+5. On a page or a poll, do not fold a finished period again on every request:
+   [usage-math.md](usage-math.md), "A finished period is folded once".
 
 Check: `cd apps/server && bunx vitest run`. For a query on a hot page, also the bench in
 [`loadtest/README.md`](../loadtest/README.md).

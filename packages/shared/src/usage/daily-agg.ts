@@ -5,8 +5,7 @@ import { utcDay } from './chart'
  * (UTC calendar day × group × model) cell. Produced DB-side by
  * `loadDailyAggregates` (folding is applied in SQL), so the scanned range
  * collapses to a small set of rows the dashboard can sum cheaply. The scan
- * itself is not cheap: per-request callers pass its `since` bound, and only
- * `getHistory` goes all-time, from behind a cache.
+ * itself is not cheap: a closed day is folded once and held in memory.
  */
 export interface DailyAggRow {
 	/** UTC day, "YYYY-MM-DD". */

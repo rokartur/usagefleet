@@ -11,7 +11,7 @@ import {
 	filterByWindow,
 	EARLY_RESET_DROP_PCT,
 	fitCalibration,
-	foldEvents,
+	foldInto,
 	LIMITS_STALE_MS,
 	MERGE_INTERVAL_MS,
 	mergePoints,
@@ -23,6 +23,7 @@ import {
 	refreshPrices,
 	sinceEarlyReset,
 	sumTokens,
+	utcDay,
 	weekWindowStart,
 	weightedCost,
 	windowSpans,
@@ -31,6 +32,7 @@ import type {
 	BucketWeights,
 	Calibration,
 	DailyAggRow,
+	FoldedRecord,
 	FrozenGroupSplit,
 	ModelUsage,
 	SessionProjection,
@@ -60,6 +62,15 @@ import type {
 	PointWindow,
 	StoredModelLimit,
 } from '../db/schema'
+import {
+	closedUsage,
+	DAY_MS,
+	FOLD_REACH_MS,
+	forgetAllClosedUsage,
+	forgetClosedUsage,
+	isClosed,
+	SETTLED_MS,
+} from './closed-usage'
 import { visibleAccount } from './collector-domain'
 import { createPromiseCache } from './promise-cache'
 import { reserveRows } from './rate-limit'
@@ -115,8 +126,85 @@ export async function ensureSettings(userId: string) {
 	)
 }
 
+/** The only writer of `usage_event`: a row that lands in a period already folded has to clear it.
+ *  All rows are one user's. Returns the uuids stored, without the duplicates. */
+export async function insertUsage(rows: (typeof usageEvents.$inferInsert)[]) {
+	try {
+		return await db
+			.insert(usageEvents)
+			.values(rows)
+			.onConflictDoNothing({ target: [usageEvents.userId, usageEvents.uuid] })
+			.returning({ uuid: usageEvents.uuid })
+	} finally {
+		// On an error too: a connection lost after the commit still stored them.
+		const times = rows.map(r => r.ts.getTime())
+		forgetClosedUsage(rows[0].userId, Math.min(...times), Math.max(...times))
+	}
+}
+
+/** `run` over `items`, two at a time: a cold load must leave connections of the pool to others. */
+async function inBatches<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<R[]> {
+	const out: R[] = []
+	for (let i = 0; i < items.length; i += 2) {
+		out.push(...(await Promise.all(items.slice(i, i + 2).map(run))))
+	}
+	return out
+}
+
+/** Longest stretch one query folds: bounded, so an account's whole history never meets the
+ *  statement timeout however long it gets. */
+const FOLD_CHUNK_MS = 7 * DAY_MS
+
+/** What {@link recentEvents} holds: the longest look-back of the jobs that read it, a closed week and a day. */
+const RECENT_KEEP_MS = 8 * DAY_MS + 60 * 60 * 1000
+
 /**
- * Folded events for a user at or after `cutoff`, joined to their device's group.
+ * The user's folded messages since `since`, oldest first. Read from memory: the live dashboards ask
+ * every five seconds and the guard before every prompt, and only the last {@link SETTLED_MS} can
+ * have changed, so that is all a call reads from the database.
+ */
+async function recentEvents(userId: string, since: Date): Promise<FoldedRecord[]> {
+	const held = closedUsage(userId)
+	const now = Date.now()
+	const keepFrom = Math.min(since.getTime(), now - RECENT_KEEP_MS)
+	const recent =
+		held.recent && held.recent.from <= keepFrom
+			? held.recent
+			: { byKey: new Map<string, FoldedRecord>(), from: keepFrom, to: keepFrom }
+	const starts: number[] = []
+	for (let t = recent.to; t < now; t += DAY_MS) {
+		starts.push(t)
+	}
+	const slices = await inBatches(starts, t =>
+		loadRecentEvents(userId, new Date(t), t + DAY_MS < now ? new Date(t + DAY_MS) : undefined),
+	)
+	// A caller with a shorter look-back trimmed the shared rows meanwhile.
+	if (recent.from > keepFrom) {
+		return recentEvents(userId, since)
+	}
+	for (const slice of slices) {
+		foldInto(
+			recent.byKey,
+			slice.toSorted((a, b) => a.ts.getTime() - b.ts.getTime()),
+		)
+	}
+	const events: FoldedRecord[] = []
+	for (const [key, e] of recent.byKey) {
+		const at = e.ts.getTime()
+		if (at < keepFrom) {
+			recent.byKey.delete(key)
+		} else if (at >= since.getTime()) {
+			events.push(e)
+		}
+	}
+	recent.from = keepFrom
+	recent.to = now - SETTLED_MS
+	held.recent = recent
+	return events
+}
+
+/**
+ * Folded events for a user from `cutoff` up to `until`, joined to their device's group.
  *
  * The fold — collapse streamed segments to the largest row per logical message,
  * see fold.ts — runs IN SQL, the same DISTINCT ON as `loadDailyAggregates`.
@@ -124,21 +212,13 @@ export async function ensureSettings(userId: string) {
  * an order of magnitude above its message count, and this is a per-request path
  * (the 5s dashboard poll, plus the collector guard on every prompt): folding in
  * Node meant shipping every segment over the wire to throw most of them away.
+ * {@link recentEvents} folds the slices together, so a message cut by a bound is whole again.
  *
  * Per-message is as far as this can aggregate. The callers slice these rows by
  * several different windows (5h, weekly, one per model limit) and weigh them by
  * per-model cost, so they need the timestamp and model of each message.
- *
- * Callers still fold; see the note at that call site for why.
  */
-export async function loadRecentEvents(
-	userId: string,
-	cutoff: Date,
-	// Scopes to one account's view with the same rule the live split applies
-	// (see accountFilterSql), absorption included — a narrower filter here would
-	// fit calibration on fewer events than the split weighs.
-	view?: { account: { id: string } | null; absorbsUnstamped: boolean },
-): Promise<UsageRecord[]> {
+async function loadRecentEvents(userId: string, cutoff: Date, until?: Date): Promise<FoldedRecord[]> {
 	const result = await db.execute(sql`
     SELECT DISTINCT ON (${FOLD_KEY})
       ${usageEvents.uuid} AS uuid,
@@ -161,7 +241,7 @@ export async function loadRecentEvents(
     JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
     WHERE ${usageEvents.userId} = ${userId}
       AND ${usageEvents.ts} >= ${cutoff.toISOString()}::timestamptz
-      ${view ? sql`AND ${accountFilterSql(view, sql`${usageEvents.claudeAccountId}`)}` : sql``}
+      ${until ? sql`AND ${usageEvents.ts} < ${until.toISOString()}::timestamptz` : sql``}
     ORDER BY ${FOLD_ORDER}
   `)
 
@@ -224,12 +304,11 @@ export async function loadRecentEvents(
  * by the HAVING clause. Days are bucketed in UTC to match the JS day keys
  * (`utcDay` in chart.ts), so a row and its chart bucket can never disagree.
  *
- * `since` bounds the scan (UTC, inclusive). Unbounded, this walks and sorts the
- * account's entire event history, so `cachedDailyRows` is the only caller that
- * omits it — it backs the all-time view, which has no smaller question to ask,
- * and puts a 60s cache in front rather than running the scan per request.
+ * `from` and `until` are UTC midnights. The fold reads {@link FOLD_REACH_MS} past both, so a
+ * message streamed over midnight counts once, on the day of its largest row.
  */
-export async function loadDailyAggregates(userId: string, since?: Date): Promise<DailyAggRow[]> {
+async function loadDailyAggregates(userId: string, from: Date, until?: Date): Promise<DailyAggRow[]> {
+	const reach = (d: Date, ms: number) => new Date(d.getTime() + ms).toISOString()
 	const result = await db.execute(sql`
     WITH folded AS (
       SELECT DISTINCT ON (${FOLD_KEY})
@@ -248,7 +327,8 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       FROM ${usageEvents}
       JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
       WHERE ${usageEvents.userId} = ${userId}
-        ${since ? sql`AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz` : sql``}
+        AND ${usageEvents.ts} >= ${reach(from, -FOLD_REACH_MS)}::timestamptz
+        ${until ? sql`AND ${usageEvents.ts} < ${reach(until, FOLD_REACH_MS)}::timestamptz` : sql``}
       ORDER BY ${FOLD_ORDER}
     )
     SELECT
@@ -265,6 +345,8 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
       sum(coalesce(folded.cache_creation_1h, 0))::bigint AS cache_creation_1h,
       sum(folded.cache_read_tokens)::bigint AS cache_read
     FROM folded
+    WHERE folded.day >= ${utcDay(from)}::date
+      ${until ? sql`AND folded.day < ${utcDay(until)}::date` : sql``}
     -- By the date, not by position 1: that is the formatted text, and hashing a
     -- to_char() per message cost a fifth of the all-time scan in loadtest/.
     GROUP BY folded.day, 2, 3, 4, 5, 6
@@ -302,6 +384,56 @@ export async function loadDailyAggregates(userId: string, since?: Date): Promise
 		outputTokens: Number(r.output),
 		source: r.source,
 	}))
+}
+
+/** Daily aggregates from the UTC day `since`, or from the first event. A closed day is folded once
+ *  and held ({@link closedUsage}); today and yesterday are read again on every call. */
+async function dailyRows(userId: string, since?: Date): Promise<DailyAggRow[]> {
+	const held = closedUsage(userId)
+	const now = Date.now()
+	const first = since ?? (await firstEventDay(userId))
+	if (!first) {
+		return []
+	}
+	// Runs of days nobody folded yet, none longer than a chunk.
+	const runs: { from: number; until: number }[] = []
+	let day = first.getTime()
+	for (; isClosed(day + DAY_MS, now); day += DAY_MS) {
+		if (held.days.has(utcDay(new Date(day)))) {
+			continue
+		}
+		const run = runs.at(-1)
+		if (run?.until === day && day - run.from < FOLD_CHUNK_MS) {
+			run.until += DAY_MS
+		} else {
+			runs.push({ from: day, until: day + DAY_MS })
+		}
+	}
+	const [open] = await Promise.all([
+		loadDailyAggregates(userId, new Date(day)),
+		inBatches(runs, async ({ from, until }) => {
+			const byDay = Map.groupBy(await loadDailyAggregates(userId, new Date(from), new Date(until)), r => r.day)
+			for (let d = from; d < until; d += DAY_MS) {
+				const key = utcDay(new Date(d))
+				held.days.set(key, byDay.get(key) ?? [])
+			}
+		}),
+	])
+	const rows: DailyAggRow[] = []
+	for (let d = first.getTime(); d < day; d += DAY_MS) {
+		rows.push(...(held.days.get(utcDay(new Date(d))) ?? []))
+	}
+	return [...rows, ...open]
+}
+
+async function firstEventDay(userId: string) {
+	const [first] = await db
+		.select({ ts: usageEvents.ts })
+		.from(usageEvents)
+		.where(eq(usageEvents.userId, userId))
+		.orderBy(asc(usageEvents.ts))
+		.limit(1)
+	return first && new Date(`${utcDay(first.ts)}T00:00:00.000Z`)
 }
 
 export interface LiveGroupUsage {
@@ -703,15 +835,15 @@ interface ShareEntry {
  *  say Anthropic actually charges, and shifts events by its measured meter lag.
  *  Absent (or never fitted well enough to keep) the list prices stand. */
 export function splitByShare(
-	events: UsageRecord[],
+	events: FoldedRecord[],
 	windowStart: Date,
 	now: Date,
 	officialPct: number,
 	points?: PctPoint[],
 	calibration?: Calibration | null,
-	keyOf?: (event: UsageRecord) => string | null,
+	keyOf?: (event: FoldedRecord) => string | null,
 ): Map<string | null, ShareEntry> {
-	const byKey = new Map<string | null, UsageRecord[]>()
+	const byKey = new Map<string | null, FoldedRecord[]>()
 	for (const e of filterByWindow(events, windowStart, now)) {
 		const k = keyOf ? keyOf(e) : (e.groupId ?? null)
 		const arr = byKey.get(k)
@@ -729,12 +861,7 @@ export function splitByShare(
 	// slices into attribution intervals.
 	const timeline: { ts: number; key: string | null; cost: number }[] = []
 	let totalCost = 0
-	for (const [k, evs] of byKey) {
-		// Kept even though loadRecentEvents already folds in SQL: this is an exported
-		// function tested over unfolded input, and "never SUM raw rows" fails silently
-		// rather than loudly. foldEvents is idempotent, so on folded input it costs one
-		// Map pass.
-		const folded = foldEvents(evs)
+	for (const [k, folded] of byKey) {
 		const totals = sumTokens(folded)
 		tokensByKey.set(k, billableTokens(totals))
 		totalByKey.set(k, totals.totalTokens)
@@ -745,8 +872,6 @@ export function splitByShare(
 			timeline.push({ cost: c, key: k, ts: anchorTs(e, calibration?.anchor) })
 		}
 		costByKey.set(k, cost)
-		// `folded`, not `evs`: modelBreakdown folds internally anyway, so handing it
-		// the raw list just refolds what the line above already did.
 		modelsByKey.set(k, modelBreakdown(folded))
 		totalCost += cost
 	}
@@ -852,16 +977,6 @@ export async function loadDevicesWithAccounts(userId: string) {
 			.where(eq(devices.userId, userId)),
 	])
 	return withAccountIds(rows, seen)
-}
-
-/** {@link inAccount} over an event's account column, for the raw aggregate
- *  queries that fold in SQL and so can't filter afterwards. */
-function accountFilterSql(view: { account: { id: string } | null; absorbsUnstamped: boolean }, column: SQL): SQL {
-	const id = view.account?.id ?? null
-	if (id === null) {
-		return sql`${column} IS NULL`
-	}
-	return view.absorbsUnstamped ? sql`(${column} = ${id} OR ${column} IS NULL)` : sql`${column} = ${id}`
 }
 
 /**
@@ -1001,8 +1116,8 @@ async function loadLiveDashboard(
 	const myDevices = deviceRows.filter(d => deviceInAccount(view, d))
 	// Usage goes by the account stamped on each event, not the device's current
 	// one: a machine that switched Claude accounts leaves its history behind.
-	const events = allEvents.filter(e => inAccount(view, e.claudeAccountId ?? null))
-	const aggRows = allAggRows.filter(r => inAccount(view, r.claudeAccountId))
+	const events = accountKeys(view).flatMap(key => allEvents.get(key) ?? [])
+	const aggRows = accountKeys(view).flatMap(key => allAggRows.get(key) ?? [])
 
 	// Every group with a LIVE device on this account claims its slice_pct of
 	// that account's limit: a group that never touches this subscription can't
@@ -1156,10 +1271,9 @@ async function loadLiveDashboard(
 		}
 	})
 
-	// Weekly-window spend: fold once, then price each logical message by its own
-	// model. Monthly spend comes from the pre-folded daily aggregates, priced per
-	// (day × group × model) cell the same way.
-	const weeklyFolded = foldEvents(filterByWindow(events, weekStart, now))
+	// The weekly split priced every message of the window already. Monthly spend comes from the
+	// pre-folded daily aggregates, priced per (day × group × model) cell the same way.
+	const weekModels = [...weeklySplit.values()].flatMap(s => s.models)
 	const monthK = monthKey(now)
 	// Not redundant: the rows are cached a minute, so across a month boundary
 	// they can still be last month's.
@@ -1170,8 +1284,8 @@ async function loadLiveDashboard(
 			totals: sumTokens(monthRows),
 		},
 		week: {
-			costUsd: weeklyFolded.reduce((s, e) => s + costUsd(e), 0),
-			totals: sumTokens(weeklyFolded),
+			costUsd: modelsCost(weekModels),
+			totals: sumTokens(weekModels.map(m => m.totals)),
 		},
 	}
 
@@ -1228,13 +1342,12 @@ function limitWindows(acct: ClaudeAccountRow, now: Date) {
 /**
  * This UTC month's daily aggregates, cached per user for a minute. Month spend
  * is their only reader: a figure that moves by cents, so it does not ride the 5s
- * live flight, where it was a second scan (the whole month against the flight's
- * week at most) on every poll and every collector guard. Both sides bucket in
+ * live flight, where it was a second scan on every poll and every collector guard. Both sides bucket in
  * UTC, so the bound is exact; a flight in the first minute of a month may still
  * hold last month's rows, which loadLiveDashboard filters out.
  */
 const cachedMonthRows = createPromiseCache(60_000, (userId: string) =>
-	loadDailyAggregates(userId, new Date(`${monthKey(new Date())}-01T00:00:00.000Z`)),
+	dailyRows(userId, new Date(`${monthKey(new Date())}-01T00:00:00.000Z`)),
 )
 
 /**
@@ -1253,10 +1366,13 @@ function loadSharedRows(
 	earliest: Date,
 	deviceRows: Awaited<ReturnType<typeof loadDevicesWithAccounts>>,
 ) {
+	// Keyed once by the account stamped on them: filtering per view walks every event for every account.
+	const byAccount = <R extends { claudeAccountId?: string | null }>(rows: R[]) =>
+		Map.groupBy(rows, r => r.claudeAccountId ?? '')
 	return Promise.all([
-		loadRecentEvents(userId, earliest),
+		recentEvents(userId, earliest).then(byAccount),
 		loadSplitGroups(userId),
-		cachedMonthRows(userId),
+		cachedMonthRows(userId).then(byAccount),
 		deviceRows,
 		refreshPrices(),
 	])
@@ -1264,10 +1380,9 @@ function loadSharedRows(
 
 /**
  * Cached {@link loadLiveDashboard}. Every open tab polls this every 5s and every
- * device asks for it before every prompt, while the load underneath reads each
- * raw usage row in the window — Claude Code writes one per streamed segment, so
- * that is the largest scan on any hot path. Caching the promise collapses a
- * burst of tabs and devices onto a single flight per account.
+ * device asks for it before every prompt, while the split underneath prices each
+ * message of the window. Caching the promise collapses a burst of tabs and
+ * devices onto a single flight per account.
  *
  * `now` is taken when the flight starts, so a hit can be up to the TTL stale.
  * That is far inside the collector's own reporting interval, and the client
@@ -1277,9 +1392,9 @@ export const getLiveDashboards = createPromiseCache(5000, async (userId: string)
 	const now = new Date()
 	const { views, deviceRows } = await loadAccountViews(userId)
 	// One shared load per flight, lazy so a user with no reported limits still
-	// loads nothing. The event scan starts at the earliest window any view is in,
-	// not a rolling week: on average half the rows. The 5 min slack covers lag and
-	// a message still streaming across that start.
+	// loads nothing. The events start at the earliest window any view is in, not a
+	// rolling week: on average half the messages to price. The 5 min slack covers
+	// lag and a message still streaming across that start.
 	const starts = views.flatMap(v => (v.account ? [limitWindows(v.account, now).earliestStart.getTime()] : []))
 	const earliest = new Date(Math.min(now.getTime(), ...starts) - 5 * 60 * 1000)
 	let flight: ReturnType<typeof loadSharedRows> | null = null
@@ -1669,11 +1784,11 @@ export function rollingCostBlock(
 // The same five seconds as the live dashboards: a pool request asks before every prompt.
 const recentWeek = createPromiseCache(5000, async (userId: string) => {
 	const [events] = await Promise.all([
-		loadRecentEvents(userId, new Date(Date.now() - SEVEN_D_MS)),
+		recentEvents(userId, new Date(Date.now() - SEVEN_D_MS)),
 		// Before pricing, as in loadSharedRows.
 		refreshPrices(),
 	])
-	return foldEvents(events)
+	return events
 })
 
 /** {@link rollingCostBlock} for one device; null for a device with no group. */
@@ -1705,15 +1820,68 @@ export interface WindowAggRow {
 /** Same logical-message fold as {@link loadDailyAggregates}, but bucketed into
  *  each set's window spans (real recorded windows plus grid fillers — see
  *  {@link windowSpans}) and grouped per group+model; one result per set.
- *  Every set is one user's, so the fold runs once for all of them: it is the
- *  expensive part, and per set a 6-account user's dashboard folded the same
- *  weeks of history twelve times. Spans within a set don't overlap, so
- *  width_bucket over its sorted starts finds the one span a message is in. */
-async function loadWindowAggregates(
+ *  A closed span is folded once and held ({@link closedUsage}), so a read costs
+ *  only the spans that ended in the last day. */
+async function loadWindowAggregates(userId: string, sets: WindowSet[]): Promise<WindowAggRow[][]> {
+	const held = closedUsage(userId)
+	const now = Date.now()
+	const slots = sets.map(({ spans, view, window }) =>
+		spans.map(span => {
+			const key = [window, ...accountKeys(view), span.start, span.end].join('|')
+			const hit = held.spans.get(key)
+			return { cells: hit?.cells ?? [], key, loaded: hit !== undefined, span }
+		}),
+	)
+	const missing = sets.map((set, i) => ({ ...set, spans: slots[i].filter(s => !s.loaded).map(s => s.span) }))
+	const missingSpans = missing.flatMap(s => s.spans)
+	const starts: number[] = []
+	const last = Math.max(...missingSpans.map(s => s.end))
+	for (let t = Math.min(...missingSpans.map(s => s.start)); t < last; t += FOLD_CHUNK_MS) {
+		if (missingSpans.some(s => s.start < t + FOLD_CHUNK_MS && s.end > t)) {
+			starts.push(t)
+		}
+	}
+	const chunks = await inBatches(starts, t =>
+		foldWindows(userId, missing, new Date(t), new Date(Math.min(t + FOLD_CHUNK_MS, last))),
+	)
+	// A span cut by a chunk's edge gets cells from both sides: they are sums, so they add up.
+	for (const { cell, set, span } of chunks.flat()) {
+		slots[set].find(s => s.span === span)?.cells.push(cell)
+	}
+	// Only what was asked for now stays: the fillers of an idle account move with every reset.
+	held.spans = new Map(
+		slots
+			.flat()
+			.filter(s => isClosed(s.span.end, now))
+			.map(s => [s.key, { cells: s.cells, end: s.span.end, start: s.span.start }]),
+	)
+	return slots.map(set => set.flatMap(({ cells, span }) => cells.map(c => ({ ...c, binStart: span.start }))))
+}
+
+interface WindowSet {
+	view: AccountView
+	window: LimitWindow
+	spans: WindowSpan[]
+}
+
+type WindowCell = Omit<WindowAggRow, 'binStart'>
+
+/** The rows {@link inAccount} lets into a view, as equality keys: '' stands for unstamped (NULL),
+ *  which no claude_account id can be. */
+function accountKeys(view: AccountView) {
+	const id = view.account?.id ?? null
+	return id === null ? [''] : view.absorbsUnstamped ? [id, ''] : [id]
+}
+
+/** One stretch of {@link loadWindowAggregates}. Every set is one user's, so the fold runs once for
+ *  all of them. Spans within a set don't overlap, so width_bucket over its sorted starts finds the
+ *  one span a message is in. */
+async function foldWindows(
 	userId: string,
-	sets: { view: AccountView; spans: WindowSpan[] }[],
-): Promise<WindowAggRow[][]> {
-	const perSet: WindowAggRow[][] = sets.map(() => [])
+	sets: WindowSet[],
+	since: Date,
+	until: Date,
+): Promise<{ cell: WindowCell; set: number; span: WindowSpan }[]> {
 	const sortedSpans = sets.map(s => s.spans.toSorted((a, b) => a.start - b.start))
 	const setValues: SQL[] = []
 	for (const [i, { view }] of sets.entries()) {
@@ -1726,20 +1894,11 @@ async function loadWindowAggregates(
 				sorted.map(s => sql`${new Date(s[key]).toISOString()}`),
 				sql`, `,
 			)}]::timestamptz[]`
-		// The rows inAccount() lets into this view, as equality keys so the join hashes:
-		// '' stands for unstamped (NULL), which no claude_account id can be.
-		const id = view.account?.id ?? null
-		const keys = id === null ? [''] : view.absorbsUnstamped ? [id, ''] : [id]
-		for (const key of keys) {
+		// Equality keys, so the join hashes.
+		for (const key of accountKeys(view)) {
 			setValues.push(sql`(${i}::int, ${key}, ${stamps('start')}, ${stamps('end')})`)
 		}
 	}
-	if (setValues.length === 0) {
-		return perSet
-	}
-	const allSpans = sets.flatMap(s => s.spans)
-	const since = new Date(Math.min(...allSpans.map(s => s.start)))
-	const until = new Date(Math.max(...allSpans.map(s => s.end)))
 	const result = await db.execute(sql`
     WITH folded AS (
       SELECT DISTINCT ON (${FOLD_KEY})
@@ -1757,8 +1916,8 @@ async function loadWindowAggregates(
       FROM ${usageEvents}
       JOIN ${devices} d ON d.id = ${usageEvents.deviceId}
       WHERE ${usageEvents.userId} = ${userId}
-        AND ${usageEvents.ts} >= ${since.toISOString()}::timestamptz
-        AND ${usageEvents.ts} < ${until.toISOString()}::timestamptz
+        AND ${usageEvents.ts} >= ${new Date(since.getTime() - FOLD_REACH_MS).toISOString()}::timestamptz
+        AND ${usageEvents.ts} < ${new Date(until.getTime() + FOLD_REACH_MS).toISOString()}::timestamptz
       ORDER BY ${FOLD_ORDER}
     )
     SELECT
@@ -1777,6 +1936,7 @@ async function loadWindowAggregates(
       ON win.account_key = coalesce(folded.claude_account_id, '')
     CROSS JOIN LATERAL (SELECT width_bucket(folded.ts, win.starts) AS b) k
     WHERE k.b > 0 AND folded.ts < win.ends[k.b]
+      AND folded.ts >= ${since.toISOString()}::timestamptz AND folded.ts < ${until.toISOString()}::timestamptz
     GROUP BY 1, 2, 3, 4
     HAVING (
       sum(folded.input_tokens) + sum(folded.output_tokens) +
@@ -1797,7 +1957,7 @@ async function loadWindowAggregates(
 		cache_creation_1h: string
 		cache_read: string
 	}[]
-	for (const r of rows) {
+	return rows.map(r => {
 		const totals = {
 			cacheCreation1hTokens: Number(r.cache_creation_1h),
 			cacheCreation5mTokens: Number(r.cache_creation_5m),
@@ -1807,14 +1967,12 @@ async function loadWindowAggregates(
 			outputTokens: Number(r.output),
 			totalTokens: Number(r.input) + Number(r.output) + Number(r.cache_creation) + Number(r.cache_read),
 		}
-		perSet[r.set].push({
-			binStart: sortedSpans[r.set][r.bin - 1].start,
-			groupId: r.group_id,
-			model: r.model,
-			totals,
-		})
-	}
-	return perSet
+		return {
+			cell: { groupId: r.group_id, model: r.model, totals },
+			set: r.set,
+			span: sortedSpans[r.set][r.bin - 1],
+		}
+	})
 }
 
 /** One group's slice of a past limit window. */
@@ -2048,7 +2206,7 @@ export async function recalibrateAccount(
 			.orderBy(desc(limitChangePoints.at))
 			.limit(MAX_POINTS)
 			.then(rows => rows.toReversed()),
-		loadRecentEvents(account.userId, cutoff, { absorbsUnstamped, account }),
+		recentEvents(account.userId, cutoff),
 		// Same reason the dashboard loader waits on it: the fit prices every event.
 		// Fitting off the hardcoded fallback tiers would bake one price list into the
 		// weights and then apply them against another.
@@ -2056,7 +2214,8 @@ export async function recalibrateAccount(
 	])
 	// Null on a failed fit is a result, not an error: it clears a calibration that
 	// used to hold and no longer does.
-	const fit = fitCalibration(points, foldEvents(events), now)
+	const own = events.filter(e => inAccount({ absorbsUnstamped, account }, e.claudeAccountId ?? null))
+	const fit = fitCalibration(points, own, now)
 	await db.update(claudeAccounts).set({ calibration: fit }).where(eq(claudeAccounts.id, account.id))
 }
 
@@ -2140,7 +2299,7 @@ export async function freezeClosedWindows(
 			.orderBy(desc(limitChangePoints.at))
 			.limit(MAX_POINTS)
 			.then(rows => rows.toReversed()),
-		loadRecentEvents(account.userId, earliest, view),
+		recentEvents(account.userId, earliest),
 		refreshPrices(),
 	])
 	const slices = slottedGroups(
@@ -2148,10 +2307,11 @@ export async function freezeClosedWindows(
 		groupRows,
 	)
 	const watchOnly = new Set(groupRows.filter(g => g.watchOnly).map(g => g.id))
+	const own = events.filter(e => inAccount(view, e.claudeAccountId ?? null))
 	for (const r of due) {
 		const end = new Date(r.windowStart.getTime() + lenOf(r.window))
 		const split = splitByShare(
-			events,
+			own,
 			r.windowStart,
 			end,
 			r.peakPct,
@@ -2349,8 +2509,8 @@ export async function getWindowHistories(
 		loadWindowAggregates(
 			userId,
 			views.flatMap((view, i) => [
-				{ spans: spansPerView[i].sessionSpans, view },
-				{ spans: spansPerView[i].weekSpans, view },
+				{ spans: spansPerView[i].sessionSpans, view, window: '5h' as const },
+				{ spans: spansPerView[i].weekSpans, view, window: '7d' as const },
 			]),
 		),
 	])
@@ -2396,18 +2556,15 @@ export interface HistoryDTO {
 }
 
 /**
- * The all-time aggregate scan, cached per user for a minute.
+ * The all-time aggregates, cached per user for a minute so tabs opening together
+ * share the first load, which folds the account's whole history (`dailyRows`).
  *
- * This is the one unbounded scan left (see `loadDailyAggregates`), and every open
- * dashboard tab asks for it again every few minutes — so uncached, N tabs
- * recompute the account's whole history to render a chart that moves daily.
- *
- * Only the scan is cached, never the whole `HistoryDTO`: that also carries group
+ * Only the rows are cached, never the whole `HistoryDTO`: that also carries group
  * and device names, which mutations change and then expect to see immediately
  * via `router.invalidate()`. Caching those would show a renamed group under its
  * old name, and hide a newly added device, for up to a minute.
  */
-const cachedDailyRows = createPromiseCache(60_000, (userId: string) => loadDailyAggregates(userId))
+const cachedDailyRows = createPromiseCache(60_000, (userId: string) => dailyRows(userId))
 
 export async function getHistory(userId: string): Promise<HistoryDTO> {
 	await refreshPrices()
@@ -2488,8 +2645,10 @@ export function toDashboardDTO(d: LiveDashboard): DashboardDTO {
 	}
 }
 
-/** The windows page only needs account labels and whether to offer the 5h tab. */
-export async function getPastWindows(userId: string, now = new Date()) {
+/** The windows page only needs account labels and whether to offer the 5h tab. Cached as long as
+ *  the live dashboards, so tabs opening together share the one cold load. */
+export const getPastWindows = createPromiseCache(5000, async (userId: string) => {
+	const now = new Date()
 	const { views, deviceRows } = await loadAccountViews(userId)
 	const histories = await getWindowHistories(userId, views, now, deviceRows)
 	const accounts = views.map(({ account }) => ({
@@ -2498,11 +2657,11 @@ export async function getPastWindows(userId: string, now = new Date()) {
 		hasFiveHour: account?.fiveHourPct != null,
 	}))
 	return { accounts, windows: accounts.map(({ accountId }, i) => ({ accountId, windows: histories[i] })) }
-}
+})
 
 /** The admin overview and older clients still request both scans together. */
-export async function getDashboardAnalysis(userId: string, now = new Date()) {
-	const [history, { windows }] = await Promise.all([getHistory(userId), getPastWindows(userId, now)])
+export async function getDashboardAnalysis(userId: string) {
+	const [history, { windows }] = await Promise.all([getHistory(userId), getPastWindows(userId)])
 	return { history, windows }
 }
 
@@ -2511,10 +2670,10 @@ export type DashboardAnalysis = Awaited<ReturnType<typeof getDashboardAnalysis>>
 /** Everything the dashboard page renders for one user, in one answer: one live
  *  card per Anthropic account (with its past windows) and the usage history. The
  *  admin's per-user view reads it, through the same queries as the dashboard. */
-export async function getDashboardOverview(userId: string, now = new Date()) {
+export async function getDashboardOverview(userId: string) {
 	const [dashboards, { history, windows }] = await Promise.all([
 		getLiveDashboards(userId),
-		getDashboardAnalysis(userId, now),
+		getDashboardAnalysis(userId),
 	])
 	const accounts = dashboards.map(dash => ({
 		dash: toDashboardDTO(dash),
@@ -2566,6 +2725,7 @@ export async function backfillUngroupedDevices(userId: string): Promise<void> {
 		.update(devices)
 		.set({ groupId: def.id })
 		.where(and(eq(devices.userId, userId), isNull(devices.groupId)))
+	forgetAllClosedUsage(userId)
 }
 
 export async function listGroups(userId: string) {

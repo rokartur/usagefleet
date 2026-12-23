@@ -66,6 +66,7 @@ const deviceRequest = (method: string, path: string, body?: unknown) =>
 
 async function cases(): Promise<Case[]> {
 	const data = await import('@/lib/data')
+	const { forgetAllClosedUsage } = await import('@/lib/closed-usage')
 	const reset = await import('@/lib/reset-push')
 	const limitsRoute = await import('@/modules/v1/limits')
 	const usageRoute = await import('@/modules/v1/usage')
@@ -81,6 +82,14 @@ async function cases(): Promise<Case[]> {
 			userId: string
 			extId: string
 		}
+
+	const pastWindows = async () => {
+		const views = await data.listAccountViews(USER)
+		const windows = await data.getWindowHistories(USER, views, new Date())
+		return windows.reduce((n, w) => n + w.sessions.length + w.weeks.length, 0)
+	}
+	// The first read after a restart, a regroup or an idle hour: nothing is held in memory yet.
+	const cold = async () => forgetAllClosedUsage(USER)
 
 	return [
 		{
@@ -144,19 +153,16 @@ async function cases(): Promise<Case[]> {
 			run: async () => (await data.getLiveDashboards(USER)).reduce((n, d) => n + d.groups.length, 0),
 		},
 		{ name: 'getHistory', run: async () => (await data.getHistory(USER)).rows.length },
-		{
-			name: 'getWindowHistory (all accounts)',
-			run: async () => {
-				const views = await data.listAccountViews(USER)
-				const windows = await data.getWindowHistories(USER, views, new Date())
-				return windows.reduce((n, w) => n + w.sessions.length + w.weeks.length, 0)
-			},
-		},
+		{ name: 'getWindowHistory (all accounts)', run: pastWindows },
+		{ before: cold, name: 'cold getLiveDashboards', run: async () => (await data.getLiveDashboards(USER)).length },
+		{ before: cold, name: 'cold getHistory', run: async () => (await data.getHistory(USER)).rows.length },
+		{ before: cold, name: 'cold getWindowHistory (all accounts)', run: pastWindows },
 		{ name: 'listAccountViews', run: async () => (await data.listAccountViews(USER)).length },
 		{ name: 'listDevices', run: async () => (await data.listDevices(USER)).length },
 		{ name: 'listGroups', run: async () => (await data.listGroups(USER)).length },
 		{
-			// The fit throttles itself per account in a module-level Map, so each run gets a fresh module.
+			// The fit throttles itself per account in a module-level Map, so each run gets a fresh module,
+			// and with it an empty closed-usage.ts: this times the cold read.
 			before: async () => {
 				vi.resetModules()
 				actualData = await vi.importActual<typeof data>('@/lib/data')

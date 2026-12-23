@@ -9,7 +9,6 @@ let accounts: { id: string; provider: 'claude'; poolPriority: number | null }[] 
 // Cast as in device-auth.test.ts: the stub is the query builder under test.
 vi.mock(import('../db'), () => ({
 	db: {
-		insert: () => ({ values: (usage: unknown) => ({ onConflictDoNothing: async () => booked(usage) }) }),
 		select: () => ({ from: () => ({ where: () => ({ orderBy: async () => accounts }) }) }),
 	} as unknown as typeof DbModule.db,
 }))
@@ -20,6 +19,10 @@ vi.mock(import('./data'), async importOriginal => ({
 	...(await importOriginal()),
 	getLiveDashboards: Object.assign(async () => [], { size: () => 0 }),
 	configuredSlice: async () => null,
+	insertUsage: async ([usage]) => {
+		booked(usage)
+		return []
+	},
 	loadRollingCostBlock: async () => null,
 	loadGuardSwitches: async () => ({ blockOnSessionLimit: true, blockOnWeeklyLimit: true }),
 	stackForBlock: () => dashboard,

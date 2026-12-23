@@ -7,6 +7,7 @@ import { and, asc, eq, isNotNull, ne, sql } from 'drizzle-orm'
 import { createTranslator } from 'use-intl'
 import { db } from '../db'
 import { claudeAccounts, devices, groups, pushSubscriptions } from '../db/schema'
+import { forgetAllClosedUsage } from './closed-usage'
 import { ensureDefaultGroup, ensureSettings } from './data'
 import { deviceLimit } from './device-limit'
 import { generateDeviceToken } from './device-token'
@@ -192,6 +193,7 @@ export async function deleteGroup(user: User, formData: FormData) {
 			.where(and(eq(devices.userId, user.id), eq(devices.groupId, id)))
 	}
 	await db.delete(groups).where(and(eq(groups.id, id), eq(groups.ownerId, user.id)))
+	forgetAllClosedUsage(user.id)
 }
 
 /** Returns groupId only if it belongs to the user; null otherwise. Prevents
@@ -225,6 +227,7 @@ export async function assignDeviceGroup(user: User, formData: FormData) {
 		.update(devices)
 		.set({ groupId })
 		.where(and(eq(devices.id, deviceId), eq(devices.userId, user.id)))
+	forgetAllClosedUsage(user.id)
 }
 
 /** Per-device kill switch for `usagefleet guard`: off = that machine is never

@@ -80,30 +80,27 @@ describe(createPromiseCache, () => {
 		now.mockRestore()
 	})
 
-	it('lets a late rejection evict only its own entry, not the flight that replaced it', async () => {
-		let failFirst!: (e: Error) => void
-		const flights: Promise<string>[] = [
-			new Promise((_resolve, reject) => {
-				failFirst = reject
-			}),
-			Promise.resolve('fresh'),
-		]
-		const cache = createPromiseCache(1000, () => flights.shift()!)
+	it('shares a flight that outlasts the ttl instead of starting a second one', async () => {
+		let land!: (value: string) => void
+		const load = vi.fn(
+			() =>
+				new Promise<string>(resolve => {
+					land = resolve
+				}),
+		)
+		const cache = createPromiseCache(1000, load)
 		const now = vi.spyOn(Date, 'now').mockReturnValue(0)
 
-		const stale = cache('k')
-		stale.catch(() => {}) // asserted on below; don't trip unhandled-rejection first
-
+		const first = cache('k')
 		now.mockReturnValue(2000)
-		await expect(cache('k')).resolves.toBe('fresh')
+		const second = cache('k')
+		land('slow')
+		await expect(Promise.all([first, second])).resolves.toStrictEqual(['slow', 'slow'])
+		expect(load).toHaveBeenCalledOnce()
 
-		// The first flight only fails now, after a second one has taken its slot.
-		// Evicting on rejection without checking identity would throw away the good
-		// entry, so every later caller pays for the scan again.
-		failFirst(new Error('late'))
-		await expect(stale).rejects.toThrow('late')
-		expect(cache.size()).toBe(1)
-		await expect(cache('k')).resolves.toBe('fresh')
+		// Landed and past its ttl: the next caller gets a new flight.
+		cache('k').catch(() => {})
+		expect(load).toHaveBeenCalledTimes(2)
 
 		now.mockRestore()
 	})

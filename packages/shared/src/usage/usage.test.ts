@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { foldEvents, recordTotal } from './fold'
+import { foldEvents, foldInto, recordTotal } from './fold'
+import type { FoldedRecord } from './fold'
 import { countsAgainstLimit, modelBreakdown, modelLabel } from './models'
 import { costForTokens, costUsd, priceFor } from './pricing'
 import type { TokenTotals, UsageRecord } from './types'
@@ -108,6 +109,14 @@ describe('fold', () => {
 			expect(folded[0].uuid).toBe('pool:msg_p')
 			expect(folded[0].model).toBe('claude-opus-4-8')
 		}
+	})
+
+	it('folds a message read in two parts, and read again, into what one read gives', () => {
+		const byKey = new Map<string, FoldedRecord>()
+		foldInto(byKey, foldEvents(m1.slice(0, 1)))
+		foldInto(byKey, foldEvents(m1.slice(1)))
+		foldInto(byKey, foldEvents(m1.slice(1)))
+		expect([...byKey.values()]).toStrictEqual(foldEvents(m1))
 	})
 
 	it('folds lines without a messageId by uuid', () => {
@@ -290,7 +299,7 @@ describe('model breakdown', () => {
 			ts: '2026-06-18T10:30:00Z',
 			uuid: 'o1',
 		})
-		const mb = modelBreakdown([...m1, m2, opus])
+		const mb = modelBreakdown(foldEvents([...m1, m2, opus]))
 		// sonnet billable (13558 from folded m1 + 60 from m2) > opus (1000) → first
 		expect(mb.map(m => m.label)).toStrictEqual(['Sonnet 4.6', 'Opus 4.8'])
 		const sonnet = mb.find(m => m.label === 'Sonnet 4.6')!
@@ -313,7 +322,7 @@ describe('model breakdown', () => {
 			ts: '2026-06-18T10:01:00Z',
 			uuid: 's1',
 		}) // all token buckets 0
-		const mb = modelBreakdown([real, synthetic])
+		const mb = modelBreakdown(foldEvents([real, synthetic]))
 		expect(mb.map(m => m.label)).toStrictEqual(['Opus 4.8']) // <synthetic> excluded
 	})
 
@@ -324,7 +333,7 @@ describe('model breakdown', () => {
 			ts: '2026-06-18T10:00:00Z',
 			uuid: 'n1',
 		})
-		const mb = modelBreakdown([noModel])
+		const mb = modelBreakdown(foldEvents([noModel]))
 		expect(mb).toHaveLength(1)
 		expect(mb[0].model).toBe('unknown')
 		expect(mb[0].label).toBe('Unknown')

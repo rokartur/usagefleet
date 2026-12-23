@@ -44,7 +44,7 @@ import { isAdminEmail, signupEnabled } from '../lib/flags'
 import { poolAccounts, refreshPoolReadings } from '../lib/pool'
 import { pushPublicKey, RESET_PUSH_MIN_PCT } from '../lib/reset-push'
 import { getSession } from '../lib/session'
-import { userModule, webModule } from '../lib/web-module'
+import { answerPlainJson, userModule, webModule } from '../lib/web-module'
 
 /** Form posts: the handler reads `request.formData()` itself, so Elysia must not parse the body first. */
 const FORM = { parse: 'none' } as const
@@ -76,7 +76,11 @@ export const userWebRoutes = userModule('/api/web')
 		const setup = dashboards.some(d => d.connected) ? null : await setupState(user.id)
 		return { shell: shell(user), accounts: dashboards.map(toDashboardDTO), pool: pool?.accounts ?? [], setup }
 	})
-	.get('/dashboard/history', ({ user }) => getHistory(user.id))
+	.get('/dashboard/history', async ({ user, request, set }) => {
+		const history = await getHistory(user.id)
+		answerPlainJson({ request, set })
+		return history
+	})
 	.get('/dashboard/windows', ({ user }) => getPastWindows(user.id))
 	// Keep the combined endpoint for tabs opened before the split.
 	.get('/dashboard/analysis', ({ user }) => getDashboardAnalysis(user.id))

@@ -18,6 +18,7 @@ docker run -d --name usagefleet-loadtest-db -p 127.0.0.1:5434:5432 -e POSTGRES_P
 loadtest/run.sh before                       # seeds and benches every cell
 LT_SRC=<tree>/apps/server/src loadtest/run.sh after   # benches the same cells against another tree
 bun loadtest/analyze.ts                      # results/summary.json: medians, p95, exponents, speedups
+bun loadtest/http.ts events_density 10       # a minute of tabs and devices at once against a real server
 ```
 
 One cell by hand: `bun loadtest/seed.ts devices 100`, then
@@ -73,6 +74,7 @@ loaders 1 s; jobs 1 s.
 | getLiveDashboards | 5 s poll, dashboard loader | `lib/data.ts` |
 | getHistory | dashboard analysis, every 5 min per tab | `lib/data.ts` |
 | getWindowHistory (all accounts) | dashboard analysis, every 5 min per tab | `lib/data.ts` |
+| cold getLiveDashboards, getHistory, getWindowHistory | the first read after a restart, a regroup or an idle hour | `lib/closed-usage.ts` |
 | listAccountViews, listDevices, listGroups | dashboard pages | `lib/data.ts` |
 | job recalibrateAccount | after a limits report | `lib/data.ts` |
 | job freezeClosedWindows | after a limits report | `lib/data.ts` |

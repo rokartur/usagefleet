@@ -28,7 +28,8 @@ line is the rule; the reason and the detail are in the document its heading name
 
 1. Never `SUM` raw `usage_event` rows: a streamed reply writes several. Fold through
    `lib/data.ts::FOLD_KEY` and `lib/data.ts::FOLD_ORDER` in SQL, `foldEvents()` in memory.
-   A new query copies that shape and invents no tie-break.
+   A new query copies that shape and invents no tie-break. Rows are stored through
+   `insertUsage()` only: it forgets the folded days a late row lands in.
 2. The 5h and weekly percentages are Anthropic's, never computed here. The server only
    splits them: each rise goes to the groups that worked during it, weighted by cost
    (`splitByShare()`). Token counts are display only.
@@ -57,8 +58,8 @@ line is the rule; the reason and the detail are in the document its heading name
 10. Pool tokens never leave the server. `claude_account.oauth_sealed` is read only in
     `lib/pool-oauth.ts`, and a loader maps `poolAccounts()` rows to plain fields before
     it returns them.
-11. One server instance. Rate limits, the promise cache, the reset push sweep and the
-    pool's pins and token refreshes live in the process. Add a shared store before a
+11. One server instance. Rate limits, the promise cache, the closed usage, the reset push
+    sweep and the pool's pins and token refreshes live in the process. Add a shared store before a
     second replica.
 
 ### Collector: [`docs/collector.md`](docs/collector.md)

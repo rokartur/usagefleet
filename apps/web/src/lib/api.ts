@@ -4,15 +4,21 @@ import type { App } from '@usagefleet/server'
 import { fromJSON } from 'seroval'
 import { unsubscribeHere } from '@/lib/push'
 
-/** apps/server's `webModule` content type; see `SEROVAL_JSON` there. */
+/** apps/server's `webModule` content types; see `SEROVAL_JSON` and `PLAIN_JSON` there. */
 const SEROVAL_JSON = 'application/x-seroval+json'
+const PLAIN_JSON = 'application/x-plain+json'
 
 /** Same-origin Eden client (relative URLs): in development Vite proxies /api to the API server. */
 export const api = treaty<App>('', {
 	keepDomain: true,
+	headers: { accept: `${PLAIN_JSON}, */*` },
 	onResponse: async response => {
-		if (response.ok && response.headers.get('content-type') === SEROVAL_JSON) {
+		const contentType = response.ok ? response.headers.get('content-type') : null
+		if (contentType === SEROVAL_JSON) {
 			return fromJSON(await response.json())
+		}
+		if (contentType === PLAIN_JSON) {
+			return response.json()
 		}
 	},
 }).api.web

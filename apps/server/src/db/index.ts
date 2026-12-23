@@ -33,10 +33,8 @@ if (process.env.NODE_ENV === 'development' && process.env.ALLOW_REMOTE_DB !== '1
 // it a single slow scan keeps its slot until it finishes, so ten of them empty
 // the pool and every other request — ingest, guard, sign-in — queues behind them
 // with nothing in the logs to say why. 15s is far above any query on a hot path
-// and still releases the pool long before a user gives up. The one query that
-// can legitimately approach it is the all-time history scan (data.ts), which is
-// unbounded by design and runs at most once a minute per user behind its cache;
-// past that size it needs a retention or rollup policy, not a longer ceiling.
+// and still releases the pool long before a user gives up. The all-time history
+// stays under it because data.ts folds it a week at a time.
 //
 // jit off: the fold scans cost past jit_above_cost, and compiling them took
 // 130-170 ms per query in loadtest/ while saving less than that.

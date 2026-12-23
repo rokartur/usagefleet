@@ -83,6 +83,11 @@ const PRICE_SOURCE = 'https://raw.githubusercontent.com/BerriAI/litellm/main/mod
 /** model id (lowercase) → list price, populated by refreshPrices(). */
 const fetched = new Map<string, Price>()
 
+/** Model id as logged -> its price. A split prices every message of a week, and an account logs a
+ *  dozen ids; device-reported, so bounded. Emptied when the feed's prices change. */
+const resolved = new Map<string, Price>()
+const MAX_RESOLVED = 1000
+
 const PRICE_TTL_MS = 86_400_000
 /** How long a failed attempt holds the slot. Long enough that a hard outage
  *  can't turn every dashboard load into an outbound fetch, short enough that a
@@ -190,6 +195,7 @@ export async function refreshPrices(): Promise<void> {
 		}
 		// Rebuilt, not merged: an id the feed withdrew or stopped pricing sanely falls back to the tiers.
 		fetched.clear()
+		resolved.clear()
 		for (const [id, price] of prices) {
 			fetched.set(id, price)
 		}
@@ -203,6 +209,18 @@ export function priceFor(model: string | null | undefined): Price {
 	if (!model) {
 		return SONNET
 	} // unknown → sonnet-tier fallback
+	const known = resolved.get(model)
+	if (known) {
+		return known
+	}
+	const price = lookUpPrice(model)
+	if (resolved.size < MAX_RESOLVED) {
+		resolved.set(model, price)
+	}
+	return price
+}
+
+function lookUpPrice(model: string): Price {
 	const m = model.toLowerCase()
 	// Exact id first, then progressively looser: "claude-opus-5[1m]" → "claude-opus-5",
 	// "claude-opus-4-8-20251101" → "claude-opus-4-8" (dated snapshots the feed omits).
