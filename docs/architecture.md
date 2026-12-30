@@ -309,7 +309,9 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   `x-grok-conv-id`, else the device) last ran on,
   where its prompt cache lives, while that account is under 100%; otherwise on the emptiest
   (`poolOrder`). A `429` parks the account for the request's model until its reset, because a
-  cap on one model leaves the others open, and moves the request to the next account. A `403`
+  cap on one model leaves the others open, and moves the request to the next account. A parked
+  account is asked last instead of skipped: a `429` can pass long before the park ends, and with
+  every account parked the client gets the provider's own answer. A `403`
   or an error that says the organization has been disabled moves it too, without parking. The client sees the refusal only when every account refused.
 - The server is the guard for pool requests: no collector hook sees them. A group over its share
   of the provider's whole pool or over a cost limit, for the request's model, by the rule
