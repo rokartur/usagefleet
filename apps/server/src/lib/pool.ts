@@ -163,12 +163,14 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 	if (block) {
 		return groupBlocked(call.provider, block)
 	}
-	const open = accounts.filter(account => (limited.get(limitKey(account)) ?? 0) <= now)
+	const parked = (account: PoolAccount) => Number((limited.get(limitKey(account)) ?? 0) > now)
 	const payload = JSON.stringify(call.payload)
 
 	let refused: Response | null = null
 	const manual = accounts.some(a => a.poolPriority !== null)
-	for (const account of poolOrder(open, pinned.get(sessionKey), new Date(now), manual)) {
+	const order = poolOrder(accounts, pinned.get(sessionKey), new Date(now), manual)
+	// Parked accounts go last, not out: one passing 429 on each would close a pool whose windows have room.
+	for (const account of order.toSorted((a, b) => parked(a) - parked(b))) {
 		const res = await askAccount(account, call.path, req, payload, sessionId, call.clientStreams)
 		if (!res) {
 			continue

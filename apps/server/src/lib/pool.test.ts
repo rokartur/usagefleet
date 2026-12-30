@@ -222,6 +222,24 @@ describe(sendPool, () => {
 		await expect(send('s2')).resolves.toHaveProperty('status', 429)
 	})
 
+	it('asks again when a passing 429 parked every account', async () => {
+		accounts = pooled('busy-3', 'busy-4')
+		const asked = upstream({ 'busy-3': [429], 'busy-4': [429] })
+		await expect(send('s3')).resolves.toHaveProperty('status', 429)
+		await expect(send('s3')).resolves.toHaveProperty('status', 200)
+		expect(asked).toStrictEqual(['busy-3', 'busy-4', 'busy-3'])
+	})
+
+	it('asks a parked account when the only other one is full until its reset', async () => {
+		accounts = pooled('busy-9')
+		const asked = upstream({ 'busy-9': [429] })
+		await send('s9')
+		const full = { sevenDayPct: 100, sevenDayResetsAt: new Date(Date.now() + 3_600_000) }
+		accounts = [...pooled('busy-9'), ...pooled('full-9').map(a => ({ ...a, ...full }))]
+		await expect(send('s9')).resolves.toHaveProperty('status', 200)
+		expect(asked).toStrictEqual(['busy-9', 'busy-9'])
+	})
+
 	it('moves a request off an account that answers 403 without pinning the session to it', async () => {
 		accounts = pooled('banned-4', 'free-4')
 		const asked = upstream({ 'banned-4': [403, 403] })
