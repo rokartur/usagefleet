@@ -8,10 +8,7 @@ import { adminWebRoutes } from './modules/admin'
 import * as dashboard from './modules/dashboard'
 import { spaRoutes } from './modules/spa'
 import * as limits from './modules/v1/limits'
-import * as poolChatCompletions from './modules/v1/pool-chat-completions'
-import * as poolMessages from './modules/v1/pool-messages'
-import * as poolModels from './modules/v1/pool-models'
-import * as poolResponses from './modules/v1/pool-responses'
+import { poolRoutes } from './modules/v1/pool'
 import * as usage from './modules/v1/usage'
 import { publicWebRoutes, userWebRoutes } from './modules/web'
 
@@ -45,20 +42,7 @@ const app = new Elysia()
 	.post('/api/v1/usage', RAW, ({ request }) => usage.POST(request))
 	.get('/api/v1/limits', ({ request }) => limits.GET(request))
 	.post('/api/v1/limits', RAW, ({ request }) => limits.POST(request))
-	.get('/api/v1/pool/v1/models', ({ request }) => poolModels.GET(request))
-	// Model streams can go quiet longer than Bun's default ten seconds between chunks.
-	.post('/api/v1/pool/v1/messages', RAW, ({ request, server }) => {
-		server?.timeout(request, 120)
-		return poolMessages.POST(request)
-	})
-	.post('/api/v1/pool/v1/responses', RAW, ({ request, server }) => {
-		server?.timeout(request, 120)
-		return poolResponses.POST(request)
-	})
-	.post('/api/v1/pool/v1/chat/completions', RAW, ({ request, server }) => {
-		server?.timeout(request, 120)
-		return poolChatCompletions.POST(request)
-	})
+	.use(poolRoutes)
 	.use(publicWebRoutes)
 	.use(userWebRoutes)
 	.use(adminWebRoutes)

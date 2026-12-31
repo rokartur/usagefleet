@@ -345,9 +345,9 @@ export function messageUsage(body: unknown) {
 
 /**
  * Reads what one streamed Messages reply cost while its body passes through. `message_start`
- * carries the input side, each `message_delta` the output total so far.
+ * carries the input side, each `message_delta` the output total so far. `onMessage` gets the reply's id.
  */
-export function createUsageReader() {
+export function createUsageReader(onMessage?: (id: string) => void) {
 	let started: { id: string; model: string } | null = null
 	let usage: typeof usageShape.infer = {}
 	let events = 0
@@ -368,6 +368,7 @@ export function createUsageReader() {
 			if (event.type === 'message_start') {
 				started = { id: event.message.id, model: event.message.model }
 				usage = { ...event.message.usage }
+				onMessage?.(started.id)
 				return
 			}
 			closed = true

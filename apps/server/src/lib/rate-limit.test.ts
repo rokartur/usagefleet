@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { type } from 'arktype'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import {
@@ -303,6 +304,34 @@ describe(readJsonCapped, () => {
 
 	it('reports malformed JSON as 400, not 413', async () => {
 		await expect(refusal(chunked('not json'), 1024)).resolves.toBe(400)
+	})
+
+	const encoded = (body: Uint8Array<ArrayBuffer>, encoding = 'gzip') =>
+		new Request('http://x.test', { body, headers: { 'content-encoding': encoding }, method: 'POST' })
+
+	it('inflates a gzip body up to the cap', async () => {
+		const read = await readJsonCapped(encoded(gzipSync('{"a":1}'.padEnd(100)), 'GZIP'), 100, type({ a: 'number' }))
+		expect(read).toStrictEqual({ ok: true, value: { a: 1 } })
+		await expect(refusal(encoded(gzipSync('{"a":1}'.padEnd(101))), 100)).resolves.toBe(413)
+	})
+
+	it('counts every member of a gzip bomb, not what its trailer claims', async () => {
+		const member = gzipSync(' '.repeat(1000))
+		await expect(refusal(encoded(Buffer.concat([member, member, gzipSync('1')])), 1024)).resolves.toBe(413)
+	})
+
+	it('refuses a gzip body that is cut short, altered or no gzip at all', async () => {
+		const whole = gzipSync('{"a":1}')
+		const altered = Buffer.from(whole)
+		altered.writeUInt32LE(0, whole.length - 8)
+		for (const body of [whole.subarray(0, -8), altered, Buffer.from('{"a":1}')]) {
+			await expect(refusal(encoded(body), 1024)).resolves.toBe(400)
+		}
+	})
+
+	it('answers 415 to any other content encoding', async () => {
+		await expect(refusal(encoded(gzipSync('{}'), 'zstd'), 1024)).resolves.toBe(415)
+		await expect(refusal(encoded(gzipSync('{}'), 'gzip, gzip'), 1024)).resolves.toBe(415)
 	})
 })
 
