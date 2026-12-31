@@ -2,6 +2,8 @@
 // single-instance deployment; swap for a shared store if you scale horizontally.
 
 import { BlockList, isIP } from 'node:net'
+import { promisify } from 'node:util'
+import { gunzip } from 'node:zlib'
 import { type } from 'arktype'
 import type { Type } from 'arktype'
 
@@ -346,12 +348,14 @@ const MAX_READING = 8
 /** Past this a body is not arriving, it is being held open. */
 const READ_DEADLINE_MS = 60_000
 
+const gunzipOffThread = promisify(gunzip)
+
 /**
  * Read and JSON-parse a request body, refusing to buffer more than `maxBytes`.
  *
  * `content-length` alone is not enough: it is absent on chunked requests, so a
  * header-only check is bypassed by simply not sending one. This counts the bytes
- * actually received and aborts mid-stream.
+ * actually received and aborts mid-stream. A gzip body is inflated, and `maxBytes` bounds what comes out too.
  *
  * Takes the caller's schema so the whole "body → typed value, or a response to
  * return" job lives here: every failure (too big, not JSON, wrong shape) comes
@@ -366,6 +370,10 @@ export async function readJsonCapped<S extends Type>(
 	schema: S,
 	sender?: string,
 ): Promise<{ ok: true; value: S['infer'] } | { ok: false; response: Response }> {
+	const encoding = req.headers.get('content-encoding')?.toLowerCase()
+	if (encoding !== undefined && encoding !== 'gzip') {
+		return { ok: false, response: Response.json({ error: 'unsupported content encoding' }, { status: 415 }) }
+	}
 	const declared = Number(req.headers.get('content-length') ?? 0)
 	if (Number.isFinite(declared) && declared > maxBytes) {
 		return tooBig()
@@ -379,6 +387,7 @@ export async function readJsonCapped<S extends Type>(
 		return badJson()
 	}
 
+	let body: Buffer
 	const chunks: Uint8Array[] = []
 	let total = 0
 	let late = false
@@ -405,8 +414,16 @@ export async function readJsonCapped<S extends Type>(
 			}
 			chunks.push(value)
 		}
-	} catch {
-		return badJson()
+		if (late) {
+			return { ok: false, response: Response.json({ error: 'request body timed out' }, { status: 408 }) }
+		}
+		body = Buffer.concat(chunks)
+		if (encoding === 'gzip') {
+			// Only once it all arrived: inflated as it came, 32 KB sent and then held open would pin 32 MB here.
+			body = await gunzipOffThread(body, { maxOutputLength: maxBytes })
+		}
+	} catch (error) {
+		return error instanceof RangeError ? tooBig() : badJson()
 	} finally {
 		clearTimeout(deadline)
 		if (sender !== undefined) {
@@ -418,13 +435,10 @@ export async function readJsonCapped<S extends Type>(
 			}
 		}
 	}
-	if (late) {
-		return { ok: false, response: Response.json({ error: 'request body timed out' }, { status: 408 }) }
-	}
 
 	let raw: unknown
 	try {
-		raw = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)))
+		raw = JSON.parse(new TextDecoder().decode(body))
 	} catch {
 		return badJson()
 	}

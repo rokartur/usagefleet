@@ -18,8 +18,10 @@ export async function POST(req: Request) {
 	return sendPool(auth.device, req, {
 		clientStreams: body.value.stream ?? false,
 		path: '/messages',
-		payload: withIdentity(body.value),
+		// Anthropic refuses a continue with a system prompt: the thread kept the create's, identity block included.
+		payload: body.value.thread?.type === 'continue' ? body.value : withIdentity(body.value),
 		provider: 'claude',
 		reply: 'native',
+		thread: body.value.thread,
 	})
 }

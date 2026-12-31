@@ -70,6 +70,7 @@ export const MessagesBody = type({
 	model: '0 < string <= 200',
 	'system?': type('string').or(type('object').array()),
 	'stream?': 'boolean',
+	'thread?': type({ type: 'string <= 200', 'previous_message_id?': 'string <= 200' }).or('null'),
 })
 
 /** The part of a Responses request the pool reads; every other field passes through to OpenAI or xAI. */
@@ -82,6 +83,8 @@ export interface PoolCall {
 	provider: PoolProvider
 	path: string
 	payload: { model: string; [passedThrough: string]: unknown }
+	/** The payload's message thread, when Anthropic is to keep the conversation or to go on with one it keeps. */
+	thread?: typeof MessagesBody.infer.thread
 	/** 'native' relays the provider's own body, 'chat' translates it to Chat Completions. */
 	reply: 'native' | 'chat'
 	clientStreams: boolean
@@ -91,12 +94,28 @@ export interface PoolCall {
 const MAX_PINS = 10_000
 /** Session key to the account its prompt cache lives on, least recently used first. */
 const pinned = new Map<string, string>()
+/** `device id:message id` of a reply in a message thread to the account that keeps the thread. */
+const threads = new Map<string, string>()
 /** `account id:model` to the unix ms until which its provider refuses it: a cap on one model leaves the others open. */
 const limited = new Map<string, number>()
 
 /** An Anthropic-shaped error; OpenAI clients read the same `error.message`. */
 export const apiError = (status: number, kind: string, message: string, headers?: HeadersInit) =>
 	Response.json({ error: { message, type: kind }, type: 'error' }, { headers, status })
+
+/** Anthropic's own answer for a thread it does not hold, to which a client sends the whole conversation again. */
+const threadNotFound = () =>
+	Response.json(
+		{
+			error: {
+				details: { error_code: 'thread_not_found' },
+				message: 'No usable thread was found for `previous_message_id`.',
+				type: 'not_found_error',
+			},
+			type: 'error',
+		},
+		{ status: 404 },
+	)
 
 /** The device behind a pool request, or the response that refuses it. */
 export async function authenticatePool(
@@ -168,15 +187,22 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 
 	let refused: Response | null = null
 	const manual = accounts.some(a => a.poolPriority !== null)
-	const order = poolOrder(accounts, pinned.get(sessionKey), new Date(now), manual)
+	const threadKey = (messageId: string | undefined) => `${device.id}:${messageId}`
+	const continues = call.thread?.type === 'continue'
+	const threadAccountId = continues ? threads.get(threadKey(call.thread?.previous_message_id)) : undefined
+	const order = poolOrder(accounts, threadAccountId ?? pinned.get(sessionKey), new Date(now), manual)
 	// Parked accounts go last, not out: one passing 429 on each would close a pool whose windows have room.
 	for (const account of order.toSorted((a, b) => parked(a) - parked(b))) {
+		// No other account can go on with the thread, and none may see one this device did not start.
+		if (continues && account.id !== threadAccountId) {
+			return threadNotFound()
+		}
 		const res = await askAccount(account, call.path, req, payload, sessionId, call.clientStreams)
 		if (!res) {
 			continue
 		}
 		if (res.status === 429) {
-			park(limitKey(account), retryAfter(call.provider, res.headers))
+			remember(limited, limitKey(account), retryAfter(call.provider, res.headers))
 			recordReading(account, device, res.headers)
 		}
 		// Anthropic names a banned organization in the error text; Claude Code 2.1.346 matches the same words.
@@ -186,7 +212,7 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 			refused = new Response(await res.text(), { headers: relayHeaders(res.headers), status: res.status })
 			continue
 		}
-		pin(sessionKey, account.id)
+		remember(pinned, sessionKey, account.id)
 		recordReading(account, device, res.headers)
 		const reading = readingOf(call.provider, res.headers)
 		const served = { ...account, ...(reading && reportedWindows(reading)) }
@@ -199,7 +225,12 @@ export async function sendPool(device: Device, req: Request, call: PoolCall): Pr
 					)
 				: {}
 		const group = device.groupId === null ? undefined : pool?.groups.find(g => g.groupId === device.groupId)
-		return relay(res, call, { ...windows, ...groupHeaders(windows, group) }, req.signal, usage =>
+		const keepThread = (messageId: string) => {
+			if (call.thread) {
+				remember(threads, threadKey(messageId), account.id)
+			}
+		}
+		return relay(res, call, { ...windows, ...groupHeaders(windows, group) }, req.signal, keepThread, usage =>
 			insertUsage([
 				{
 					...usage,
@@ -435,22 +466,13 @@ async function askAccount(
 	return null
 }
 
-// The model in the key is the client's string, so the map is bounded like the pins.
-function park(limitKey: string, until: number) {
-	limited.delete(limitKey)
-	limited.set(limitKey, until)
-	const oldest = limited.keys().next().value
-	if (limited.size > MAX_PINS && oldest !== undefined) {
-		limited.delete(oldest)
-	}
-}
-
-function pin(sessionKey: string, accountId: string) {
-	pinned.delete(sessionKey)
-	pinned.set(sessionKey, accountId)
-	const oldest = pinned.keys().next().value
-	if (pinned.size > MAX_PINS && oldest !== undefined) {
-		pinned.delete(oldest)
+// The session and the model in the keys are the client's strings, so every map is bounded.
+function remember<V>(map: Map<string, V>, key: string, value: V) {
+	map.delete(key)
+	map.set(key, value)
+	const oldest = map.keys().next().value
+	if (map.size > MAX_PINS && oldest !== undefined) {
+		map.delete(oldest)
 	}
 }
 
@@ -477,6 +499,7 @@ async function relay(
 	call: PoolCall,
 	poolWindows: Record<string, string>,
 	signal: AbortSignal,
+	onMessage: (messageId: string) => void,
 	bookUsage: (usage: ReplyUsage) => Promise<unknown>,
 ): Promise<Response> {
 	const headers = relayHeaders(res.headers)
@@ -497,7 +520,11 @@ async function relay(
 
 	if (!res.headers.get('content-type')?.startsWith('text/event-stream')) {
 		const json: unknown = await res.json()
-		book(messages ? messageUsage(json) : responseUsage(json))
+		const usage = messages ? messageUsage(json) : responseUsage(json)
+		if (usage) {
+			onMessage(usage.messageId)
+		}
+		book(usage)
 		const body = call.reply === 'chat' ? (messages ? chatFromMessage(json) : chatFromResponse(json)) : json
 		return Response.json(body, { headers, status: res.status })
 	}
@@ -515,7 +542,8 @@ async function relay(
 		return Response.json(call.reply === 'chat' ? chatFromResponse(final) : final, { headers })
 	}
 
-	const usage = messages ? createUsageReader() : createResponsesReader()
+	// A client goes on with a thread as soon as it reads the reply's end, so its account is known from the first event.
+	const usage = messages ? createUsageReader(onMessage) : createResponsesReader()
 	const chat = call.reply === 'chat' ? createChatStream(messages ? 'messages' : 'responses') : null
 	if (chat) {
 		headers.set('content-type', 'text/event-stream')

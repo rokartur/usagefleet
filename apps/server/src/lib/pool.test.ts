@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, test, vi } from 'vitest'
 import type * as DbModule from '../db'
 import type { Device } from '../db/schema'
@@ -9,8 +10,22 @@ let accounts: { id: string; provider: 'claude'; poolPriority: number | null }[] 
 // Cast as in device-auth.test.ts: the stub is the query builder under test.
 vi.mock(import('../db'), () => ({
 	db: {
-		select: () => ({ from: () => ({ where: () => ({ orderBy: async () => accounts }) }) }),
+		select: () => ({
+			from: () => ({
+				where: () => Object.assign(Promise.resolve([{ poolEnabled: true }]), { orderBy: async () => accounts }),
+			}),
+		}),
 	} as unknown as typeof DbModule.db,
+}))
+// A test names its device in the token.
+vi.mock(import('./device-auth'), () => ({
+	authenticateDevice: async req => ({
+		device: { groupId: null, id: req.headers.get('x-api-key'), poolEnabled: true, userId: 'u1' } as Device,
+	}),
+}))
+vi.mock(import('./device-limit'), async importOriginal => ({
+	...(await importOriginal()),
+	deviceWithinLimit: async () => true,
 }))
 vi.mock(import('./pool-oauth'), () => ({ poolAccessToken: async account => `token-${account.id}` }))
 vi.mock(import('./cli-version'), () => ({ cliVersion: async () => '1.0.0' }))
@@ -29,6 +44,7 @@ vi.mock(import('./data'), async importOriginal => ({
 }))
 
 const { readClosing, refreshPoolReadings, sendPool } = await import('./pool')
+const { poolRoutes } = await import('../modules/v1/pool')
 
 const device = { groupId: null, id: 'd1', userId: 'u1' } as Device
 
@@ -315,4 +331,125 @@ describe(sendPool, () => {
 		})
 		expect(asked).toStrictEqual([])
 	})
+})
+
+describe('a message thread', () => {
+	const thread = (previous_message_id: string) => ({ previous_message_id, type: 'continue' })
+	/** A stored reply, or Anthropic's reply in a stream. */
+	const reply = (id: string, stream = false) => {
+		const message = { id, model: 'claude', usage: { input_tokens: 7, output_tokens: 1 } }
+		return stream
+			? new Response(
+					`data: ${JSON.stringify({ message, type: 'message_start' })}\n\ndata: {"type":"message_stop"}\n\n`,
+					{
+						headers: { 'content-type': 'text/event-stream' },
+					},
+				)
+			: Response.json(message)
+	}
+	const post = async (body: object, { deviceId = 'd1', ...headers }: Record<string, string> = {}) =>
+		poolRoutes.handle(
+			new Request('http://pool.test/api/v1/pool/v1/messages', {
+				body: gzipSync(JSON.stringify({ model: 'claude-opus-5-5', ...body })),
+				headers: { 'content-encoding': 'gzip', 'x-api-key': deviceId, ...headers },
+				method: 'POST',
+			}),
+		)
+	/** Queues the answers like upstream(), and logs the account and the body of each request. */
+	function record(answers: Parameters<typeof upstream>[0]) {
+		const asked = upstream(answers)
+		const answer = fetch as (
+			url: string,
+			init: { body: string; headers: Record<string, string> },
+		) => Promise<Response>
+		const bodies: Record<string, unknown>[] = []
+		vi.stubGlobal('fetch', async (...args: Parameters<typeof answer>) => {
+			bodies.push(JSON.parse(args[1].body))
+			return answer(...args)
+		})
+		return { asked, bodies }
+	}
+	const lost = { error: { details: { error_code: 'thread_not_found' }, type: 'not_found_error' }, type: 'error' }
+
+	it.each([false, true])('goes on, on its account and with no system block, stream=%s', async stream => {
+		const [first, second] = [`keep-a-${stream}`, `keep-b-${stream}`]
+		accounts = pooled(first, second)
+		const { asked, bodies } = record({ [first]: [reply('m1', stream), reply('m2', stream)] })
+		const created = await post({ stream, system: 'Be brief.', thread: { type: 'create' } })
+		await created.text()
+		// The owner is now the fuller account, and the session has no pin of its own: only the thread leads back.
+		accounts = [...pooled(first).map(a => ({ ...a, sevenDayPct: 90 })), ...pooled(second)]
+		const continued = await post({ stream, thread: thread('m1') }, { 'x-session-id': 'new' })
+		expect(continued.status).toBe(200)
+		expect(asked).toStrictEqual([first, first])
+		expect(bodies[0]?.system).toHaveLength(2)
+		expect(bodies[1]).toStrictEqual({ model: 'claude-opus-5-5', stream, thread: thread('m1') })
+		await continued.text()
+		await vi.waitFor(() => expect(booked).toHaveBeenCalledTimes(2))
+		expect(booked).toHaveBeenLastCalledWith(expect.objectContaining({ claudeAccountId: first, uuid: 'pool:m2' }))
+	})
+
+	it('is unknown to another device, whatever session it names', async () => {
+		accounts = pooled('one')
+		const { asked } = record({ one: [reply('m-secret'), reply('m-other')] })
+		await post({ thread: { type: 'create' } }, { deviceId: 'owner' })
+		await post({}, { deviceId: 'thief', 'x-session-id': 'm-secret' })
+		const res = await post({ thread: thread('m-secret') }, { deviceId: 'thief', 'x-session-id': 'm-secret' })
+		expect(res.status).toBe(404)
+		await expect(res.json()).resolves.toMatchObject(lost)
+		expect(asked).toHaveLength(2)
+	})
+
+	it.each([
+		['was removed', () => pooled('spare')],
+		[
+			'is out of its limit',
+			() => [
+				...pooled('gone').map(a => ({
+					...a,
+					sevenDayPct: 100,
+					sevenDayResetsAt: new Date(Date.now() + 3_600_000),
+				})),
+				...pooled('spare'),
+			],
+		],
+	])('is lost without an upstream request when its account %s', async (_, left) => {
+		accounts = pooled('gone')
+		const { asked } = record({ gone: [reply('m-gone')] })
+		await post({ thread: { type: 'create' } })
+		accounts = left()
+		const res = await post({ thread: thread('m-gone') })
+		expect(res.status).toBe(404)
+		await expect(res.json()).resolves.toMatchObject(lost)
+		expect(asked).toStrictEqual(['gone'])
+	})
+
+	it('is lost when its account answers 429 and another one could take the whole conversation', async () => {
+		accounts = pooled('busy-t', 'spare-t')
+		const { asked } = record({ 'busy-t': [reply('m-busy'), 429] })
+		await post({ thread: { type: 'create' } })
+		await expect(post({ thread: thread('m-busy') })).resolves.toHaveProperty('status', 404)
+		expect(asked).toStrictEqual(['busy-t', 'busy-t'])
+	})
+
+	it('keeps the 429 when no other account could take the conversation', async () => {
+		accounts = pooled('alone-t')
+		record({ 'alone-t': [reply('m-alone'), 429] })
+		await post({ thread: { type: 'create' } })
+		await expect(post({ thread: thread('m-alone') })).resolves.toHaveProperty('status', 429)
+		await expect(post({ thread: thread('m-alone') })).resolves.toHaveProperty('status', 200)
+	})
+})
+
+test.each([
+	['/models', 'GET'],
+	['/messages', 'POST'],
+	['/responses', 'POST'],
+	['/chat/completions', 'POST'],
+])('%s names what the pool accepts, also when it refuses', async (path, method) => {
+	accounts = []
+	const headers = { 'anthropic-version': '2023-06-01', 'x-api-key': 'd1' }
+	const res = await poolRoutes.handle(new Request(`http://pool.test/api/v1/pool/v1${path}`, { headers, method }))
+	expect(res.status).toBe(400)
+	expect(res.headers.get('x-usagefleet-pool-accepts')).toBe('gzip, message-threads')
 })

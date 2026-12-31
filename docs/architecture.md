@@ -198,7 +198,9 @@ stores at most 200k rows and 50 billion tokens a device a day and answers `429` 
 collector keeps its offsets, `reserveRows()` counts both before the insert), a limits post that names a new account
 is skipped once the user holds 50, an account keeps a bounded number of change points a day, and a
 device has at most a handful of large bodies in flight at once, each with a deadline (the `sender`
-of `readJsonCapped()`).
+of `readJsonCapped()`). A `content-encoding: gzip` body is inflated only once all of it arrived, and
+inflating stops at the route's own ceiling, so a gzip bomb costs what a plain body of that size does.
+Any other encoding gets `415`.
 
 A limits post is a device's word. A reset further away than the window it describes is dropped and
 the rest of the report kept (`plausibleReset()` in `modules/v1/limits.ts`): stored, it would pin a
@@ -313,6 +315,17 @@ env_key = "USAGEFLEET_DEVICE_TOKEN"
   account is asked last instead of skipped: a `429` can pass long before the park ends, and with
   every account parked the client gets the provider's own answer. A `403`
   or an error that says the organization has been disabled moves it too, without parking. The client sees the refusal only when every account refused.
+- Every answer carries `x-usagefleet-pool-accepts: gzip, message-threads` (`modules/v1/pool.ts`): what a
+  client may send that an older server refuses. A client that saw no such header sends plain bodies and
+  the whole conversation.
+- **Message threads.** Anthropic keeps the conversation for a few minutes and a `continue` sends only
+  the new messages. The thread fields and the beta header pass through, and a `continue` gets no
+  identity block: the thread keeps the one its `create` had, and Anthropic refuses a second. A thread
+  lives on one account, so `sendPool()` remembers which account wrote each reply of a thread, per
+  device. A `continue` never changes which account a request goes to: when that is not the thread's (its
+  account is full, parked, removed, or the reply was another device's or from before a restart), the
+  answer is Anthropic's own `404` `thread_not_found` with no upstream request, and the client sends the
+  whole conversation once. Its usage is booked like any reply's: Anthropic counts the whole prompt.
 - The server is the guard for pool requests: no collector hook sees them. A group over its share
   of the provider's whole pool or over a cost limit, for the request's model, by the rule
   `GET /v1/limits` answers with (`lib/data.ts::stackForBlock`), gets `429` with
@@ -398,7 +411,7 @@ address.
 ## One instance
 
 Rate limits (`lib/rate-limit.ts`), the promise cache, the closed usage, the reset push sweep and the
-pool's session pins and token refreshes live in the server process. Two instances
+pool's session pins, message threads and token refreshes live in the server process. Two instances
 refreshing one Claude token would log the account out, so add a shared store before
 running replicas.
 
